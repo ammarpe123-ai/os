@@ -1,0 +1,76 @@
+package com.path.player.subtitles
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SubtitleDocumentParserTest {
+    @Test fun parsesSrtAndPreservesDialogue() {
+        val source = "1\n00:00:01,250 --> 00:00:03,500\nHello!\nSecond line\n\n2\n00:00:04,000 --> 00:00:05,000\nDamn it."
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.SRT)
+        assertEquals(2, parsed.cues.size)
+        assertEquals(1250L, parsed.cues[0].startMs)
+        assertEquals("Hello!\nSecond line", parsed.cues[0].text)
+        assertEquals("Damn it.", parsed.cues[1].text)
+    }
+
+    @Test fun parsesWebVttCueWithIdentifier() {
+        val source = "WEBVTT\n\nintro\n00:00:02.000 --> 00:00:04.250 align:start\nWelcome"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
+        assertEquals(1, parsed.cues.size)
+        assertEquals(4250L, parsed.cues[0].endMs)
+        assertEquals("intro", parsed.cues[0].identifier)
+        assertEquals("align:start", parsed.cues[0].settings)
+    }
+
+    @Test fun offsetCanAdvanceAndDelayCues() {
+        val cue = SubtitleCue(1000L, 2000L, "line")
+        assertEquals(1500L, SubtitleTiming.applyOffset(listOf(cue), 500L).single().startMs)
+        assertEquals(500L, SubtitleTiming.applyOffset(listOf(cue), -500L).single().startMs)
+        assertTrue(SubtitleTiming.applyOffset(listOf(cue), -2500L).isEmpty())
+    }
+
+    @Test fun writerProducesValidSrtTimestamps() {
+        val output = SrtWriter.write(listOf(SubtitleCue(1001L, 2500L, "Test")))
+        assertTrue(output.contains("00:00:01,001 --> 00:00:02,500"))
+    }
+    @Test fun parsesWebVttMinuteSecondTimestamp() {
+        val source = "WEBVTT\n\n00:02.125 --> 00:04.500\nA cue"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
+        assertEquals(2125L, parsed.cues.single().startMs)
+        assertEquals(4500L, parsed.cues.single().endMs)
+    }
+
+    @Test fun webVttWriterPreservesCueIdentifiersSettingsAndDialogue() {
+        val source = "WEBVTT\n\nSTYLE\n::cue { color: lime; }\n\nREGION\nid:region1\nwidth:40%\n\nchapter-one\n00:00:02.000 --> 00:00:04.250 align:start position:20%\n<i>Hello</i>"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
+        val shifted = SubtitleTiming.applyOffset(parsed.cues, 500L)
+        val output = WebVttWriter.write(shifted, parsed.headerBlocks)
+        assertTrue(output.startsWith("WEBVTT"))
+        assertTrue(output.contains("chapter-one"))
+        assertTrue(output.contains("STYLE\n::cue { color: lime; }"))
+        assertTrue(output.contains("REGION\nid:region1\nwidth:40%"))
+        assertTrue(output.contains("00:00:02.500 --> 00:00:04.750 align:start position:20%"))
+        assertTrue(output.contains("<i>Hello</i>"))
+        val reparsed = SubtitleDocumentParser.parse(output, SubtitleFormat.WEBVTT)
+        assertEquals(2500L, reparsed.cues.single().startMs)
+        assertEquals("chapter-one", reparsed.cues.single().identifier)
+    }
+
+    @Test fun offsetArithmeticDoesNotOverflow() {
+        val cue = SubtitleCue(1000L, 2000L, "safe")
+        assertTrue(SubtitleTiming.applyOffset(listOf(cue), Long.MAX_VALUE).isEmpty())
+        assertTrue(SubtitleTiming.applyOffset(listOf(cue), Long.MIN_VALUE).isEmpty())
+    }
+
+    @Test fun rejectsTimestampValuesThatOverflowMilliseconds() {
+        val source = "1\n999999999999999999999:00:00,000 --> 999999999999999999999:00:01,000\nInvalid"
+        assertTrue(runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }.isFailure)
+    }
+
+    @Test fun rejectsInvalidTimestampRanges() {
+        val source = "1\n00:60:00,000 --> 00:61:00,000\nInvalid"
+        val rejected = runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }
+        assertTrue(rejected.isFailure)
+    }
+}
