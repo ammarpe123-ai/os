@@ -1,0 +1,81 @@
+package com.path.player.ui
+
+import android.net.Uri
+import com.path.player.AudioStudioBand
+import com.path.player.AudioStudioSettings
+import com.path.player.MediaPreflightReport
+import com.path.player.PlaybackRecoveryEvent
+import com.path.player.SubtitleAppearance
+import com.path.player.core.model.MediaLibraryEntry
+import com.path.player.feature.library.LocalPlaylist
+import com.path.player.feature.player.PlaybackUiState
+import com.path.player.feature.player.PlayerOrientationMode
+import com.path.player.feature.player.TrackOption
+import com.path.player.library.LibraryVideo
+import com.path.player.subtitles.SubtitleSourceDescriptor
+
+/** Everything the library surfaces need to render a truthful state. */
+internal data class LibraryUiState(
+    val videos: List<LibraryVideo>,
+    val history: List<MediaLibraryEntry>,
+    val favorites: Set<String>,
+    val playlists: List<LocalPlaylist>,
+    val selectedPlaylistId: String?,
+    val playlistError: String?,
+    val deviceAccessGranted: Boolean,
+    val deviceScanCompleted: Boolean,
+    val isDeviceScanning: Boolean,
+    val isDeviceIndexLoading: Boolean,
+    val deviceErrorMessage: String?,
+    val folderSelected: Boolean,
+    val folderUri: Uri?,
+    val folderVideos: List<LibraryVideo>,
+    val isFolderScanning: Boolean,
+    val folderErrorMessage: String?,
+    val storageStatus: String?
+) {
+    val favoriteVideos: List<LibraryVideo>
+        get() = videos.filter { it.uri in favorites }
+}
+
+/** Everything the player surface needs. Playback itself stays in the MediaSessionService. */
+internal data class PlayerUiState(
+    val mediaUri: Uri?,
+    val displayName: String,
+    val playback: PlaybackUiState,
+    val speed: Float,
+    val error: String?,
+    val errorCode: Int?,
+    val recoveryAttempts: Int,
+    val recoveryEvents: List<PlaybackRecoveryEvent>,
+    val subtitleUri: Uri?,
+    val subtitleSource: SubtitleSourceDescriptor?,
+    val subtitleAppearance: SubtitleAppearance,
+    val subtitleOffsetMs: Int,
+    val isApplyingSubtitleOffset: Boolean,
+    val isValidatingSubtitle: Boolean,
+    val isFullscreen: Boolean,
+    val controlsLocked: Boolean,
+    val resizeMode: Int,
+    val orientationMode: PlayerOrientationMode,
+    val audioTracks: List<TrackOption>,
+    val subtitleTracks: List<TrackOption>,
+    val videoFormat: androidx.media3.common.Format?,
+    val audioFormat: androidx.media3.common.Format?,
+    val preflightReport: MediaPreflightReport?,
+    val preflightLoading: Boolean,
+    val preflightError: String?,
+    val audioStudioSettings: AudioStudioSettings,
+    val audioStudioBands: List<AudioStudioBand>,
+    val equalizerAvailable: Boolean,
+    val bassBoostAvailable: Boolean,
+    val loudnessAvailable: Boolean,
+    val sourceDescription: String,
+    val seekFeedback: String?,
+    val queueSize: Int,
+    val queueIndex: Int,
+    val queueLimitNotice: Boolean = false
+) {
+    val hasMedia: Boolean get() = mediaUri != null
+    val supportsTimingOffset: Boolean get() = subtitleSource?.supportsTimingOffset == true
+}

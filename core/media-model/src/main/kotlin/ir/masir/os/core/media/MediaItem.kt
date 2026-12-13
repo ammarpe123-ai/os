@@ -21,11 +21,16 @@ data class MediaItem(
     val sizeBytes: Long?,
     val mimeType: String?,
     val availability: MediaAvailability = MediaAvailability.AVAILABLE,
+    /** Unix epoch milliseconds from the source, when available. */
+    val modifiedAtEpochMillis: Long? = null,
 ) {
     init {
         require(displayName.isNotBlank()) { "displayName must not be blank" }
         require(durationMs == null || durationMs >= 0) { "durationMs cannot be negative" }
         require(sizeBytes == null || sizeBytes >= 0) { "sizeBytes cannot be negative" }
+        require(modifiedAtEpochMillis == null || modifiedAtEpochMillis >= 0) {
+            "modifiedAtEpochMillis cannot be negative"
+        }
     }
 }
 

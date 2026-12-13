@@ -1,6 +1,8 @@
 package com.path.player.library
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,5 +48,101 @@ class MediaStoreSyncPolicyTest {
 
     @Test fun firstScanCannotBeSkipped() {
         assertFalse(MediaStoreSyncPolicy.plan(listOf(token()), emptyList(), false, MediaAccessScope.FULL).canSkipQuery)
+    }
+
+    @Test fun topologyChangeAdvancesBaselineButRequiresAnAuthoritativeRescan() {
+        val current = listOf(token(), token("ABCD-1234", generation = 4L))
+        val commit = MediaStoreSyncPolicy.commit(
+            capturedTokens = current,
+            tokenCaptureSupported = true,
+            currentAccessScope = MediaAccessScope.FULL,
+            effectiveAccessScope = MediaAccessScope.PARTIAL
+        )
+
+        assertEquals(current, commit?.tokens)
+        assertFalse(commit!!.fullSnapshotAuthoritative)
+    }
+
+    @Test fun fullScanRecordsAnAuthoritativeBaseline() {
+        val current = listOf(token())
+        val commit = MediaStoreSyncPolicy.commit(
+            capturedTokens = current,
+            tokenCaptureSupported = true,
+            currentAccessScope = MediaAccessScope.FULL,
+            effectiveAccessScope = MediaAccessScope.FULL
+        )
+
+        assertEquals(current, commit?.tokens)
+        assertTrue(commit!!.fullSnapshotAuthoritative)
+    }
+
+    @Test fun partialAccessDoesNotOverwriteTheBaseline() {
+        assertNull(
+            MediaStoreSyncPolicy.commit(
+                capturedTokens = listOf(token()),
+                tokenCaptureSupported = true,
+                currentAccessScope = MediaAccessScope.PARTIAL,
+                effectiveAccessScope = MediaAccessScope.PARTIAL
+            )
+        )
+    }
+
+    @Test fun failedCaptureOnSupportedPlatformPreservesTheExistingBaseline() {
+        assertNull(
+            MediaStoreSyncPolicy.commit(
+                capturedTokens = null,
+                tokenCaptureSupported = true,
+                currentAccessScope = MediaAccessScope.FULL,
+                effectiveAccessScope = MediaAccessScope.FULL
+            )
+        )
+    }
+
+    @Test fun legacyPlatformRemembersASuccessfulFullScanWithAnEmptyBaseline() {
+        val commit = MediaStoreSyncPolicy.commit(
+            capturedTokens = null,
+            tokenCaptureSupported = false,
+            currentAccessScope = MediaAccessScope.FULL,
+            effectiveAccessScope = MediaAccessScope.FULL
+        )
+
+        assertEquals(emptyList<MediaStoreVolumeToken>(), commit?.tokens)
+        assertTrue(commit!!.fullSnapshotAuthoritative)
+    }
+
+    @Test fun topologyChangeReturnsToAuthoritativeReconciliationOnTheNextScan() {
+        val previous = listOf(token())
+        val captured = listOf(token(), token("ABCD-1234", generation = 4L))
+
+        val firstPlan = MediaStoreSyncPolicy.plan(captured, previous, true, MediaAccessScope.FULL)
+        assertTrue(firstPlan.volumeTopologyChanged)
+        assertFalse(firstPlan.canSkipQuery)
+
+        val baselineCommit = MediaStoreSyncPolicy.commit(
+            capturedTokens = captured,
+            tokenCaptureSupported = true,
+            currentAccessScope = MediaAccessScope.FULL,
+            effectiveAccessScope = MediaAccessScope.PARTIAL
+        )!!
+        assertFalse(baselineCommit.fullSnapshotAuthoritative)
+
+        val nextPlan = MediaStoreSyncPolicy.plan(
+            captured, baselineCommit.tokens, hasSuccessfulFullSnapshot = false, MediaAccessScope.FULL
+        )
+        assertFalse(nextPlan.volumeTopologyChanged)
+        assertFalse(nextPlan.canSkipQuery)
+
+        val authoritativeCommit = MediaStoreSyncPolicy.commit(
+            capturedTokens = captured,
+            tokenCaptureSupported = true,
+            currentAccessScope = MediaAccessScope.FULL,
+            effectiveAccessScope = MediaAccessScope.FULL
+        )!!
+        assertTrue(authoritativeCommit.fullSnapshotAuthoritative)
+        assertTrue(
+            MediaStoreSyncPolicy.plan(
+                captured, authoritativeCommit.tokens, hasSuccessfulFullSnapshot = true, MediaAccessScope.FULL
+            ).canSkipQuery
+        )
     }
 }

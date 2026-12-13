@@ -54,3 +54,16 @@ This is a complete file snapshot of the selected source branch, not a Git mirror
 - `work/os-p4-003-engineering-decisions` — `05e4ed19bedd753a37ff1a66f9875f0a2d7ed70c`
 
 Original private repository has not been modified.
+
+## Post-migration reconciliation (2026-12-14)
+
+The current destination already contained the migrated feature work for the native navigation, library, playlists, queue controls, subtitle import/validation, orientation controls and player bridge. The following source-branch fixes were ported onto the destination branch `openhands/os-complete-ui-20261214`:
+
+- `fix/os-http-intent-media-uris` — central `MediaIntentUriPolicy` for VIEW/SEND schemes.
+- `fix/os-queue-limit-notice` — queue-cap notice and threshold policy.
+- `fix/os-volume-sync-baseline` — MediaStore baseline commit after topology changes and on legacy platforms.
+- `fix/playlist-monotonic-timestamps` — playlist `updatedAtMs` no longer regresses after wall-clock rollback.
+- `fix/subtitle-reader-zero-byte-progress` — regression test for zero-length bulk reads (reader already made progress).
+- `fix/os-005-playback-command-results`, `fix/os-mediastore-scan-bound` — verified present in the destination.
+
+The destination remains a snapshot plus reconciliation, not a full Git-history mirror.

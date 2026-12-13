@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.content.Context
@@ -73,6 +74,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +110,30 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.path.player.engine.playback.OsPlaybackService
+import com.path.player.engine.playback.Media3PlaybackController
+import com.path.player.feature.player.PlayerOrientationMode
+import com.path.player.feature.player.requestedOrientationFor
+import com.path.player.feature.library.LocalPlaylist
+import com.path.player.feature.library.LocalPlaylistPolicy
+import com.path.player.feature.library.PlaylistQueuePolicy
+import com.path.player.data.library.SharedPreferencesLocalPlaylistStore
+import com.path.player.subtitles.SubtitleImportGate
+import com.path.player.subtitles.SubtitleImportValidator
+import com.path.player.subtitles.SubtitleSourceResolver
+import com.path.player.subtitles.SubtitleSourceDescriptor
+import com.path.player.subtitles.SubtitleSourceReader
+import com.path.player.subtitles.SubtitleDelayPreferenceKey
+import com.path.player.subtitles.SubtitleDelayPolicy
+import com.path.player.ui.LibraryActions
+import com.path.player.ui.LibraryUiState
+import com.path.player.ui.OsAppShell
+import com.path.player.ui.OsMainDestination
+import com.path.player.ui.PlayerActions
+import com.path.player.ui.PlayerUiState
+import com.path.player.ui.AddToPlaylistDialog
+import ir.masir.os.core.common.OsResult
+import ir.masir.os.core.playback.PlaybackCommand
+import ir.masir.os.core.library.MediaLibraryRepository as CoreMediaLibraryRepository
 import com.path.player.feature.player.PlaybackErrorClassifier
 import com.path.player.feature.player.TrackOption
 import com.path.player.feature.player.TrackSelectionPanel
@@ -177,7 +203,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         incomingMedia = extractMediaUri(intent)?.let { it to System.currentTimeMillis() }
-        setContent { OsPlayerApp(incomingMedia, appContainer.mediaLibraryRepository) }
+        setContent {
+            OsPlayerApp(
+                incomingMedia,
+                appContainer.mediaLibraryRepository,
+                appContainer.coreMediaLibraryRepository
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -199,7 +231,7 @@ class MainActivity : ComponentActivity() {
             }
             else -> intent.data
         } ?: return null
-        return candidate.takeIf { it.scheme in setOf("content", "file") }
+        return candidate.takeIf { MediaIntentUriPolicy.acceptsScheme(it.scheme) }
     }
 }
 
@@ -207,7 +239,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OsPlayerApp(
     incomingMedia: Pair<Uri, Long>?,
-    libraryRepository: MediaLibraryRepository
+    libraryRepository: MediaLibraryRepository,
+    coreLibraryRepository: CoreMediaLibraryRepository
 ) {
     val context = LocalContext.current
     var activeMedia by remember { mutableStateOf<ActiveMedia?>(null) }
@@ -215,6 +248,7 @@ private fun OsPlayerApp(
     val currentMediaDisplayName = activeMedia?.displayName ?: "Video"
     var selectedSubtitleUri by remember { mutableStateOf<Uri?>(null) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    var queueLimitNoticeVisible by remember { mutableStateOf(false) }
     var playbackErrorCode by remember { mutableStateOf<Int?>(null) }
     var recoveryAttemptsForCurrentMedia by remember { mutableIntStateOf(0) }
     val recoveryHistoryStore = remember {
@@ -223,14 +257,26 @@ private fun OsPlayerApp(
     var recoveryEvents by remember { mutableStateOf(recoveryHistoryStore.all()) }
     var activeAudioSessionId by remember { mutableIntStateOf(0) }
     var sourceDescription by remember { mutableStateOf("آماده برای پخش") }
-    var playbackSpeed by remember { mutableStateOf(1f) }
+    val playerPreferences = remember {
+        context.getSharedPreferences("os_player_settings", Context.MODE_PRIVATE)
+    }
+    var playbackSpeed by remember {
+        mutableStateOf(playerPreferences.getFloat("speed", 1f).coerceIn(0.25f, 2f))
+    }
     var playbackUiState by remember { mutableStateOf(PlaybackUiState()) }
     var isFullscreen by remember { mutableStateOf(false) }
-    var selectedDestination by remember { mutableStateOf(OsMainDestination.LIBRARY) }
+    var selectedDestination by rememberSaveable { mutableStateOf(OsMainDestination.HOME) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var seekFeedbackVersion by remember { mutableStateOf(0) }
     var isControlsLocked by remember { mutableStateOf(false) }
-    var resizeMode by remember { mutableStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var resizeMode by remember {
+        mutableStateOf(
+            playerPreferences.getInt(
+                "resize_mode",
+                AspectRatioFrameLayout.RESIZE_MODE_FIT
+            )
+        )
+    }
     var subtitleOffsetMs by remember { mutableStateOf(0) }
     var isApplyingSubtitleOffset by remember { mutableStateOf(false) }
     val subtitleAppearancePreferences = remember {
@@ -246,10 +292,65 @@ private fun OsPlayerApp(
         normalized.save(subtitleAppearancePreferences)
     }
     val coroutineScope = rememberCoroutineScope()
+    var selectedSubtitleSource by remember { mutableStateOf<SubtitleSourceDescriptor?>(null) }
+    var isValidatingSubtitle by remember { mutableStateOf(false) }
+    val subtitleImportGate = remember { SubtitleImportGate() }
+    val subtitleDelayPreferences = remember {
+        context.getSharedPreferences("os_subtitle_delay", Context.MODE_PRIVATE)
+    }
+    val orientationPreferences = remember {
+        context.getSharedPreferences("os_player_orientation", Context.MODE_PRIVATE)
+    }
+    var orientationMode by remember {
+        mutableStateOf(
+            PlayerOrientationMode.fromStoredValue(orientationPreferences.getString("mode", null))
+        )
+    }
+    var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val favoritesPreferences = remember {
+        context.getSharedPreferences("os_library_favorites", Context.MODE_PRIVATE)
+    }
+    var favoriteUris by remember {
+        mutableStateOf(
+            favoritesPreferences.getStringSet("uris", emptySet())?.toSet() ?: emptySet()
+        )
+    }
+    fun toggleFavorite(uri: String) {
+        favoriteUris = if (uri in favoriteUris) favoriteUris - uri else favoriteUris + uri
+        favoritesPreferences.edit().putStringSet("uris", favoriteUris).apply()
+    }
+    val playlistStore = remember(context) {
+        SharedPreferencesLocalPlaylistStore(context.applicationContext)
+    }
+    val initialPlaylists = remember(playlistStore) {
+        runCatching { playlistStore.all() }
+    }
+    var playlists by remember { mutableStateOf(initialPlaylists.getOrDefault(emptyList())) }
+    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var playlistError by remember {
+        mutableStateOf(initialPlaylists.exceptionOrNull()?.let { "خواندن فهرست‌های پخش ناموفق بود." })
+    }
+    fun updatePlaylists(action: () -> Unit) {
+        runCatching {
+            action()
+            playlistStore.all()
+        }.onSuccess {
+            playlists = it
+            playlistError = null
+        }.onFailure {
+            playlistError = it.message ?: "ذخیرهٔ فهرست پخش ناموفق بود."
+        }
+    }
+    var playbackController by remember { mutableStateOf<Media3PlaybackController?>(null) }
+    var pendingPlaylistVideo by remember { mutableStateOf<LibraryVideo?>(null) }
+    var hasAutoScanned by remember { mutableStateOf(false) }
 
     BackHandler(enabled = isFullscreen) { isFullscreen = false }
-    BackHandler(enabled = !isFullscreen && selectedDestination != OsMainDestination.LIBRARY) {
-        selectedDestination = OsMainDestination.LIBRARY
+    BackHandler(enabled = !isFullscreen && isPlayerOpen) { isPlayerOpen = false }
+    BackHandler(enabled = !isFullscreen && !isPlayerOpen && showHistory) { showHistory = false }
+    BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && selectedDestination != OsMainDestination.HOME) {
+        selectedDestination = OsMainDestination.HOME
     }
     LaunchedEffect(seekFeedbackVersion) {
         if (seekFeedback != null) {
@@ -270,7 +371,16 @@ private fun OsPlayerApp(
             if (isFullscreen) controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    val supportsSubtitleOffset = selectedSubtitleUri?.lastPathSegment?.substringAfterLast('.', "")?.lowercase() in setOf("srt", "vtt")
+    val supportsSubtitleOffset = selectedSubtitleSource?.supportsTimingOffset == true
+    LaunchedEffect(isFullscreen, orientationMode) {
+        (context as? Activity)?.requestedOrientation =
+            requestedOrientationFor(isFullscreen, orientationMode)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            (context as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
     val historyCoordinator = remember(libraryRepository) {
         PlaybackHistoryCoordinator(libraryRepository)
     }
@@ -293,10 +403,16 @@ private fun OsPlayerApp(
     var storageLifecycleStatus by remember { mutableStateOf<String?>(null) }
     val deviceScanGate = remember { MediaFolderScanGate() }
 
-    LaunchedEffect(deviceLibraryIndex) {
+    LaunchedEffect(deviceLibraryIndex, coreLibraryRepository) {
         try {
+            val probe = withContext(Dispatchers.IO) { coreLibraryRepository.search("", 1) }
+            if (probe is OsResult.Failure) {
+                deviceScanError = "دسترسی به فهرست رسانه ممکن نشد. اجازهٔ ویدیوها را بررسی کن."
+            }
             deviceVideos = withContext(Dispatchers.IO) { deviceLibraryIndex.loadSnapshot() }
-            deviceScanCompleted = deviceVideos.isNotEmpty()
+            deviceScanCompleted = withContext(Dispatchers.IO) {
+                deviceLibraryIndex.hasSuccessfulFullSnapshot()
+            }
         } catch (error: Exception) {
             deviceScanError = "بازیابی فهرست ذخیره‌شده ناموفق بود: ${error.message ?: "خطای پایگاه داده"}"
         } finally {
@@ -433,6 +549,26 @@ private fun OsPlayerApp(
         return
     }
 
+    DisposableEffect(player) {
+        val controller = Media3PlaybackController(player)
+        playbackController = controller
+        player.setPlaybackSpeed(playbackSpeed)
+        onDispose {
+            controller.close()
+            playbackController = null
+        }
+    }
+
+    fun dispatchPlaybackCommand(command: PlaybackCommand) {
+        coroutineScope.launch {
+            val controller = playbackController ?: return@launch
+            when (val result = controller.dispatch(command)) {
+                is OsResult.Success -> playbackUiState = PlaybackUiState.from(player)
+                is OsResult.Failure -> playbackError = "فرمان پخش اجرا نشد: ${result.error}"
+            }
+        }
+    }
+
     fun saveCurrentToHistory(positionMs: Long, durationMs: Long, refreshUi: Boolean = true) {
         // The selected UI item can change before asynchronous media preflight
         // replaces the service player's current item. Never attribute the old
@@ -523,6 +659,30 @@ private fun OsPlayerApp(
                 activeAudioSessionId = audioSessionId
             }
 
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val uri = mediaItem?.localConfiguration?.uri ?: return
+                if (activeMedia?.uri == uri.toString()) return
+                activeMedia = ActiveMedia(uri.toString(), mediaDisplayName(uri))
+                selectedSubtitleUri = null
+                selectedSubtitleSource = null
+                subtitleOffsetMs = 0
+                playbackError = null
+                playbackErrorCode = null
+                recoveryAttemptsForCurrentMedia = 0
+                restoredAudioPreferencesFor = null
+                restoredSubtitlePreferencesFor = null
+                preflightReport = null
+                preflightError = null
+                preflightLoading = false
+                sourceDescription = "پخش از صف"
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .clearOverrides()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+                saveCurrentToHistory(0L, player.duration.coerceAtLeast(0L))
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 playbackErrorCode = error.errorCode
                 playbackError = PlaybackErrorClassifier.describe(error.errorCode).toUserMessage()
@@ -565,7 +725,15 @@ private fun OsPlayerApp(
             else -> null
         }
 
-    fun startPlayback(mediaUri: Uri, subtitleUri: Uri?, description: String, resumeAtMs: Long? = null, sourceSubtitleUri: Uri? = subtitleUri) {
+    fun startPlayback(
+        mediaUri: Uri,
+        subtitleUri: Uri?,
+        description: String,
+        resumeAtMs: Long? = null,
+        sourceSubtitleUri: Uri? = subtitleUri,
+        subtitleSource: SubtitleSourceDescriptor? = selectedSubtitleSource,
+        queuedMediaUris: List<Uri> = emptyList()
+    ) {
         // Save the outgoing item before replacing it; a user may switch videos
         // before the five-second autosave checkpoint runs.
         if (currentMediaUri != null && currentMediaUri != mediaUri && player.mediaItemCount > 0) {
@@ -585,7 +753,7 @@ private fun OsPlayerApp(
         val builder = MediaItem.Builder().setUri(mediaUri)
 
         if (subtitleUri != null) {
-            val mimeType = subtitleMimeType(subtitleUri)
+            val mimeType = subtitleSource?.media3MimeType ?: subtitleMimeType(subtitleUri)
             if (mimeType == null) {
                 playbackError = "فرمت زیرنویس پشتیبانی نمی‌شود. SRT، VTT، ASS یا TTML انتخاب کن."
                 return
@@ -600,9 +768,17 @@ private fun OsPlayerApp(
 
         playbackError = null
         playbackErrorCode = null
+        queueLimitNoticeVisible = false
         recoveryAttemptsForCurrentMedia = 0
         activeMedia = ActiveMedia(mediaUri.toString(), mediaDisplayName(mediaUri))
         selectedSubtitleUri = sourceSubtitleUri
+        selectedSubtitleSource = if (sourceSubtitleUri == null) null else subtitleSource
+        subtitleOffsetMs = sourceSubtitleUri?.let { subtitleUri ->
+            subtitleDelayPreferences.getInt(
+                SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), subtitleUri.toString()),
+                0
+            )
+        } ?: 0
         sourceDescription = description
         // Track overrides belong to the previous media item. Reset them and re-enable
         // subtitle selection so one video's "off" state cannot leak into the next.
@@ -615,6 +791,24 @@ private fun OsPlayerApp(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesWereDisabled)
             .build()
         val mediaItem = builder.build()
+        val requestedQueue = (listOf(mediaUri.toString()) + queuedMediaUris.map { it.toString() })
+            .filter { it.isNotBlank() }
+            .distinct()
+        queueLimitNoticeVisible = PlaylistQueuePolicy.requiresLimitNotice(requestedQueue.size)
+        val boundedQueue = PlaylistQueuePolicy.buildQueue(
+            mediaUri.toString(),
+            queuedMediaUris.map { it.toString() }
+        ).drop(1)
+        val mediaItems = listOf(mediaItem) + boundedQueue.map { MediaItem.fromUri(it) }
+        if (boundedQueue.isNotEmpty()) {
+            sourceDescription = "$description • صف پخش ${boundedQueue.size + 1} ویدیو"
+        }
+        val startQueuedPlayback = {
+            player.setMediaItems(mediaItems, 0, resumePosition)
+            player.prepare()
+            player.playWhenReady = true
+            saveCurrentToHistory(resumePosition, player.duration.coerceAtLeast(0L))
+        }
         val requestId = mediaRequestGate.begin()
         val inspectableLocalMedia = mediaUri.scheme == "content" || mediaUri.scheme == "file"
         if (inspectableLocalMedia) {
@@ -659,19 +853,13 @@ private fun OsPlayerApp(
                     if (mediaRequestGate.isCurrent(requestId)) preflightLoading = false
                 }
                 if (!mediaRequestGate.isCurrent(requestId)) return@launch
-                player.setMediaItem(mediaItem, resumePosition)
-                player.prepare()
-                player.playWhenReady = true
-                saveCurrentToHistory(resumePosition, player.duration.coerceAtLeast(0L))
+                startQueuedPlayback()
             }
         } else {
             preflightReport = null
             preflightLoading = false
             preflightError = "پیش‌تحلیل فقط برای فایل‌های محلی انجام می‌شود؛ اطلاعات استریم پس از اتصال نمایش داده خواهد شد."
-            player.setMediaItem(mediaItem, resumePosition)
-            player.prepare()
-            player.playWhenReady = true
-            saveCurrentToHistory(resumePosition, player.duration.coerceAtLeast(0L))
+            startQueuedPlayback()
         }
     }
 
@@ -736,29 +924,14 @@ private fun OsPlayerApp(
         coroutineScope.launch {
             val result = try {
                 Result.success(withContext(Dispatchers.IO) {
-                    val extension = sourceUri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
-                    val format = when (extension) {
+                    val format = selectedSubtitleSource?.format ?: when (sourceUri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()) {
                         "srt" -> SubtitleFormat.SRT
                         "vtt" -> SubtitleFormat.WEBVTT
                         else -> throw IllegalArgumentException("تنظیم زمان فقط برای زیرنویس‌های SRT و VTT فعال است.")
                     }
                     val input = context.contentResolver.openInputStream(sourceUri)
                         ?: throw IllegalStateException("فایل زیرنویس قابل خواندن نیست.")
-                    val sourceBytes = input.use { stream ->
-                        ByteArrayOutputStream().use { output ->
-                            val buffer = ByteArray(8192)
-                            var totalBytes = 0
-                            while (true) {
-                                val count = stream.read(buffer)
-                                if (count < 0) break
-                                totalBytes += count
-                                require(totalBytes <= 10 * 1024 * 1024) { "حجم زیرنویس نباید بیشتر از ۱۰ مگابایت باشد." }
-                                output.write(buffer, 0, count)
-                            }
-                            output.toByteArray()
-                        }
-                    }
-                    val sourceText = String(sourceBytes, Charsets.UTF_8)
+                    val sourceText = input.use(SubtitleSourceReader::read)
                     val document = SubtitleDocumentParser.parse(sourceText, format)
                     val shiftedCues = SubtitleTiming.applyOffset(document.cues, offsetMs)
                     require(shiftedCues.isNotEmpty()) { "با این میزان جابه‌جایی، هیچ جمله‌ای در بازهٔ زمانی معتبر باقی نمی‌ماند." }
@@ -779,7 +952,18 @@ private fun OsPlayerApp(
                 Result.failure(error)
             }
             result.onSuccess { processedUri ->
-                startPlayback(mediaUri, processedUri, sourceDescription, resumePosition, sourceUri)
+                subtitleDelayPreferences.edit().putInt(
+                    SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), sourceUri.toString()),
+                    subtitleOffsetMs
+                ).apply()
+                startPlayback(
+                    mediaUri,
+                    processedUri,
+                    sourceDescription,
+                    resumePosition,
+                    sourceUri,
+                    subtitleSource = selectedSubtitleSource
+                )
             }.onFailure { error ->
                 playbackError = error.message ?: "اعمال زمان‌بندی زیرنویس ناموفق بود."
             }
@@ -871,10 +1055,15 @@ private fun OsPlayerApp(
                         val fullSyncTokens = sync.third
                         withContext(Dispatchers.IO) {
                             deviceLibraryIndex.persistSnapshot(reconciled, safeScope)
-                            if (currentScope == MediaAccessScope.FULL && fullSyncTokens != null) {
+                            MediaStoreSyncPolicy.commit(
+                                capturedTokens = fullSyncTokens,
+                                tokenCaptureSupported = MediaStoreSyncPolicy.supportsVolumeTokens(),
+                                currentAccessScope = currentScope,
+                                effectiveAccessScope = safeScope
+                            )?.let { commit ->
                                 deviceLibraryIndex.persistFullSyncTokens(
-                                    fullSyncTokens,
-                                    fullSnapshotAuthoritative = !sync.first.volumeTopologyChanged
+                                    commit.tokens,
+                                    fullSnapshotAuthoritative = commit.fullSnapshotAuthoritative
                                 )
                             }
                         }
@@ -982,20 +1171,73 @@ private fun OsPlayerApp(
         }
     }
 
+    fun importSubtitle(uri: Uri) {
+        val mediaAtSelection = currentMediaUri
+        val requestId = subtitleImportGate.begin()
+        isValidatingSubtitle = true
+        playbackError = null
+        coroutineScope.launch {
+            try {
+                val descriptor = withContext(Dispatchers.IO) {
+                    val displayName = runCatching {
+                        context.contentResolver.query(
+                            uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        }
+                    }.getOrNull() ?: uri.lastPathSegment
+                    val resolved = SubtitleSourceResolver.resolve(
+                        displayName,
+                        context.contentResolver.getType(uri)
+                    ) ?: throw IllegalArgumentException(
+                        "فرمت زیرنویس پشتیبانی نمی‌شود. SRT، VTT، ASS، SSA یا TTML انتخاب کن."
+                    )
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("فایل زیرنویس قابل خواندن نیست.")
+                    SubtitleImportValidator.validate(input, resolved)
+                    resolved
+                }
+                if (!subtitleImportGate.isCurrent(requestId)) return@launch
+                if (currentMediaUri != mediaAtSelection) {
+                    playbackError = "ویدیو هنگام بررسی زیرنویس تغییر کرد؛ فایل زیرنویس را دوباره انتخاب کن."
+                    return@launch
+                }
+                selectedSubtitleUri = uri
+                selectedSubtitleSource = descriptor
+                subtitleOffsetMs = mediaAtSelection?.let { mediaUri ->
+                    subtitleDelayPreferences.getInt(
+                        SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), uri.toString()),
+                        0
+                    )
+                } ?: 0
+                if (mediaAtSelection != null) {
+                    startPlayback(
+                        mediaAtSelection,
+                        uri,
+                        sourceDescription,
+                        subtitleSource = descriptor
+                    )
+                } else {
+                    sourceDescription = "زیرنویس ${descriptor.extension.uppercase()} آماده است؛ حالا ویدیو را انتخاب کن."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (subtitleImportGate.isCurrent(requestId)) {
+                    playbackError = error.message ?: "فایل زیرنویس معتبر نیست."
+                }
+            } finally {
+                if (subtitleImportGate.isCurrent(requestId)) isValidatingSubtitle = false
+            }
+        }
+    }
+
     val subtitlePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             keepReadPermission(uri)
-            selectedSubtitleUri = uri
-            subtitleOffsetMs = 0
-            val mediaUri = currentMediaUri
-            if (mediaUri != null) {
-                startPlayback(mediaUri, uri, sourceDescription)
-            } else {
-                playbackError = null
-                sourceDescription = "زیرنویس انتخاب شد؛ حالا ویدیو را انتخاب کن."
-            }
+            importSubtitle(uri)
         }
     }
 
@@ -1038,6 +1280,15 @@ private fun OsPlayerApp(
         }
     }
 
+    LaunchedEffect(isDeviceIndexLoading, deviceScanCompleted, deviceVideos.size) {
+        if (!isDeviceIndexLoading && !hasAutoScanned && deviceVideos.isEmpty() &&
+            hasDeviceVideoPermission() && !isDeviceScanning
+        ) {
+            hasAutoScanned = true
+            scanDeviceMedia()
+        }
+    }
+
     LaunchedEffect(selectedFolderUri) {
         selectedFolderUri?.let { scanSelectedMediaFolder(it) }
     }
@@ -1057,11 +1308,23 @@ private fun OsPlayerApp(
                     }
                     keepReadPermission(uri)
                     selectedSubtitleUri = uri
+                    selectedSubtitleSource = SubtitleSourceResolver.resolve(
+                        uri.lastPathSegment,
+                        context.contentResolver.getType(uri)
+                    )
                     subtitleOffsetMs = 0
                     playbackError = null
                     val mediaUri = currentMediaUri
-                    if (mediaUri != null) startPlayback(mediaUri, uri, sourceDescription)
-                    else sourceDescription = "زیرنویس دانلود و ذخیره شد؛ حالا ویدیو را انتخاب کن."
+                    if (mediaUri != null) {
+                        startPlayback(
+                            mediaUri,
+                            uri,
+                            sourceDescription,
+                            subtitleSource = selectedSubtitleSource
+                        )
+                    } else {
+                        sourceDescription = "زیرنویس دانلود و ذخیره شد؛ حالا ویدیو را انتخاب کن."
+                    }
                 } catch (error: Exception) {
                     playbackError = error.message ?: "ذخیرهٔ زیرنویس ناموفق بود."
                 } finally {
@@ -1088,11 +1351,23 @@ private fun OsPlayerApp(
                 }
                 keepReadPermission(uri)
                 selectedSubtitleUri = uri
+                selectedSubtitleSource = SubtitleSourceResolver.resolve(
+                    uri.lastPathSegment,
+                    context.contentResolver.getType(uri)
+                )
                 subtitleOffsetMs = 0
                 playbackError = null
                 val mediaUri = currentMediaUri
-                if (mediaUri != null) startPlayback(mediaUri, uri, sourceDescription)
-                else sourceDescription = "زیرنویس ترجمه‌شده ذخیره شد؛ حالا ویدیو را انتخاب کن."
+                if (mediaUri != null) {
+                    startPlayback(
+                        mediaUri,
+                        uri,
+                        sourceDescription,
+                        subtitleSource = selectedSubtitleSource
+                    )
+                } else {
+                    sourceDescription = "زیرنویس ترجمه‌شده ذخیره شد؛ حالا ویدیو را انتخاب کن."
+                }
             } catch (failure: Exception) {
                 playbackError = failure.message ?: "ذخیرهٔ زیرنویس ترجمه‌شده ناموفق بود."
             } finally {
@@ -1107,1151 +1382,307 @@ private fun OsPlayerApp(
         contract = ActivityResultContracts.CreateDocument("text/vtt")
     ) { uri -> saveTranslatedSubtitle(uri, pendingTranslatedSubtitle) }
 
+    fun selectAudioTrack(option: TrackOption) {
+        currentMediaUri?.toString()?.let { mediaKey ->
+            trackPreferences.edit()
+                .putString(trackPreferenceKey(mediaKey, C.TRACK_TYPE_AUDIO), option.fingerprint)
+                .apply()
+        }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
+            .build()
+    }
+
+    fun selectSubtitleTrack(option: TrackOption) {
+        currentMediaUri?.toString()?.let { mediaKey ->
+            trackPreferences.edit()
+                .putString(trackPreferenceKey(mediaKey, C.TRACK_TYPE_TEXT), option.fingerprint)
+                .putBoolean(trackPreferenceDisabledKey(mediaKey), false)
+                .apply()
+        }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
+            .build()
+    }
+
+    fun disableSubtitles() {
+        currentMediaUri?.toString()?.let { mediaKey ->
+            trackPreferences.edit().putBoolean(trackPreferenceDisabledKey(mediaKey), true).apply()
+        }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+    }
+
+    fun resetTrackSelection() {
+        currentMediaUri?.toString()?.let { mediaKey ->
+            trackPreferences.edit()
+                .remove(trackPreferenceKey(mediaKey, C.TRACK_TYPE_AUDIO))
+                .remove(trackPreferenceKey(mediaKey, C.TRACK_TYPE_TEXT))
+                .remove(trackPreferenceDisabledKey(mediaKey))
+                .apply()
+        }
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+    }
+
     OsTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = Background) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color(0xFF17152A), Background, Background)
+        val libraryUiState = LibraryUiState(
+            videos = allLibraryVideos,
+            history = historyCoordinator.entries,
+            favorites = favoriteUris,
+            playlists = playlists,
+            selectedPlaylistId = selectedPlaylistId,
+            playlistError = playlistError,
+            deviceAccessGranted = hasDeviceVideoPermission(),
+            deviceScanCompleted = deviceScanCompleted,
+            isDeviceScanning = isDeviceScanning,
+            isDeviceIndexLoading = isDeviceIndexLoading,
+            deviceErrorMessage = deviceScanError,
+            folderSelected = selectedFolderUri != null,
+            folderUri = selectedFolderUri,
+            folderVideos = folderVideos,
+            isFolderScanning = isFolderScanning,
+            folderErrorMessage = folderScanError,
+            storageStatus = storageLifecycleStatus
+        )
+        val playerUiState = PlayerUiState(
+            mediaUri = currentMediaUri,
+            displayName = currentMediaDisplayName,
+            playback = playbackUiState,
+            speed = playbackSpeed,
+            error = playbackError,
+            errorCode = playbackErrorCode,
+            recoveryAttempts = recoveryAttemptsForCurrentMedia,
+            recoveryEvents = recoveryEvents,
+            subtitleUri = selectedSubtitleUri,
+            subtitleSource = selectedSubtitleSource,
+            subtitleAppearance = subtitleAppearance,
+            subtitleOffsetMs = subtitleOffsetMs,
+            isApplyingSubtitleOffset = isApplyingSubtitleOffset,
+            isValidatingSubtitle = isValidatingSubtitle,
+            isFullscreen = isFullscreen,
+            controlsLocked = isControlsLocked,
+            resizeMode = resizeMode,
+            orientationMode = orientationMode,
+            audioTracks = audioTrackOptions,
+            subtitleTracks = textTrackOptions,
+            videoFormat = currentVideoFormat,
+            audioFormat = currentAudioFormat,
+            preflightReport = preflightReport,
+            preflightLoading = preflightLoading,
+            preflightError = preflightError,
+            audioStudioSettings = audioStudioSettings,
+            audioStudioBands = audioStudioController.bands,
+            equalizerAvailable = audioStudioController.equalizerAvailable,
+            bassBoostAvailable = audioStudioController.bassBoostAvailable,
+            loudnessAvailable = audioStudioController.loudnessAvailable,
+            sourceDescription = sourceDescription,
+            seekFeedback = seekFeedback,
+            queueSize = player.mediaItemCount,
+            queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+            queueLimitNotice = queueLimitNoticeVisible
+        )
+        OsAppShell(
+            state = libraryUiState,
+            playerUi = playerUiState,
+            player = player,
+            isPlayerOpen = isPlayerOpen,
+            showHistory = showHistory,
+            selectedDestination = selectedDestination,
+            onSelectDestination = {
+                selectedDestination = it
+                showHistory = false
+            },
+            libraryActions = LibraryActions(
+                onChooseVideo = { videoPicker.launch(arrayOf("video/*")) },
+                onPlay = { video ->
+                    isPlayerOpen = true
+                    startPlayback(Uri.parse(video.uri), null, "کتابخانهٔ OS")
+                },
+                onPlayQueue = { videos ->
+                    val first = videos.firstOrNull()
+                    if (first != null) {
+                        isPlayerOpen = true
+                        startPlayback(
+                            Uri.parse(first.uri),
+                            null,
+                            "پخش از فهرست",
+                            queuedMediaUris = videos.drop(1).map { Uri.parse(it.uri) }
                         )
+                    }
+                },
+                onResume = { entry ->
+                    isPlayerOpen = true
+                    startPlayback(
+                        Uri.parse(entry.uri),
+                        null,
+                        "ادامه از تاریخچه",
+                        entry.lastPositionMs
                     )
-            ) {
-                if (!isFullscreen) {
-                    if (selectedDestination == OsMainDestination.LIBRARY) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 100.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFFD8CCFF), AccentSoft)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("OS", color = Color(0xFF11101A), fontSize = 19.sp, fontWeight = FontWeight.Black)
+                },
+                onToggleFavorite = ::toggleFavorite,
+                onAddToPlaylist = { pendingPlaylistVideo = it },
+                onAddVideosToPlaylist = { playlistId, uris ->
+                    updatePlaylists { playlistStore.addVideos(playlistId, uris) }
+                },
+                onRemoveHistory = { uri ->
+                    runCatching { historyCoordinator.remove(uri) }
+                        .onFailure { playbackError = "حذف از تاریخچه ناموفق بود." }
+                },
+                onClearHistory = {
+                    runCatching { historyCoordinator.clear() }
+                        .onFailure { playbackError = "پاک‌کردن تاریخچه ناموفق بود." }
+                },
+                onScanDevice = ::requestOrScanDeviceMedia,
+                onChooseFolder = { mediaFolderPicker.launch(null) },
+                onRescanFolder = {
+                    folderScanGate.invalidate()
+                    selectedFolderUri?.let { scanSelectedMediaFolder(it) }
+                },
+                onClearFolder = {
+                    folderPreferences.edit().remove("tree_uri").apply()
+                    selectedFolderUri = null
+                    folderVideos = emptyList()
+                    folderScanError = null
+                },
+                onOpenHistory = { showHistory = true },
+                onCreatePlaylist = { name ->
+                    runCatching { playlistStore.create(name) }
+                        .onSuccess { created ->
+                            playlists = playlistStore.all()
+                            selectedPlaylistId = created.id
+                            playlistError = null
                         }
-                        Spacer(Modifier.width(13.dp))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("OS PLAYER", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
-                            Text("A BETTER WAY TO WATCH", color = TextMuted, fontSize = 9.sp, letterSpacing = 1.7.sp)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color(0xFF202638))
-                                .padding(horizontal = 11.dp, vertical = 7.dp)
-                        ) {
-                            Text("BETA 01", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("هر چیزی، با تجربه‌ای بهتر.", color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                        Text("فیلم و سریال‌هایت را با زیرنویس دلخواه تماشا کن.", color = TextMuted, fontSize = 12.sp)
-                    }
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(25.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF0D111A)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF28283A))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF25213A), Color(0xFF101722), Color(0xFF090B11))
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (currentMediaUri != null) {
-                                AndroidView(
-                                    modifier = Modifier.fillMaxSize(),
-                                    factory = { viewContext ->
-                                        OsGesturePlayerView(viewContext, player) { message ->
-                                            seekFeedback = message
-                                            seekFeedbackVersion++
-                                        }.apply {
-                                            this.player = player
-                                            useController = !isControlsLocked
-                                            this.resizeMode = resizeMode
-                                            this.isInteractionLocked = isControlsLocked
-                                            applySubtitleAppearance(subtitleAppearance)
-                                        }
-                                    },
-                                    update = {
-                                        it.player = player
-                                        it.useController = !isControlsLocked
-                                        it.resizeMode = resizeMode
-                                        it.isInteractionLocked = isControlsLocked
-                                        it.applySubtitleAppearance(subtitleAppearance)
-                                    }
-                                )
-                            } else {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(54.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF29243F)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Default.Movie, contentDescription = null, tint = Accent, modifier = Modifier.size(27.dp))
-                                    }
-                                    Text("YOUR SCREEN. YOUR STORY.", color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
-                                    Text("برای شروع، یک ویدیو انتخاب کن", color = TextMuted, fontSize = 11.sp)
-                                }
-                            }
-                            if (seekFeedback != null) {
-                                Box(
-                                    modifier = Modifier.align(Alignment.Center)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(Color(0xCC171522))
-                                        .border(1.dp, Color(0x66B9A5FF), RoundedCornerShape(18.dp))
-                                        .padding(horizontal = 16.dp, vertical = 11.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        Icon(
-                                            when {
-                                                seekFeedback!!.startsWith("−") -> Icons.Default.FastRewind
-                                                seekFeedback!!.startsWith("روشنایی") -> Icons.Default.BrightnessHigh
-                                                seekFeedback!!.startsWith("صدا") -> Icons.Default.VolumeUp
-                                                else -> Icons.Default.FastForward
-                                            },
-                                            contentDescription = null, tint = Accent, modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(seekFeedback!!, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                            if (currentMediaUri != null) {
-                                IconButton(
-                                    onClick = { isFullscreen = true },
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                        .clip(CircleShape).background(Color(0x990B0D14))
-                                ) {
-                                    Icon(Icons.Default.Fullscreen, contentDescription = "تمام صفحه", tint = TextMain)
-                                }
-                            }
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (currentMediaUri != null) Color(0xFF72D6A0) else Accent))
-                        Spacer(Modifier.width(8.dp))
-                        Text(sourceDescription, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-
-                    if (currentMediaUri != null) {
-                        PlaybackSpeedPanel(
-                            selectedSpeed = playbackSpeed,
-                            onSpeedSelected = { speed ->
-                                playbackSpeed = speed
-                                player.setPlaybackSpeed(speed)
-                            }
-                        )
-                    }
-                    if (currentMediaUri != null) {
-                        PlaybackProgressPanel(
-                            positionMs = playbackUiState.positionMs,
-                            durationMs = playbackUiState.durationMs,
-                            isPlaying = playbackUiState.isPlaying,
-                            isBuffering = playbackUiState.isBuffering,
-                            onSeek = { targetPosition ->
-                                player.seekTo(targetPosition)
-                                playbackUiState = playbackUiState.copy(positionMs = targetPosition).normalized()
-                            },
-                            onTogglePlayback = {
-                                if (player.isPlaying) player.pause() else player.play()
-                            }
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        SectionHeading("شروع تماشا", "PLAY")
-                        Button(
-                            onClick = { videoPicker.launch(arrayOf("video/*")) },
-                            modifier = Modifier.fillMaxWidth().height(56.dp),
-                            shape = RoundedCornerShape(17.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF11101A))
-                        ) {
-                            Icon(Icons.Default.FolderOpen, contentDescription = null)
-                            Spacer(Modifier.width(10.dp))
-                            Text("انتخاب ویدیو از گوشی", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        }
-
-                    }
-
-                    LocalMediaLibraryPanel(
-                        videos = allLibraryVideos,
-                        historyEntries = historyCoordinator.entries,
-                        folderSelected = selectedFolderUri != null,
-                        isScanning = isFolderScanning,
-                        errorMessage = folderScanError,
-                        deviceAccessGranted = hasDeviceVideoPermission(),
-                        deviceScanCompleted = deviceScanCompleted,
-                        isDeviceScanning = isDeviceScanning,
-                        deviceErrorMessage = deviceScanError,
-                        storageStatus = storageLifecycleStatus,
-                        onScanDevice = { requestOrScanDeviceMedia() },
-                        onChooseFolder = { mediaFolderPicker.launch(selectedFolderUri) },
-                        onRescan = { selectedFolderUri?.let { scanSelectedMediaFolder(it) } },
-                        onClearFolder = {
-                            folderScanGate.invalidate()
-                            isFolderScanning = false
-                            selectedFolderUri?.let { uri ->
-                                runCatching {
-                                    context.contentResolver.releasePersistableUriPermission(
-                                        uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                    )
-                                }
-                            }
-                            folderPreferences.edit().remove("tree_uri").apply()
-                            selectedFolderUri = null
-                            folderVideos = emptyList()
-                            folderScanError = null
-                        },
-                        onPlay = { video ->
-                            startPlayback(Uri.parse(video.uri), selectedSubtitleUri, "کتابخانهٔ محلی")
-                        }
-                    )
-
-                    if (historyCoordinator.entries.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                SectionHeading("ادامهٔ تماشا", "RECENT")
-                                Spacer(Modifier.weight(1f))
-                                TextButton(onClick = {
-                                    historyCoordinator.clear()
-                                }) {
-                                    Text("پاک‌کردن تاریخچه", color = Danger, fontSize = 10.sp)
-                                }
-                            }
-                            historyCoordinator.entries.take(5).forEach { entry ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val savedUri = Uri.parse(entry.uri)
-                                            startPlayback(savedUri, null, entry.displayName, entry.lastPositionMs)
-                                        },
-                                        modifier = Modifier.weight(1f).height(52.dp),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2C3042))
-                                    ) {
-                                        Column(Modifier.fillMaxWidth()) {
-                                            Text(entry.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                                            Text(if (entry.durationMs > 0L) "ادامه از ${entry.lastPositionMs / 1000} ثانیه" else "ویدیوی اخیر", color = TextMuted, fontSize = 9.sp)
-                                        }
-                                    }
-                                    IconButton(onClick = {
-                                        historyCoordinator.remove(entry.uri)
-                                    }) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "حذف از تاریخچه", tint = TextMuted)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (currentMediaUri != null) {
-                        MediaPreflightPanel(
-                            report = preflightReport,
-                            loading = preflightLoading,
-                            error = preflightError
-                        )
-                        MediaTechnicalInfoPanel(
-                            videoFormat = currentVideoFormat,
-                            audioFormat = currentAudioFormat,
-                            durationMs = player.duration.takeIf { it > 0L }
-                        )
-                        AudioStudioPanel(
-                            settings = audioStudioSettings,
-                            bands = audioStudioController.bands,
-                            equalizerAvailable = audioStudioController.equalizerAvailable,
-                            bassBoostAvailable = audioStudioController.bassBoostAvailable,
-                            loudnessAvailable = audioStudioController.loudnessAvailable,
-                            onSettingsChange = { audioStudioSettings = it.normalized(audioStudioController.bands) }
-                        )
-                    }
-
-                    DeviceCodecInventoryPanel()
-
-                    if (currentMediaUri != null) {
-                        TrackSelectionPanel(
-                            audioTracks = audioTrackOptions,
-                            subtitleTracks = textTrackOptions,
-                            onSelectAudio = { option ->
-                                currentMediaUri?.toString()?.let { mediaKey ->
-                                    trackPreferences.edit().putString(trackPreferenceKey(mediaKey, C.TRACK_TYPE_AUDIO), option.fingerprint).apply()
-                                }
-                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                    .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
-                                    .build()
-                            },
-                            onSelectSubtitle = { option ->
-                                currentMediaUri?.toString()?.let { mediaKey ->
-                                    trackPreferences.edit()
-                                        .putString(trackPreferenceKey(mediaKey, C.TRACK_TYPE_TEXT), option.fingerprint)
-                                        .putBoolean(trackPreferenceDisabledKey(mediaKey), false)
-                                        .apply()
-                                }
-                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                    .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
-                                    .build()
-                            },
-                            onDisableSubtitles = {
-                                currentMediaUri?.toString()?.let { mediaKey ->
-                                    trackPreferences.edit().putBoolean(trackPreferenceDisabledKey(mediaKey), true).apply()
-                                }
-                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                    .build()
-                            },
-                            onResetAutomatic = {
-                                currentMediaUri?.toString()?.let { mediaKey ->
-                                    trackPreferences.edit()
-                                        .remove(trackPreferenceKey(mediaKey, C.TRACK_TYPE_AUDIO))
-                                        .remove(trackPreferenceKey(mediaKey, C.TRACK_TYPE_TEXT))
-                                        .remove(trackPreferenceDisabledKey(mediaKey))
-                                        .apply()
-                                }
-                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                    .clearOverrides()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                    .build()
-                            }
-                        )
-                    }
-
-                    if (currentMediaUri != null) {
-                        SubtitleAppearancePanel(
-                            appearance = subtitleAppearance,
-                            onChange = { updateSubtitleAppearance(it) },
-                            onReset = { updateSubtitleAppearance(SubtitleAppearance.DEFAULT) }
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        SectionHeading("زیرنویس", "SUBTITLES")
-                        OutlinedButton(
-                            onClick = {
-                                subtitlePicker.launch(
-                                    arrayOf("application/x-subrip", "text/vtt", "text/x-ssa", "application/octet-stream", "*/*")
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF343247))
-                        ) {
-                            Icon(Icons.Default.Subtitles, contentDescription = null, tint = Accent)
-                            Spacer(Modifier.width(9.dp))
-                            Text(if (selectedSubtitleUri == null) "افزودن زیرنویس از گوشی" else "تغییر فایل زیرنویس", fontWeight = FontWeight.SemiBold)
-                        }
-                        if (selectedSubtitleUri != null) {
-                            Text(
-                                "فایل انتخاب‌شده: ${selectedSubtitleUri?.lastPathSegment ?: "زیرنویس"}",
-                                color = TextMuted,
-                                fontSize = 10.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OsSpeechRecognitionPanel(
-                            onSave = { fileName, bytes ->
-                                pendingTranslatedSubtitle = bytes
-                                translatedSrtSaveLauncher.launch(fileName)
-                            }
-                        )
-                        OsSubtitleTranslationPanel(
-                            sourceUri = selectedSubtitleUri,
-                            onSave = { fileName, bytes ->
-                                pendingTranslatedSubtitle = bytes
-                                if (fileName.endsWith(".vtt", ignoreCase = true)) {
-                                    translatedVttSaveLauncher.launch(fileName)
-                                } else {
-                                    translatedSrtSaveLauncher.launch(fileName)
-                                }
-                            }
-                        )
-                        OnlineSubtitleSearchPanel(
-                            currentVideoTitle = currentMediaUri?.lastPathSegment ?: "",
-                            onDownload = { fileName, bytes ->
-                                val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
-                                    .replace(Regex("[^a-zA-Z0-9._ -]"), "_")
-                                    .let { if (it.endsWith(".srt", ignoreCase = true)) it else "$it.srt" }
-                                    .take(100)
-                                pendingDownloadedSubtitle = bytes
-                                subtitleSaveLauncher.launch(safeName.ifBlank { "os-subtitle.srt" })
-                            }
-                        )
-                        if (selectedSubtitleUri != null && currentMediaUri != null && supportsSubtitleOffset) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("هماهنگی زیرنویس", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.weight(1f))
-                                    Text(
-                                        (if (subtitleOffsetMs > 0) "+" else "") + "${subtitleOffsetMs} ms",
-                                        color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Slider(
-                                    value = subtitleOffsetMs.toFloat(),
-                                    onValueChange = { subtitleOffsetMs = it.toInt() },
-                                    valueRange = -10000f..10000f,
-                                    steps = 79
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton(onClick = { subtitleOffsetMs = (subtitleOffsetMs - 250).coerceAtLeast(-10000) }, enabled = subtitleOffsetMs > -10000) { Text("− 250 ms") }
-                                    OutlinedButton(onClick = { subtitleOffsetMs = (subtitleOffsetMs + 250).coerceAtMost(10000) }, enabled = subtitleOffsetMs < 10000) { Text("+ 250 ms") }
-                                    Spacer(Modifier.weight(1f))
-                                    Button(
-                                        onClick = { applySubtitleOffset() },
-                                        enabled = !isApplyingSubtitleOffset,
-                                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF15111F))
-                                    ) { Text(if (isApplyingSubtitleOffset) "در حال اعمال…" else "اعمال") }
-                                }
-                                Text("مثبت: نمایش دیرتر  •  منفی: نمایش زودتر  •  بازه: ±۱۰ ثانیه", color = TextMuted, fontSize = 9.sp)
-                            }
-                        } else if (selectedSubtitleUri != null && currentMediaUri != null) {
-                            Text("تنظیم زمان در حال حاضر برای فایل‌های SRT و VTT پشتیبانی می‌شود.", color = TextMuted, fontSize = 10.sp)
-                        }
-                    }
-
-                    if (playbackError != null) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF321D28)),
-                            shape = RoundedCornerShape(13.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(13.dp),
-                                verticalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
-                                Text(playbackError.orEmpty(), color = Danger, fontSize = 12.sp)
-                                val errorCode = playbackErrorCode
-                                if (errorCode != null &&
-                                    PlaybackRecoveryPolicy.canRetry(errorCode, recoveryAttemptsForCurrentMedia)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { retryPlaybackFromCurrentPosition() },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text("تلاش مجدد از همین موقعیت")
-                                    }
-                                } else if (errorCode != null && recoveryAttemptsForCurrentMedia > 0) {
-                                    Text(
-                                        "تلاش مجدد این رسانه قبلاً انجام شده؛ برای جلوگیری از حلقهٔ خطا، تکرار خودکار متوقف است.",
-                                        color = TextMuted,
-                                        fontSize = 9.sp
-                                    )
-                                }
-                                recoveryEvents.lastOrNull()?.let { event ->
-                                    Text(
-                                        "آخرین گزارش بازیابی: خطای ${event.errorCode} • موقعیت ${event.positionMs / 1000} ثانیه",
-                                        color = TextMuted,
-                                        fontSize = 9.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "OS PLAYER  •  BUILT FOR THE WAY YOU WATCH",
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                        color = Color(0xFF626B7C),
-                        fontSize = 8.sp,
-                        letterSpacing = 1.1.sp
-                    )
-                }
+                        .onFailure { playlistError = it.message ?: "ساخت فهرست پخش ناموفق بود." }
+                },
+                onSelectPlaylist = { selectedPlaylistId = it },
+                onRenamePlaylist = { id, name ->
+                    updatePlaylists { playlistStore.rename(id, name) }
+                },
+                onDeletePlaylist = { id ->
+                    updatePlaylists { playlistStore.delete(id) }
+                    if (selectedPlaylistId == id) selectedPlaylistId = null
+                },
+                onRemoveFromPlaylist = { id, uri ->
+                    updatePlaylists { playlistStore.removeVideo(id, uri) }
+                },
+                onMovePlaylist = { id, from, to ->
+                    updatePlaylists { playlistStore.moveVideo(id, from, to) }
+                },
+                onOpenPlayer = { isPlayerOpen = true },
+                onClosePlayer = { isPlayerOpen = false },
+                onCloseHistory = { showHistory = false },
+                onDownloadSubtitle = { fileName, bytes ->
+                    pendingDownloadedSubtitle = bytes
+                    subtitleSaveLauncher.launch(fileName)
+                },
+                onSaveTranslatedSubtitle = { fileName, bytes ->
+                    pendingTranslatedSubtitle = bytes
+                    if (fileName.endsWith(".vtt", ignoreCase = true)) {
+                        translatedVttSaveLauncher.launch(fileName)
                     } else {
-                        OsDestinationPage(
-                            destination = selectedDestination,
-                            videos = folderVideos,
-                            historyEntries = historyCoordinator.entries,
-                            folderSelected = selectedFolderUri != null,
-                            isScanning = isFolderScanning,
-                            errorMessage = folderScanError,
-                            storageStatus = storageLifecycleStatus,
-                            onChooseFolder = { mediaFolderPicker.launch(selectedFolderUri) },
-                            onRescan = { selectedFolderUri?.let { scanSelectedMediaFolder(it) } },
-                            onClearFolder = {
-                                folderScanGate.invalidate()
-                                isFolderScanning = false
-                                selectedFolderUri?.let { uri ->
-                                    runCatching {
-                                        context.contentResolver.releasePersistableUriPermission(
-                                            uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                        )
-                                    }
-                                }
-                                folderPreferences.edit().remove("tree_uri").apply()
-                                selectedFolderUri = null
-                                folderVideos = emptyList()
-                                folderScanError = null
-                            },
-                            onPlay = { video ->
-                                selectedDestination = OsMainDestination.LIBRARY
-                                startPlayback(Uri.parse(video.uri), selectedSubtitleUri, "کتابخانهٔ محلی")
-                            },
-                            onResume = { entry ->
-                                selectedDestination = OsMainDestination.LIBRARY
-                                startPlayback(Uri.parse(entry.uri), null, entry.displayName, entry.lastPositionMs)
-                            },
-                            onRemoveHistory = { entry -> historyCoordinator.remove(entry.uri) },
-                            onClearHistory = { historyCoordinator.clear() }
-                        )
+                        translatedSrtSaveLauncher.launch(fileName)
                     }
-                    OsBottomNavigationBar(
-                        selected = selectedDestination,
-                        onSelect = { selectedDestination = it },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(Color.Black),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { viewContext ->
-                                OsGesturePlayerView(viewContext, player) { message ->
-                                            seekFeedback = message
-                                            seekFeedbackVersion++
-                                        }.apply {
-                                    this.player = player
-                                    useController = !isControlsLocked
-                                    this.resizeMode = resizeMode
-                                    this.isInteractionLocked = isControlsLocked
-                                    applySubtitleAppearance(subtitleAppearance)
-                                }
-                            },
-                            update = {
-                                it.player = player
-                                it.useController = !isControlsLocked
-                                it.resizeMode = resizeMode
-                                it.isInteractionLocked = isControlsLocked
-                                it.applySubtitleAppearance(subtitleAppearance)
-                            }
-                        )
-                        if (seekFeedback != null) {
-                            Box(
-                                modifier = Modifier.align(Alignment.Center)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(Color(0xCC171522))
-                                    .border(1.dp, Color(0x66B9A5FF), RoundedCornerShape(18.dp))
-                                    .padding(horizontal = 22.dp, vertical = 16.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    Icon(
-                                        when {
-                                                seekFeedback!!.startsWith("−") -> Icons.Default.FastRewind
-                                                seekFeedback!!.startsWith("روشنایی") -> Icons.Default.BrightnessHigh
-                                                seekFeedback!!.startsWith("صدا") -> Icons.Default.VolumeUp
-                                                else -> Icons.Default.FastForward
-                                            },
-                                        contentDescription = null, tint = Accent
-                                    )
-                                    Text(seekFeedback!!, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                }
-                            }
-                        }
-                        PlaybackOverlayActions(
-                            mediaTitle = currentMediaDisplayName,
-                            controlsLocked = isControlsLocked,
-                            resizeMode = resizeMode,
-                            onResizeModeChange = { resizeMode = it },
-                            onToggleLock = { isControlsLocked = !isControlsLocked },
-                            onExitFullscreen = { isFullscreen = false },
-                            modifier = Modifier.align(Alignment.TopEnd)
-                        )
-                    }
+                },
+                onSaveTranscript = { fileName, bytes ->
+                    pendingTranslatedSubtitle = bytes
+                    translatedSrtSaveLauncher.launch(fileName)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LocalMediaLibraryPanel(
-    videos: List<com.path.player.library.LibraryVideo>,
-    historyEntries: List<MediaLibraryEntry>,
-    folderSelected: Boolean,
-    isScanning: Boolean,
-    errorMessage: String?,
-    deviceAccessGranted: Boolean,
-    deviceScanCompleted: Boolean,
-    isDeviceScanning: Boolean,
-    deviceErrorMessage: String?,
-    storageStatus: String?,
-    onScanDevice: () -> Unit,
-    onChooseFolder: () -> Unit,
-    onRescan: () -> Unit,
-    onClearFolder: () -> Unit,
-    onPlay: (com.path.player.library.LibraryVideo) -> Unit
-) {
-    val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var selectedKind by remember { mutableStateOf("همه") }
-    var sortMode by remember { mutableStateOf("جدیدترین") }
-    var expandedSeasonKeys by remember { mutableStateOf(emptySet<String>()) }
-    val favoritesPreferences = remember(context) {
-        context.getSharedPreferences("os_library_favorites", android.content.Context.MODE_PRIVATE)
-    }
-    var favoriteUris by remember {
-        mutableStateOf(favoritesPreferences.getStringSet("uris", emptySet())?.toSet() ?: emptySet())
-    }
-    var gridMode by remember { mutableStateOf(false) }
-    fun toggleFavorite(uri: String) {
-        val updated = if (uri in favoriteUris) favoriteUris - uri else favoriteUris + uri
-        favoriteUris = updated
-        favoritesPreferences.edit().putStringSet("uris", updated.toSet()).apply()
-    }
-    val classified = remember(videos) {
-        videos.map {
-            com.path.player.library.ClassifiedLibraryVideo(
-                it,
-                com.path.player.library.MediaTitleParser.parse(it.displayName)
+            ),
+            playerActions = PlayerActions(
+                onBack = {
+                    if (isFullscreen) isFullscreen = false else isPlayerOpen = false
+                },
+                onTogglePlay = {
+                    dispatchPlaybackCommand(
+                        if (player.isPlaying) PlaybackCommand.Pause else PlaybackCommand.Play
+                    )
+                },
+                onSeek = { dispatchPlaybackCommand(PlaybackCommand.SeekTo(it)) },
+                onSeekBy = { delta ->
+                    val target = (player.currentPosition + delta).coerceAtLeast(0L)
+                    dispatchPlaybackCommand(PlaybackCommand.SeekTo(target))
+                    seekFeedback = if (delta < 0) "− ۱۰ ثانیه" else "+ ۱۰ ثانیه"
+                    seekFeedbackVersion++
+                },
+                onSpeed = { speed ->
+                    playbackSpeed = speed
+                    playerPreferences.edit().putFloat("speed", speed).apply()
+                    dispatchPlaybackCommand(PlaybackCommand.SetPlaybackSpeed(speed))
+                },
+                onSelectAudio = ::selectAudioTrack,
+                onSelectSubtitle = ::selectSubtitleTrack,
+                onDisableSubtitles = ::disableSubtitles,
+                onResetTracks = ::resetTrackSelection,
+                onPickSubtitle = {
+                    subtitlePicker.launch(
+                        arrayOf(
+                            "application/x-subrip",
+                            "text/vtt",
+                            "text/x-ssa",
+                            "application/ttml+xml",
+                            "text/plain",
+                            "application/xml",
+                            "text/xml"
+                        )
+                    )
+                },
+                onApplySubtitleOffset = ::applySubtitleOffset,
+                onSubtitleOffsetChange = { subtitleOffsetMs = it },
+                onSubtitleAppearance = ::updateSubtitleAppearance,
+                onAudioStudio = { audioStudioSettings = it },
+                onToggleFullscreen = { isFullscreen = !isFullscreen },
+                onToggleLock = { isControlsLocked = !isControlsLocked },
+                onResize = {
+                    resizeMode = it
+                    playerPreferences.edit().putInt("resize_mode", it).apply()
+                },
+                onOrientation = { mode ->
+                    orientationMode = mode
+                    orientationPreferences.edit().putString("mode", mode.storageValue).apply()
+                },
+                onRetry = ::retryPlaybackFromCurrentPosition,
+                onNext = {
+                    if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+                },
+                onPrevious = {
+                    if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+                },
+                onToggleFavorite = {
+                    currentMediaUri?.toString()?.let(::toggleFavorite)
+                },
+                onAddToPlaylist = {
+                    val uri = currentMediaUri?.toString()
+                    val video = allLibraryVideos.firstOrNull { it.uri == uri }
+                    if (video != null) {
+                        pendingPlaylistVideo = video
+                    } else {
+                        playbackError = "برای افزودن به فهرست، این ویدیو باید در کتابخانه باشد."
+                    }
+                },
+                onSeekGesture = { message ->
+                    seekFeedback = message
+                    seekFeedbackVersion++
+                }
             )
-        }
-    }
-    val filtered = remember(classified, query, selectedKind, sortMode, favoriteUris) {
-        val matching = classified.filter { entry ->
-            val video = entry.video
-            val parsed = entry.parsed
-            val textMatches = query.isBlank() ||
-                video.displayName.contains(query.trim(), ignoreCase = true) ||
-                parsed.title.contains(query.trim(), ignoreCase = true)
-            val kindMatches = when (selectedKind) {
-                "سریال" -> parsed.kind == com.path.player.library.MediaKind.SERIES_EPISODE
-                "فیلم" -> parsed.kind == com.path.player.library.MediaKind.MOVIE
-                "علاقه‌مندی‌ها" -> video.uri in favoriteUris
-                else -> true
-            }
-            textMatches && kindMatches
-        }
-        when (sortMode) {
-            "نام" -> matching.sortedBy { it.parsed.title.lowercase(java.util.Locale.ROOT) }
-            "حجم" -> matching.sortedByDescending { it.video.sizeBytes }
-            else -> matching.sortedByDescending { it.video.lastModified }
-        }
-    }
-    val seriesGroups = remember(filtered, selectedKind) {
-        if (selectedKind == "سریال") com.path.player.library.MediaLibraryGrouping.groupSeries(filtered)
-        else emptyList()
-    }
-    val nextEpisodeBySeries = remember(classified, historyEntries) {
-        com.path.player.library.SeriesProgressResolver.suggestions(classified, historyEntries)
-            .associateBy { it.seriesTitle.lowercase(java.util.Locale.ROOT) }
-    }
-    val seriesCount = classified.count { it.parsed.kind == com.path.player.library.MediaKind.SERIES_EPISODE }
-    val movieCount = classified.count { it.parsed.kind == com.path.player.library.MediaKind.MOVIE }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF292D40))
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("کتابخانهٔ ویدیو", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    if (storageStatus != null) Text(storageStatus, color = Accent, fontSize = 10.sp)
-                    Text(
-                        if (videos.isNotEmpty()) "${videos.size} ویدیو • ${seriesCount} قسمت سریال • ${movieCount} فیلم"
-                        else if (deviceScanCompleted) "اسکن دستگاه انجام شد؛ ویدیویی در رسانه‌های قابل‌دسترسی پیدا نشد"
-                        else "ویدیوهای دستگاه یا پوشهٔ انتخابی را اسکن کن",
-                        color = TextMuted, fontSize = 9.sp
-                    )
+        )
+        pendingPlaylistVideo?.let { video ->
+            AddToPlaylistDialog(
+                video = video,
+                playlists = playlists,
+                onDismiss = { pendingPlaylistVideo = null },
+                onSelect = { playlistId ->
+                    updatePlaylists { playlistStore.addVideo(playlistId, video.uri) }
+                    pendingPlaylistVideo = null
                 }
-                if (folderSelected) {
-                    TextButton(onClick = onRescan, enabled = !isScanning) {
-                        Text(if (isScanning) "در حال اسکن…" else "بازخوانی", color = Accent, fontSize = 10.sp)
-                    }
-                }
-            }
-            Button(
-                onClick = onScanDevice,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                enabled = !isDeviceScanning,
-                shape = RoundedCornerShape(11.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SurfaceRaised, contentColor = Accent)
-            ) {
-                Text(
-                    when {
-                        isDeviceScanning -> "در حال اسکن ویدیوهای دستگاه…"
-                        deviceScanCompleted -> "اسکن دوبارهٔ دستگاه"
-                        deviceAccessGranted -> "اسکن ویدیوهای دستگاه"
-                        else -> "اجازه و اسکن ویدیوهای دستگاه"
-                    },
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onChooseFolder,
-                    modifier = Modifier.weight(1f).height(42.dp),
-                    shape = RoundedCornerShape(11.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF15111F))
-                ) { Text(if (folderSelected) "تغییر پوشه" else "انتخاب پوشه", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
-                if (folderSelected) {
-                    OutlinedButton(
-                        onClick = onClearFolder,
-                        modifier = Modifier.height(42.dp),
-                        shape = RoundedCornerShape(11.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger)
-                    ) { Text("حذف", fontSize = 10.sp) }
-                }
-            }
-            if (errorMessage != null) Text(errorMessage, color = Danger, fontSize = 10.sp)
-            if (deviceErrorMessage != null) Text(deviceErrorMessage, color = Danger, fontSize = 10.sp)
-            if (folderSelected && isScanning) Text("در حال خواندن پوشهٔ انتخابی…", color = AccentSoft, fontSize = 9.sp)
-            if (videos.isNotEmpty()) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("جست‌وجو در کتابخانه") },
-                    shape = RoundedCornerShape(11.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Accent,
-                        unfocusedBorderColor = Color(0xFF394154),
-                        focusedLabelColor = Accent,
-                        cursorColor = Accent,
-                        focusedTextColor = TextMain,
-                        unfocusedTextColor = TextMain
-                    )
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("همه", "فیلم", "سریال", "علاقه‌مندی‌ها").forEach { kind ->
-                        TextButton(onClick = { selectedKind = kind }) {
-                            Text(kind, color = if (selectedKind == kind) Accent else TextMuted, fontSize = 9.sp,
-                                fontWeight = if (selectedKind == kind) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("مرتب‌سازی", color = TextMuted, fontSize = 9.sp)
-                    listOf("جدیدترین", "نام", "حجم").forEach { mode ->
-                        TextButton(onClick = { sortMode = mode }) {
-                            Text(mode, color = if (sortMode == mode) Accent else TextMuted, fontSize = 9.sp)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { gridMode = !gridMode }) {
-                        Text(if (gridMode) "نمای فهرست" else "نمای شبکه‌ای", color = Accent, fontSize = 9.sp)
-                    }
-                }
-                if (filtered.isEmpty()) {
-                    Text("موردی با این فیلتر پیدا نشد.", color = TextMuted, fontSize = 10.sp)
-                } else if (selectedKind == "سریال") {
-                    seriesGroups.take(50).forEach { group ->
-                        val expanded = group.key in expandedSeasonKeys
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(13.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF171D2A)),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF30334A))
-                        ) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(
-                                    onClick = {
-                                        expandedSeasonKeys = if (expanded) expandedSeasonKeys - group.key
-                                        else expandedSeasonKeys + group.key
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(group.title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            "فصل ${group.season}  •  ${group.episodes.size} قسمت  •  ${if (expanded) "بستن" else "نمایش قسمت‌ها"}",
-                                            color = Accent, fontSize = 9.sp
-                                        )
-                                    }
-                                }
-                                val nextSuggestion = nextEpisodeBySeries[group.title.lowercase(java.util.Locale.ROOT)]
-                                    ?.takeIf { it.nextEpisode.parsed.season == group.season }
-                                if (nextSuggestion != null) {
-                                    OutlinedButton(
-                                        onClick = { onPlay(nextSuggestion.nextEpisode.video) },
-                                        modifier = Modifier.fillMaxWidth().height(42.dp),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Accent)
-                                    ) {
-                                        Text(
-                                            "ادامهٔ تماشا: قسمت ${nextSuggestion.nextEpisode.parsed.episode}",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                                if (expanded) {
-                                    group.episodes.forEach { episode ->
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Box(Modifier.weight(1f)) {
-                                                LibraryVideoRow(
-                                                    video = episode.video,
-                                                    onPlay = { onPlay(episode.video) },
-                                                    episodeLabel = episode.parsed.episodeLabel()
-                                                )
-                                            }
-                                            TextButton(onClick = { toggleFavorite(episode.video.uri) }) {
-                                                Text(if (episode.video.uri in favoriteUris) "★" else "☆",
-                                                    color = if (episode.video.uri in favoriteUris) Accent else TextMuted, fontSize = 18.sp)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (seriesGroups.size > 50) {
-                        Text("۵۰ فصل اول نمایش داده شده‌اند؛ برای محدودکردن نتایج جست‌وجو کن.", color = TextMuted, fontSize = 9.sp)
-                    }
-                } else {
-                    if (gridMode) {
-                        filtered.take(50).chunked(2).forEach { pair ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                pair.forEach { entry ->
-                                    LibraryVideoGridCard(
-                                        video = entry.video,
-                                        isFavorite = entry.video.uri in favoriteUris,
-                                        onFavorite = { toggleFavorite(entry.video.uri) },
-                                        onPlay = { onPlay(entry.video) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    } else {
-                        filtered.take(50).forEach { entry ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.weight(1f)) {
-                                    LibraryVideoRow(
-                                        video = entry.video,
-                                        onPlay = { onPlay(entry.video) },
-                                        episodeLabel = entry.parsed.episodeLabel()
-                                    )
-                                }
-                                TextButton(onClick = { toggleFavorite(entry.video.uri) }) {
-                                    Text(if (entry.video.uri in favoriteUris) "★" else "☆",
-                                        color = if (entry.video.uri in favoriteUris) Accent else TextMuted, fontSize = 18.sp)
-                                }
-                            }
-                        }
-                    }
-                    if (filtered.size > 50) {
-                        Text("۵۰ نتیجهٔ اول نمایش داده شده‌اند؛ برای محدودکردن نتایج جست‌وجو کن.", color = TextMuted, fontSize = 9.sp)
-                    }
-                }
-            } else if (deviceScanCompleted && !isDeviceScanning && !isScanning && deviceErrorMessage == null) {
-                Text("در حافظه‌های رسانه‌ای قابل‌دسترسی ویدیویی پیدا نشد.", color = TextMuted, fontSize = 10.sp)
-            } else if (folderSelected && !isScanning && errorMessage == null && !deviceScanCompleted) {
-                Text("در پوشهٔ انتخابی ویدیویی پیدا نشد؛ می‌توانی پوشه را دوباره اسکن کنی.", color = TextMuted, fontSize = 10.sp)
-            }
-            Text(
-                "ویدیوهای MediaStore با مجوز رسانه و فایل‌های پوشهٔ انتخابی با دسترسی SAF نمایش داده می‌شوند؛ فایل‌های خصوصی برنامه یا رسانه‌های ثبت‌نشده ممکن است در اسکن دستگاه دیده نشوند.",
-                color = TextMuted, fontSize = 9.sp
             )
         }
     }
 }
 
-@Composable
-private fun LibraryVideoGridCard(
-    video: com.path.player.library.LibraryVideo,
-    isFavorite: Boolean,
-    onFavorite: () -> Unit,
-    onPlay: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier.height(112.dp),
-        shape = RoundedCornerShape(13.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceRaised),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF303648))
-    ) {
-        Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("ویدیو", color = Accent, fontSize = 9.sp)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onFavorite, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                    Text(if (isFavorite) "★" else "☆", color = if (isFavorite) Accent else TextMuted, fontSize = 17.sp)
-                }
-            }
-            Text(video.displayName, color = TextMain, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatLibraryFileSize(video.sizeBytes), color = TextMuted, fontSize = 9.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = onPlay, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                    Text("پخش", color = Accent, fontSize = 10.sp)
-                }
-            }
-        }
-    }
-}
-
-
-private fun formatLibraryFileSize(bytes: Long): String = when {
-    bytes >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-    bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
-    else -> "${bytes.coerceAtLeast(0L)} B"
-}
-
-@Composable
-internal fun LibraryVideoRow(
-    video: com.path.player.library.LibraryVideo,
-    onPlay: () -> Unit,
-    episodeLabel: String? = null
-) {
-    val context = LocalContext.current
-    var preview by remember(video.uri) { mutableStateOf<com.path.player.library.MediaPreview?>(null) }
-    var previewLoaded by remember(video.uri) { mutableStateOf(false) }
-    LaunchedEffect(video.uri) {
-        preview = MediaPreviewExtractor.load(context.applicationContext, video.uri)
-        previewLoaded = true
-    }
-    OutlinedButton(
-        onClick = onPlay,
-        modifier = Modifier.fillMaxWidth().height(82.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextMain),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF303648)),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.size(width = 104.dp, height = 62.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF202638)),
-                contentAlignment = Alignment.Center
-            ) {
-                val bitmap = preview?.thumbnail
-                if (bitmap != null && !bitmap.isRecycled) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "تصویر بندانگشتی ${video.displayName}",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(Icons.Filled.Movie, contentDescription = null, tint = Accent, modifier = Modifier.size(26.dp))
-                }
-                val duration = MediaPreviewFormatter.duration(preview?.durationMs)
-                if (duration != null) {
-                    Box(
-                        modifier = Modifier.align(Alignment.BottomEnd)
-                            .padding(3.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xCC080A10))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text(duration, color = TextMain, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    video.displayName,
-                    color = TextMain,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    listOfNotNull(
-                        formatLibraryFileSize(video.sizeBytes),
-                        MediaPreviewFormatter.resolution(preview?.width, preview?.height)
-                    ).joinToString(" • "),
-                    color = TextMuted,
-                    fontSize = 9.sp,
-                    maxLines = 1
-                )
-                if (episodeLabel != null) {
-                    Text("سریال • $episodeLabel", color = AccentSoft, fontSize = 8.sp, maxLines = 1)
-                }
-                if (!previewLoaded) {
-                    Text("در حال استخراج اطلاعات رسانه…", color = AccentSoft, fontSize = 8.sp)
-                } else if (preview?.thumbnail == null && preview?.durationMs == null && preview?.width == null) {
-                    Text("پیش‌نمایش در دسترس نیست", color = TextMuted, fontSize = 8.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SubtitleAppearancePanel(
-    appearance: SubtitleAppearance,
-    onChange: (SubtitleAppearance) -> Unit,
-    onReset: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF292D40))
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("ظاهر زیرنویس", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("تنظیمات برای ویدیوهای محلی و آنلاین", color = TextMuted, fontSize = 9.sp)
-                }
-                TextButton(onClick = onReset) { Text("بازنشانی", color = Accent, fontSize = 10.sp) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("اندازهٔ نوشته", color = TextMain, fontSize = 11.sp)
-                Spacer(Modifier.weight(1f))
-                Text("${(appearance.fontScale * 100).toInt()}٪", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Slider(value = appearance.fontScale, onValueChange = { onChange(appearance.copy(fontScale = it)) }, valueRange = 0.75f..1.50f)
-            Text("رنگ نوشته", color = TextMain, fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                SubtitleTextColor.values().forEach { color ->
-                    OutlinedButton(
-                        onClick = { onChange(appearance.copy(textColor = color)) },
-                        modifier = Modifier.weight(1f).height(38.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (appearance.textColor == color) Color(0xFF302A49) else Color.Transparent,
-                            contentColor = if (appearance.textColor == color) Accent else TextMain
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (appearance.textColor == color) AccentSoft else Color(0xFF303648))
-                    ) { Text(color.label, fontSize = 10.sp) }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("شفافیت پس‌زمینه", color = TextMain, fontSize = 11.sp)
-                Spacer(Modifier.weight(1f))
-                Text("${(appearance.backgroundOpacity * 100).toInt()}٪", color = Accent, fontSize = 11.sp)
-            }
-            Slider(value = appearance.backgroundOpacity, onValueChange = { onChange(appearance.copy(backgroundOpacity = it)) }, valueRange = 0f..0.90f)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("ارتفاع زیرنویس از پایین", color = TextMain, fontSize = 11.sp)
-                Spacer(Modifier.weight(1f))
-                Text("${(appearance.bottomPaddingFraction * 100).toInt()}٪", color = Accent, fontSize = 11.sp)
-            }
-            Slider(value = appearance.bottomPaddingFraction, onValueChange = { onChange(appearance.copy(bottomPaddingFraction = it)) }, valueRange = 0.02f..0.20f)
-            Text("تنظیمات در حالت عادی و تمام‌صفحه یکسان‌اند و پس از بستن برنامه باقی می‌مانند.", color = TextMuted, fontSize = 9.sp)
-        }
-    }
-}
-
-@Composable
-private fun MediaTechnicalInfoPanel(
-    videoFormat: Format?,
-    audioFormat: Format?,
-    durationMs: Long?
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val videoDetails = buildList {
-        videoFormat?.let { format ->
-            if (format.width > 0 && format.height > 0) add("تصویر" to "${format.width} × ${format.height}")
-            if (format.frameRate > 0f) add("نرخ فریم" to String.format(java.util.Locale.US, "%.2f FPS", format.frameRate))
-            format.sampleMimeType?.let { add("کدک تصویر" to it) }
-            format.codecs?.takeIf { it.isNotBlank() }?.let { add("شناسه کدک" to it) }
-            if (format.bitrate > 0) add("بیت‌ریت تصویر" to "${format.bitrate / 1000} kbps")
-        }
-    }
-    val audioDetails = buildList {
-        audioFormat?.let { format ->
-            format.sampleMimeType?.let { add("کدک صدا" to it) }
-            if (format.sampleRate > 0) add("نرخ نمونه‌برداری" to "${format.sampleRate} Hz")
-            if (format.channelCount > 0) add("کانال صوتی" to if (format.channelCount == 1) "Mono" else if (format.channelCount == 2) "Stereo" else "${format.channelCount} کانال")
-            format.language?.takeIf { it.isNotBlank() && it != "und" }?.let { add("زبان صدا" to it) }
-            if (format.bitrate > 0) add("بیت‌ریت صدا" to "${format.bitrate / 1000} kbps")
-        }
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceDark),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF292D40))
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("اطلاعات فنی رسانه", color = TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text("مشخصات واقعی گزارش‌شده توسط پلیر و کدک", color = TextMuted, fontSize = 9.sp)
-                }
-                TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "بستن" else "جزئیات", color = Accent, fontSize = 10.sp)
-                }
-            }
-            if (expanded) {
-                if (durationMs != null) {
-                    InfoLine("مدت رسانه", "${durationMs / 60000} دقیقه و ${(durationMs / 1000) % 60} ثانیه")
-                }
-                Text("تصویر", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                if (videoDetails.isEmpty()) Text("اطلاعات تصویر هنوز از پلیر دریافت نشده است.", color = TextMuted, fontSize = 10.sp)
-                videoDetails.forEach { (label, value) -> InfoLine(label, value) }
-                androidx.compose.material3.HorizontalDivider(color = Color(0xFF2A3040))
-                Text("صدا", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                if (audioDetails.isEmpty()) Text("اطلاعات ترک صوتی هنوز در دسترس نیست.", color = TextMuted, fontSize = 10.sp)
-                audioDetails.forEach { (label, value) -> InfoLine(label, value) }
-                Text("مقادیر فقط در صورت گزارش کدک نمایش داده می‌شوند؛ مقدار ناموجود حدس زده نمی‌شود.", color = TextMuted, fontSize = 9.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = TextMuted, fontSize = 10.sp)
-        Text(value, color = TextMain, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun SectionHeading(title: String, eyebrow: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(9.dp))
-        Text(eyebrow, color = AccentSoft, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-    }
-}

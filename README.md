@@ -24,7 +24,12 @@
 - Persistent subtitle appearance controls: text size, white/yellow/cyan color, background opacity and vertical placement, applied consistently in embedded and fullscreen playback
 - Expandable technical-information panel for reported video/audio codec, resolution, frame rate, bitrate, sample rate, channel count and language (unavailable values are omitted)
 - Redesigned OS Player home screen and branding
-- Persistent recent-media history (up to 200 entries) with provider-resolved display names, five-second playback checkpoints, save-on-switch/disposal, and completed-video restart-from-beginning behavior
+- Native Compose navigation for Home, Library, Folders, Playlists, History and Settings
+- Favorites and local playlists with rename, add/remove, reorder, persisted state and playlist queue playback capped at 100 items
+- Persistent recent-media history (up to 200 entries) with provider-resolved display names, five-second playback checkpoints, save-on-switch/disposal, completed-video restart behavior and resume prompts
+- Fullscreen-only orientation preference (system, portrait, landscape) that leaves ordinary app screens unaffected
+- Per-media and per-subtitle playback-delay persistence, bounded Unicode subtitle reading and validated external subtitle imports
+- MediaStore volume-baseline reconciliation that advances after storage-topology changes and records successful legacy-platform scans
 - SAF-based local video library: user-selected folder and subfolder scan, persisted folder permission, bounded scan depth/count, filename search, file-size display, manual rescan and folder removal; no broad storage permission
 - Local media preview cards: bounded concurrent thumbnail extraction with a small memory cache, actual duration/resolution metadata via Android MediaMetadataRetriever, graceful fallback when a provider/codec cannot generate a preview
 - Filename-based movie/series classification: recognizes common SxxEyy, 1x02 and Season/Episode patterns, extracts display title and year, adds library category filters and name/recent sorting; detection is heuristic and does not claim online metadata accuracy
@@ -49,13 +54,13 @@
 Requirements: JDK 17, Android SDK platform 36, build-tools 36.0.0, Gradle 8.13.
 
 ```bash
-gradle :app:assembleDebug
+./gradlew :app:assembleDebug
 ```
 
-GitHub Actions builds a debug APK on pushes to `main`, pull requests to `main`, and manual workflow dispatch. The workflow artifact currently retains the technical name `os-player-debug-apk`.
+GitHub Actions builds a debug APK on pushes to `main`, pull requests to `main`, and manual workflow dispatch. The workflow artifact is named `os-player-v1.0.0-debug-apk`.
 
 ## Current limitations
-- CI compilation and physical-device behavior must be confirmed; a successful CI build is not a substitute for device testing.
+- The app builds locally with JDK 17, Android SDK 36 and Gradle 8.13, and its JVM tests pass. Physical-device playback, codec coverage and OEM-specific behavior still need confirmation; a successful build is not a substitute for device testing.
 - Direct stream support depends on a supported media resource (for example progressive MP4, HLS or DASH), server MIME/headers, codecs and device support. A normal webpage URL is not a media stream URL.
 - Online sources requiring custom authentication headers, cookies, DRM licenses or website extraction are not implemented.
 - In-player external SRT/VTT timing adjustment is implemented and CI-tested. The Android UI searches through the server-side OpenSubtitles gateway, lists normalized results, downloads SRT files, and saves them through the Storage Access Framework. The gateway is not deployed yet, so online search requires a deployed HTTPS gateway URL entered in the app. Translation and speech-to-subtitle UI/backend integrations are implemented but require a deployed HTTPS OS gateway and configured provider endpoints/credentials before end-to-end use. Speech recognition accepts audio files up to 20 MB and can also accept a video URI. AAC audio tracks are remuxed losslessly to temporary M4A; other audio codecs are decoded with Android MediaCodec and encoded to AAC-LC when the device has a compatible decoder. The conversion is bounded to 20 MB output, supports mono/stereo PCM output and removes temporary files after processing. Device-level codec coverage and long-file behavior still require validation.
@@ -67,7 +72,7 @@ GitHub Actions builds a debug APK on pushes to `main`, pull requests to `main`, 
 ## Roadmap
 1. Playback core and device compatibility.
 2. Direct online playback and local external subtitle loading.
-3. Expand the local media library with persistent watchlists/playlists, online metadata matching, persistent thumbnail indexing and stronger large-library indexing; improve subtitle track management and in-player timing controls.
+3. Extend the local media library with online metadata matching, persistent thumbnail indexing and stronger large-library indexing; improve subtitle track management and in-player timing controls.
 4. Deploy the OpenSubtitles gateway with a server-side API key and configure the HTTPS URL in the app.
 5. Deploy and configure the translation provider gateway, then verify real translations on device.
 6. Validate the multi-codec MediaCodec decode/AAC-LC encode path on real devices, expand channel-layout handling and long-file segmentation, then improve subtitle segmentation.

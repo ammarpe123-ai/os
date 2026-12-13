@@ -33,6 +33,9 @@ sealed interface PlaybackCommand {
     data class SeekTo(val positionMs: Long) : PlaybackCommand {
         init { require(positionMs >= 0) }
     }
+    data class SetPlaybackSpeed(val speed: Float) : PlaybackCommand {
+        init { require(speed.isFinite() && speed > 0f) }
+    }
     data object Stop : PlaybackCommand
 }
 

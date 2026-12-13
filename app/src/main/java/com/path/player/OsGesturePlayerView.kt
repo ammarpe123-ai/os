@@ -1,5 +1,6 @@
 package com.path.player
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -15,6 +16,7 @@ import kotlin.math.roundToInt
  * Adds double-tap seeking and vertical brightness/volume gestures while
  * forwarding normal touches to PlayerView's native controls.
  */
+@SuppressLint("ViewConstructor")
 internal class OsGesturePlayerView(
     context: Context,
     private val targetPlayer: Player,
@@ -139,6 +141,9 @@ internal class OsGesturePlayerView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         gestureDetector.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
         return super.onTouchEvent(event)
     }
+
+    override fun performClick(): Boolean = super.performClick()
 }

@@ -12,9 +12,23 @@ data class MediaStoreSyncPlan(
     val volumeTopologyChanged: Boolean
 )
 
+/**
+ * Baseline update for a completed scan.
+ *
+ * A topology change must advance the persisted baseline so later scans can
+ * verify it again. It is not authoritative, so the next scan must still run a
+ * full query before it may skip.
+ */
+data class MediaStoreSyncCommit(
+    val tokens: List<MediaStoreVolumeToken>,
+    val fullSnapshotAuthoritative: Boolean
+)
+
 object MediaStoreSyncPolicy {
+    fun supportsVolumeTokens(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
     fun capture(context: Context): List<MediaStoreVolumeToken>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        if (!supportsVolumeTokens()) return null
         val volumes = MediaStore.getExternalVolumeNames(context).sorted()
         if (volumes.isEmpty()) return null
         return volumes.map { volume ->
@@ -40,5 +54,33 @@ object MediaStoreSyncPolicy {
         val skip = accessScope == MediaAccessScope.FULL && hasSuccessfulFullSnapshot &&
             !topologyChanged && unchanged
         return MediaStoreSyncPlan(now.orEmpty(), skip, topologyChanged)
+    }
+
+    /**
+     * Decides how to persist the volume baseline after a scan.
+     *
+     * Tokens are saved whenever capture succeeded, even for a non-authoritative
+     * scan, so a topology change cannot pin the catalog to a stale baseline.
+     * Only a full-access scan may mark the snapshot authoritative and allow a
+     * later scan to skip the query. A failed capture must not erase an existing
+     * baseline. Legacy platforms expose no tokens; their successful full scan is
+     * still remembered with an empty token list.
+     */
+    fun commit(
+        capturedTokens: List<MediaStoreVolumeToken>?,
+        tokenCaptureSupported: Boolean,
+        currentAccessScope: MediaAccessScope,
+        effectiveAccessScope: MediaAccessScope
+    ): MediaStoreSyncCommit? {
+        if (currentAccessScope != MediaAccessScope.FULL) return null
+        val tokens = capturedTokens ?: when {
+            tokenCaptureSupported -> return null
+            effectiveAccessScope == MediaAccessScope.FULL -> emptyList()
+            else -> return null
+        }
+        return MediaStoreSyncCommit(
+            tokens = tokens,
+            fullSnapshotAuthoritative = effectiveAccessScope == MediaAccessScope.FULL
+        )
     }
 }

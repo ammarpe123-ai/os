@@ -34,6 +34,7 @@ class SubtitleDocumentParserTest {
         val output = SrtWriter.write(listOf(SubtitleCue(1001L, 2500L, "Test")))
         assertTrue(output.contains("00:00:01,001 --> 00:00:02,500"))
     }
+
     @Test fun parsesWebVttMinuteSecondTimestamp() {
         val source = "WEBVTT\n\n00:02.125 --> 00:04.500\nA cue"
         val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
@@ -72,5 +73,43 @@ class SubtitleDocumentParserTest {
         val source = "1\n00:60:00,000 --> 00:61:00,000\nInvalid"
         val rejected = runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }
         assertTrue(rejected.isFailure)
+    }
+
+    @Test fun malformedCueFailsTheWholeDocumentInsteadOfBeingSilentlyDropped() {
+        val source = "1\n00:00:01,000 --> 00:00:02,000\nValid\n\n2\nnot-a-time --> 00:00:04,000\nBroken"
+        assertTrue(runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }.isFailure)
+    }
+
+    @Test fun rejectsSubtitleSourceAboveCharacterLimit() {
+        val source = "x".repeat(SubtitleDocumentLimits.MAX_SOURCE_CHARACTERS + 1)
+        assertTrue(runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }.isFailure)
+    }
+
+    @Test fun rejectsCueWithOverlongLine() {
+        val source = "1\n00:00:01,000 --> 00:00:02,000\n" +
+            "x".repeat(SubtitleDocumentLimits.MAX_LINE_CHARACTERS + 1)
+        assertTrue(runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }.isFailure)
+    }
+
+    @Test fun rejectsDocumentsWithTooManyCues() {
+        val cue = "00:00:01,000 --> 00:00:02,000\nline"
+        val source = (1..(SubtitleDocumentLimits.MAX_CUES + 1))
+            .joinToString("\n\n") { cue }
+        assertTrue(source.length <= SubtitleDocumentLimits.MAX_SOURCE_CHARACTERS)
+        assertTrue(runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }.isFailure)
+    }
+
+    @Test fun writerRejectsInvalidCueRangesRatherThanClampingThem() {
+        assertTrue(runCatching {
+            SrtWriter.write(listOf(SubtitleCue(-1L, 1000L, "invalid")))
+        }.isFailure)
+        assertTrue(runCatching {
+            WebVttWriter.write(listOf(SubtitleCue(1000L, 1000L, "invalid")))
+        }.isFailure)
+    }
+
+    @Test fun writerRejectsOutOfOrderCues() {
+        val cues = listOf(SubtitleCue(2000L, 3000L, "second"), SubtitleCue(1000L, 1500L, "first"))
+        assertTrue(runCatching { SrtWriter.write(cues) }.isFailure)
     }
 }

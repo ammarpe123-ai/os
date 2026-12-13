@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,4 +57,26 @@ class MediaLibraryIndexTest {
 
         assertEquals(listOf("initial"), index.loadSnapshot().map { it.uri })
     }
+    @Test
+    fun successfulEmptyFullScanIsRememberedAcrossRestarts() {
+        assertFalse(index.hasSuccessfulFullSnapshot())
+
+        index.persistSnapshot(emptyList(), MediaAccessScope.FULL)
+        index.persistFullSyncTokens(emptyList())
+
+        assertTrue(index.hasSuccessfulFullSnapshot())
+        MediaLibraryIndex(context).use { restored ->
+            assertTrue(restored.hasSuccessfulFullSnapshot())
+            assertEquals(emptyList<LibraryVideo>(), restored.loadSnapshot())
+        }
+    }
+
+    @Test
+    fun partialSnapshotDoesNotBecomeAnAuthoritativeFullScan() {
+        index.persistSnapshot(listOf(video("visible")), MediaAccessScope.PARTIAL)
+        index.persistFullSyncTokens(emptyList(), fullSnapshotAuthoritative = false)
+
+        assertFalse(index.hasSuccessfulFullSnapshot())
+    }
+
 }
