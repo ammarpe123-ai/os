@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: os-subtitle-gateway
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: OPENSUBTITLES_API_KEY
+        sync: false
+      - key: OPENSUBTITLES_BEARER_TOKEN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: TRANSLATION_API_URL
+        sync: false
+      - key: TRANSLATION_API_KEY
+        sync: false
+      - key: TRANSCRIPTION_API_URL
+        sync: false
+      - key: TRANSCRIPTION_API_KEY
+        sync: false
+      - key: TRANSCRIPTION_MODEL
+        value: whisper-1
