@@ -1,0 +1,20 @@
+.gradle/
+.idea/
+local.properties
+**/build/
+*.iml
+.DS_Store
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+
+# Android signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Local machine / IDE state
+.kotlin/
