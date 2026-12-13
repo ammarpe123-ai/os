@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.path.player.library.LibraryVideo
+import com.path.player.studio.asr.VoskModelArchive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -100,7 +101,11 @@ class LocalModelPackageStore(context: Context) {
                         fileName = item.getString("fileName"),
                         sizeBytes = item.getLong("sizeBytes"),
                         sha256 = item.getString("sha256"),
-                        importedAtMs = item.getLong("importedAtMs")
+                        importedAtMs = item.getLong("importedAtMs"),
+                        format = runCatching {
+                            LocalModelFormat.valueOf(item.optString("format", LocalModelFormat.SINGLE_FILE.name))
+                        }.getOrDefault(LocalModelFormat.SINGLE_FILE),
+                        languageTag = item.optString("languageTag").takeIf { it.isNotBlank() }
                     )
                 }.getOrNull()
             }
@@ -150,10 +155,13 @@ class LocalModelPackageStore(context: Context) {
                 fileName = file.name,
                 sizeBytes = total,
                 sha256 = digest.digest().joinToString("") { "%02x".format(it) },
-                importedAtMs = System.currentTimeMillis()
+                importedAtMs = System.currentTimeMillis(),
+                format = LocalModelFormat.SINGLE_FILE,
+                languageTag = definition.languageTag
             )
-            val updated = installed().filterNot { it.id == definition.id } + installed
-            persist(updated)
+            val previous = installed().filter { it.id == definition.id }
+            persist(installed().filterNot { it.id == definition.id } + installed)
+            previous.forEach { deleteModelFiles(it) }
             return installed
         } catch (failure: Throwable) {
             file.delete()
@@ -161,15 +169,104 @@ class LocalModelPackageStore(context: Context) {
         }
     }
 
+    /**
+     * Imports a Vosk model ZIP into private storage. The archive is extracted
+     * only after the layout is validated; the stored SHA-256 covers the
+     * extracted model tree, and the uncompressed size is shown to the user.
+     */
+    @Synchronized
+    fun importVoskModel(
+        context: Context,
+        uri: Uri,
+        definition: ModelDefinition,
+        onProgress: (copiedBytes: Long, totalBytes: Long?) -> Unit = { _, _ -> },
+        shouldCancel: () -> Boolean = { false }
+    ): InstalledLocalModel {
+        require(definition.format == LocalModelFormat.VOSK_DIRECTORY) {
+            "This catalog entry is not a Vosk model archive."
+        }
+        directory.mkdirs()
+        val expectedTotal = sizeBytes(context, uri)
+        if (expectedTotal != null && expectedTotal > MAX_MODEL_BYTES) {
+            throw IllegalStateException("حجم آرشیو مدل از سقف ۲ گیگابایت بیشتر است.")
+        }
+        if (directory.usableSpace < definition.approximateInstalledBytes + 16L * 1024L * 1024L) {
+            throw IllegalStateException("فضای آزاد کافی برای استخراج مدل وجود ندارد.")
+        }
+        val stamp = System.currentTimeMillis()
+        val temporary = File(directory, ".import-${definition.id}-$stamp")
+        val finalDirectory = File(directory, "${definition.id}-$stamp")
+        try {
+            val extracted = context.contentResolver.openInputStream(uri)?.use { input ->
+                VoskModelArchive.extract(
+                    input = input,
+                    destination = temporary,
+                    archiveSizeBytes = expectedTotal,
+                    onProgress = onProgress,
+                    shouldCancel = shouldCancel
+                )
+            } ?: throw IllegalStateException("فایل مدل قابل خواندن نیست.")
+            if (!temporary.renameTo(finalDirectory)) {
+                throw IllegalStateException("انتقال مدل استخراج‌شده به حافظهٔ خصوصی ناموفق بود.")
+            }
+            val modelRoot = if (extracted.relativeRoot.isEmpty()) {
+                finalDirectory
+            } else {
+                File(finalDirectory, extracted.relativeRoot)
+            }
+            val installed = InstalledLocalModel(
+                id = definition.id,
+                kind = definition.kind,
+                displayName = definition.displayName,
+                fileName = modelRoot.relativeTo(directory).invariantSeparatorsPath,
+                sizeBytes = extracted.totalBytes,
+                sha256 = extracted.sha256,
+                importedAtMs = System.currentTimeMillis(),
+                format = LocalModelFormat.VOSK_DIRECTORY,
+                languageTag = definition.languageTag
+            )
+            val previous = installed().filter { it.id == definition.id }
+            persist(installed().filterNot { it.id == definition.id } + installed)
+            previous.forEach { deleteModelFiles(it) }
+            return installed
+        } catch (failure: Throwable) {
+            temporary.deleteRecursively()
+            finalDirectory.deleteRecursively()
+            throw failure
+        }
+    }
+
     @Synchronized
     fun delete(model: InstalledLocalModel): Boolean {
-        File(directory, model.fileName).delete()
         val updated = installed().filterNot { it.id == model.id }
         persist(updated)
+        deleteModelFiles(model)
         return true
     }
 
+    /** Resolves an installed Vosk model directory, validating its required files. */
+    fun modelDirectory(model: InstalledLocalModel): File? {
+        if (model.format != LocalModelFormat.VOSK_DIRECTORY) return null
+        val directory = File(this.directory, model.fileName)
+        return if (directory.isDirectory && File(directory, "am/final.mdl").isFile) directory else null
+    }
+
     fun totalBytes(): Long = installed().sumOf { it.sizeBytes }
+
+    private fun deleteModelFiles(model: InstalledLocalModel) {
+        val file = File(directory, model.fileName)
+        if (model.format == LocalModelFormat.VOSK_DIRECTORY) {
+            // Remove the whole imported container directory, not just the model root.
+            val container = file.parentFile
+            if (container != null && container != directory && container.name.startsWith("${model.id}-")) {
+                container.deleteRecursively()
+            } else {
+                file.deleteRecursively()
+            }
+        } else {
+            file.delete()
+        }
+    }
 
     private fun persist(models: List<InstalledLocalModel>) {
         directory.mkdirs()
@@ -183,9 +280,16 @@ class LocalModelPackageStore(context: Context) {
                 put("sizeBytes", model.sizeBytes)
                 put("sha256", model.sha256)
                 put("importedAtMs", model.importedAtMs)
+                put("format", model.format.name)
+                put("languageTag", model.languageTag.orEmpty())
             })
         }
-        manifestFile.writeText(array.toString(), Charsets.UTF_8)
+        val temporary = File(directory, "manifest.json.tmp")
+        temporary.writeText(array.toString(), Charsets.UTF_8)
+        if (!temporary.renameTo(manifestFile)) {
+            temporary.delete()
+            throw IllegalStateException("ذخیرهٔ فهرست مدل‌ها ناموفق بود.")
+        }
     }
 
     private fun displayName(context: Context, uri: Uri): String? =

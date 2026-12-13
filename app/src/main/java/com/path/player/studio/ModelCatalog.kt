@@ -2,6 +2,9 @@ package com.path.player.studio
 
 enum class LocalModelKind { SPEECH_TO_TEXT, TRANSLATION, LANGUAGE_ID }
 
+/** How an imported model package is stored on disk. */
+enum class LocalModelFormat { SINGLE_FILE, VOSK_DIRECTORY }
+
 data class ModelDefinition(
     val id: String,
     val kind: LocalModelKind,
@@ -10,12 +13,18 @@ data class ModelDefinition(
     val approximateSizeBytes: Long,
     val license: String,
     val projectUrl: String,
-    val expectedFileName: String
+    val expectedFileName: String,
+    val format: LocalModelFormat = LocalModelFormat.SINGLE_FILE,
+    val languageTag: String? = null,
+    val downloadUrl: String? = null,
+    val approximateInstalledBytes: Long = approximateSizeBytes
 ) {
     init {
         require(id.isNotBlank() && displayName.isNotBlank())
         require(approximateSizeBytes > 0L)
+        require(approximateInstalledBytes >= approximateSizeBytes)
         require(projectUrl.startsWith("https://"))
+        require(downloadUrl == null || downloadUrl.startsWith("https://"))
     }
 }
 
@@ -26,7 +35,9 @@ data class InstalledLocalModel(
     val fileName: String,
     val sizeBytes: Long,
     val sha256: String,
-    val importedAtMs: Long
+    val importedAtMs: Long,
+    val format: LocalModelFormat = LocalModelFormat.SINGLE_FILE,
+    val languageTag: String? = null
 ) {
     init {
         require(id.isNotBlank() && fileName.isNotBlank())
@@ -34,6 +45,8 @@ data class InstalledLocalModel(
         require(sha256.length == 64)
         require(importedAtMs >= 0L)
     }
+
+    val isRunnableByBundledRuntime: Boolean get() = format == LocalModelFormat.VOSK_DIRECTORY
 }
 
 enum class LocalAiStatus { READY, MODEL_MISSING, RUNTIME_MISSING, UNSUPPORTED }
@@ -51,38 +64,41 @@ data class LocalAiReadiness(
  * Catalog of free, open-source model packages a user may import manually.
  * OS does not bundle or auto-download these files, and no online account,
  * payment or credential is required to use an imported package.
+ *
+ * The bundled on-device runtime is Vosk (Apache-2.0). Its models are ZIP
+ * archives that unpack to a directory; a single whisper.cpp GGML file cannot
+ * be executed by this runtime and is reported as unsupported instead of being
+ * silently treated as ready.
  */
 object LocalModelCatalog {
     val definitions: List<ModelDefinition> = listOf(
         ModelDefinition(
-            id = "whisper-cpp-tiny",
+            id = "vosk-small-en-us-0.15",
             kind = LocalModelKind.SPEECH_TO_TEXT,
-            displayName = "Whisper Tiny (whisper.cpp)",
-            description = "مدل گفتار به متن سبک برای دستگاه‌های محدود. فایل GGML را دستی دانلود و وارد کن.",
-            approximateSizeBytes = 75L * 1024L * 1024L,
-            license = "MIT",
-            projectUrl = "https://huggingface.co/ggerganov/whisper.cpp",
-            expectedFileName = "ggml-tiny.bin"
+            displayName = "Vosk Small English (US) 0.15",
+            description = "مدل گفتار به متن انگلیسی آفلاین برای گوشی. آرشیو ZIP رسمی Vosk را دانلود و در مدیر مدل وارد کن.",
+            approximateSizeBytes = 41_205_931L,
+            approximateInstalledBytes = 70_898_967L,
+            license = "Apache-2.0",
+            projectUrl = "https://alphacephei.com/vosk/models",
+            downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
+            expectedFileName = "vosk-model-small-en-us-0.15.zip",
+            format = LocalModelFormat.VOSK_DIRECTORY,
+            languageTag = "en-US"
         ),
         ModelDefinition(
-            id = "whisper-cpp-base",
+            id = "vosk-small-fa-0.42",
             kind = LocalModelKind.SPEECH_TO_TEXT,
-            displayName = "Whisper Base (whisper.cpp)",
-            description = "دقت بهتر با مصرف حافظهٔ بیشتر. برای گوشی‌های میان‌رده مناسب‌تر است.",
-            approximateSizeBytes = 142L * 1024L * 1024L,
-            license = "MIT",
-            projectUrl = "https://huggingface.co/ggerganov/whisper.cpp",
-            expectedFileName = "ggml-base.bin"
-        ),
-        ModelDefinition(
-            id = "opus-mt-en-fa",
-            kind = LocalModelKind.TRANSLATION,
-            displayName = "OPUS-MT English → Persian",
-            description = "مدل ترجمهٔ متن باز Helsinki-NLP برای ترجمهٔ آفلاین زیرنویس.",
-            approximateSizeBytes = 310L * 1024L * 1024L,
-            license = "CC-BY-4.0",
-            projectUrl = "https://huggingface.co/Helsinki-NLP/opus-mt-en-fa",
-            expectedFileName = "opus-mt-en-fa"
+            displayName = "Vosk Small Persian 0.42",
+            description = "مدل گفتار به متن فارسی آفلاین. برای ویدیوهای فارسی این بسته را انتخاب کن؛ دقت مدل کوچک تقریبی است.",
+            approximateSizeBytes = 53_431_220L,
+            approximateInstalledBytes = 101_241_167L,
+            license = "Apache-2.0",
+            projectUrl = "https://alphacephei.com/vosk/models",
+            downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.42.zip",
+            expectedFileName = "vosk-model-small-fa-0.42.zip",
+            format = LocalModelFormat.VOSK_DIRECTORY,
+            languageTag = "fa-IR"
         )
     )
 
@@ -90,8 +106,14 @@ object LocalModelCatalog {
 
     fun storageEstimateBytes(definition: ModelDefinition, copies: Int = 1): Long {
         require(copies in 1..8) { "Copy count is outside the supported range." }
-        return definition.approximateSizeBytes * copies
+        return definition.approximateInstalledBytes * copies
     }
+
+    fun compatibleModels(
+        kind: LocalModelKind,
+        installed: List<InstalledLocalModel>
+    ): List<InstalledLocalModel> =
+        installed.filter { it.kind == kind && it.format == LocalModelFormat.VOSK_DIRECTORY }
 
     fun readiness(
         kind: LocalModelKind,
@@ -104,21 +126,29 @@ object LocalModelCatalog {
                 status = LocalAiStatus.MODEL_MISSING,
                 title = "مدل نصب نشده است",
                 detail = "هیچ بستهٔ مدل محلی برای این قابلیت وارد نشده است.",
-                nextStep = "از مدیر مدل، فایل مدل متن‌باز را از منبع رسمی دانلود و وارد کن."
+                nextStep = "از مدیر مدل، آرشیو ZIP رسمی مدل Vosk را دانلود و وارد کن."
             )
         }
         if (!runtimeAvailable) {
             return LocalAiReadiness(
                 status = LocalAiStatus.RUNTIME_MISSING,
-                title = "موتور اجرا در این نسخه همراه نیست",
-                detail = "بستهٔ مدل پیدا شد، اما OS 2.0 Phase 1 موتور بومی اجرای مدل را در APK قرار نداده است.",
-                nextStep = "برای فعال‌شدن، موتور whisper.cpp/Vosk باید در نسخهٔ بعدی به‌صورت کتابخانهٔ بومی اضافه شود."
+                title = "موتور اجرا در دسترس نیست",
+                detail = "بستهٔ مدل پیدا شد، اما کتابخانهٔ بومی Vosk روی این دستگاه بارگذاری نشد.",
+                nextStep = "معماری پردازنده و نسخهٔ نصب‌شده را بررسی کن؛ در صورت تکرار، مدل را دوباره وارد کن."
+            )
+        }
+        if (compatibleModels(kind, models).isEmpty()) {
+            return LocalAiReadiness(
+                status = LocalAiStatus.UNSUPPORTED,
+                title = "این مدل با موتور همراه سازگار نیست",
+                detail = "موتور همراه Vosk است و فقط آرشیوهای مدل Vosk را اجرا می‌کند. فایل GGML ویسپر در این نسخه اجرا نمی‌شود.",
+                nextStep = "یک مدل Vosk (ZIP) از فهرست بسته‌های پیشنهادی وارد کن."
             )
         }
         return LocalAiReadiness(
             status = LocalAiStatus.READY,
-            title = "آمادهٔ اجرا",
-            detail = "مدل و موتور اجرا در دسترس هستند.",
+            title = "آمادهٔ رونویسی آفلاین",
+            detail = "مدل Vosk و موتور بومی در دسترس هستند. پردازش کاملاً روی گوشی انجام می‌شود.",
             nextStep = null
         )
     }

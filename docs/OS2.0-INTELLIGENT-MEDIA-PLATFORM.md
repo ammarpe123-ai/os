@@ -3,73 +3,90 @@
 ## 1. Status and scope
 
 OS 2.0 Phase 1 is a local-first, offline-capable extension of the completed OS 1.0 player.
-The application ID remains `com.path.player`; the package/application identity was not changed.
-The version is bumped to `2.0.0` (`versionCode` 2).
+The application ID remains `com.path.player`, `minSdk` is 26, and the version is
+`2.0.0` (`versionCode` 2). OS 1.0 data and playback behavior are preserved.
 
-This phase prioritizes a reliable vertical slice:
+This iteration adds a real, on-device speech-to-text pipeline:
 
-- real subtitle/transcript import, editing, validation, SRT/VTT export and playback attachment;
-- real transcript search and timestamp jumping;
-- real local metadata and smart collections;
-- real storage, duplicate-fingerprint and media-integrity diagnostics (read-only);
-- real local watch-time analytics;
-- real JSON backup/restore with schema validation and merge/replace choices;
-- Picture-in-Picture and approximate frame stepping;
-- an honest model-manager/readiness UI for future on-device ASR and translation.
+- Vosk 0.3.75 (`com.alphacephei:vosk-android`, Apache-2.0) with JNA 5.18.1 as the
+  bundled native runtime. JNA is dual-licensed LGPL-2.1-or-later/Apache-2.0. The runtime
+  is compiled into the APK; models are not.
+- Streaming audio decode from the selected local video with `MediaExtractor` +
+  `MediaCodec`, downmix and resampling to 16 kHz mono PCM16.
+- Foreground-service transcription with progress, word count, cancel and a resumable
+  word checkpoint.
+- Word-timestamped cues saved as a normal `VideoTranscript` with `TranscriptSource.LOCAL_ASR`.
+- Manual import of official Vosk model ZIP archives, with layout validation, storage
+  size reporting, SHA-256 of the extracted model tree, cancellation and cleanup.
+- Honest readiness states: ready, model missing, runtime missing, unsupported model.
 
-No paid API, account, cloud credential or network connection is required for the implemented
-library, playback, subtitle, search, metadata, storage, analytics or backup flows.
+Translation remains explicitly deferred. No translation engine is bundled and no
+translated text is simulated. Private Vault and casting remain deferred and are not faked.
+
+No paid API, account, cloud credential, telemetry or network connection is required for
+playback, subtitle editing, model import or transcription. The only network use is the
+user's own browser when they choose to open the official model page; the app itself does
+not download models.
 
 ## 2. Architecture
 
 ```
 app/src/main/java/com/path/player/
-├── studio/                     # pure local domain + persistence
-│   ├── LocalMetadata.kt        # user metadata, filename recognition, smart collections
-│   ├── StorageAnalysis.kt      # folder sizes, duplicate candidates, integrity checks
-│   ├── WatchAnalytics.kt       # watch events, summaries, accumulator
-│   ├── ModelCatalog.kt         # model definitions, readiness, storage estimates
-│   ├── AiProviders.kt          # ASR/translation provider contracts (none registered)
-│   ├── BackupModels.kt         # versioned JSON backup/restore + merge
-│   ├── StudioStore.kt          # SharedPreferences/files persistence
-│   └── MediaTools.kt           # model package store, subtitle import/export, fingerprints
-├── ui/studio/                  # Compose screens, no business logic duplication
-│   ├── StudioScreen.kt         # hub + navigation + shared components
-│   ├── AiStudioScreen.kt       # model manager, transcript import, readiness
-│   ├── SubtitleStudioScreen.kt # editor, validation, export, attach
-│   ├── SearchAndChapters.kt    # transcript search + interval chapters
+├── studio/                         # pure local domain + persistence
+│   ├── LocalMetadata.kt            # user metadata, filename recognition, smart collections
+│   ├── StorageAnalysis.kt          # folder sizes, duplicate candidates, integrity checks
+│   ├── WatchAnalytics.kt           # watch events, summaries, accumulator
+│   ├── ModelCatalog.kt             # Vosk model definitions, formats, readiness
+│   ├── AiProviders.kt              # provider contracts + real Vosk provider factory
+│   ├── BackupModels.kt             # versioned JSON backup/restore + merge
+│   ├── StudioStore.kt              # SharedPreferences/files persistence
+│   ├── MediaTools.kt               # model package store, subtitle import/export, fingerprints
+│   └── asr/                        # real offline ASR implementation
+│       ├── AsrCore.kt              # words, cue builder, Vosk JSON parser, PCM/resampler
+│       ├── AudioPcmDecoder.kt      # MediaExtractor/MediaCodec -> 16 kHz mono PCM16
+│       ├── VoskRuntime.kt          # native-library availability probe
+│       ├── VoskSpeechToTextProvider.kt
+│       ├── VoskModelArchive.kt     # safe ZIP extraction + model layout validation
+│       ├── TranscriptionCheckpointStore.kt
+│       └── TranscriptionService.kt # foreground service + StateFlow progress
+├── ui/studio/                      # Compose screens, no business logic duplication
+│   ├── StudioScreen.kt             # hub + navigation + shared components
+│   ├── AiStudioScreen.kt           # model manager, model picker, ASR controls
+│   ├── SubtitleStudioScreen.kt     # editor, validation, export, attach
+│   ├── SearchAndChapters.kt        # transcript search + interval chapters
 │   ├── MetadataScreen.kt
 │   ├── CollectionsScreen.kt
 │   ├── StorageScreen.kt
 │   ├── AnalyticsScreen.kt
 │   ├── BackupScreen.kt
 │   └── HealthScreen.kt
-└── MainActivity.kt             # player wiring, PiP lifecycle, watch-time sampling
+└── MainActivity.kt                 # player wiring, PiP lifecycle, watch-time sampling
 ```
 
 Persistence:
 
 - `StudioStore` uses a private `SharedPreferences` file plus private files for transcripts.
 - Metadata, transcripts, collections, settings and watch events are bounded and validated on read.
+- The model manifest is written atomically (`manifest.json.tmp` then rename). Older entries
+  without a `format` field are read as `SINGLE_FILE` and are never silently deleted.
+- Vosk models live in `filesDir/studio/models/<id>-<timestamp>/<model-root>/`.
+- Checkpoints live in `filesDir/studio/asr/checkpoint-<sha256>.json` and contain recognized
+  text and timestamps only. No audio is copied to a checkpoint.
 - Backup schema is versioned (`schemaVersion = 1`) and capped at 25 MB serialized.
-- Restore validates the payload before writing; merge is the default and full replacement requires
-  an explicit confirmation dialog. If a write fails after validation, the app attempts a best-effort
-  rollback to the pre-restore snapshot.
-- No media file is copied or deleted by backup/restore or storage diagnostics.
 
 ## 3. Feature matrix (implemented vs deferred)
 
 | # | Product area | Status | Notes |
 |---|---|---|---|
-| A1 | Speech-to-text | Deferred runtime, implemented foundation | Model catalog, manual model import with SHA-256, storage estimate, delete, readiness, and `SpeechToTextProvider` contract. `LocalAiProviders.speechToText()` returns null; the UI says the native ASR runtime is absent. No transcript is ever generated or faked. |
+| A1 | Speech-to-text | **Implemented offline** | Real Vosk runtime, streaming MediaCodec decode, word timestamps, foreground service, progress/cancel/resume, `LOCAL_ASR` transcript. Small-model accuracy is not claimed to be perfect. |
 | A1 | Subtitle/transcript import | Implemented | SRT/VTT parsing with timing, strict UTF-8/UTF-16 BOM decoding, per-video persistence, editor and SRT/VTT export. |
-| A1 | Model manager | Implemented | Manual file import with byte progress and cancel, 2 GB size guard, SHA-256, per-kind readiness, delete. Models are not bundled or auto-downloaded; a cancelled/partial import is deleted. |
-| A2 | Subtitle translation | Deferred runtime, implemented architecture | Timing-preserving `SubtitleTranslationProvider` contract and readiness UI. `LocalAiProviders.translation()` returns null; translation stays disabled until a real local provider is installed. |
+| A1 | Model manager | Implemented for Vosk | Manual import of official Vosk ZIP archives, extraction validation, installed size, SHA-256 of the extracted tree, per-kind readiness, delete, atomic manifest. Models are not bundled or auto-downloaded. |
+| A2 | Subtitle translation | Deferred runtime | Timing-preserving `SubtitleTranslationProvider` contract and readiness UI. `LocalAiProviders.translation()` returns null; no simulated translation. |
 | A3 | Search inside videos | Implemented | Indexed in-memory search over saved transcripts, Persian/Arabic character normalization, jump-to-timestamp. |
-| A4 | Chapters/scenes | Implemented basic, semantic deferred | Interval detection from subtitle gaps and duration; clearly labelled as time-based, not AI semantic chaptering. |
+| A4 | Chapters/scenes | Implemented basic, semantic deferred | Interval detection from subtitle gaps and duration; labelled as time-based, not AI semantic chaptering. |
 | A5 | Media recognition | Implemented local only | Filename parsing (movie/series/season/episode/year/educational), user corrections, no online metadata. |
-| B6 | Playback controls | Implemented / partly approximate | Existing precise seek, speed, gestures, brightness/volume, rotation/aspect. Frame step is approximate 33 ms because Media3 does not expose frame-accurate stepping. |
-| B7 | Subtitle Studio | Implemented | Editing, merge/split, validation, delay/sync, SRT/VTT export, per-video persistence, attach to current player. Text size/colour/background/vertical position are available through the existing player subtitle-appearance panel. ASS export is not implemented. |
+| B6 | Playback controls | Implemented / partly approximate | Precise seek, speed, gestures, brightness/volume, rotation/aspect. Frame step is approximate 33 ms because Media3 does not expose frame-accurate stepping. |
+| B7 | Subtitle Studio | Implemented | Editing, merge/split, validation, delay/sync, SRT/VTT export, per-video persistence, attach to current player. ASS export is not implemented. |
 | B8 | Audio Studio | Existing engine capabilities only | Equalizer/bass/loudness use real device audio effects and expose availability flags. Noise reduction/voice enhancement are not claimed. |
 | B9 | PiP / background | Implemented | `supportsPictureInPicture`, auto-enter on home when playing, explicit PiP button, compact PiP surface; playback remains in the existing MediaSession foreground service. |
 | B10 | Cinematic/accessibility | Existing + extended | Dark palette preserved, RTL manifest support, system text scaling, auto-hide/lock controls from OS 1.0. |
@@ -78,116 +95,246 @@ Persistence:
 | C13 | Storage tools | Implemented read-only | Folder sizes, large-file sort, same-size duplicate candidates, content fingerprint verification, missing/corrupt diagnostics. No destructive action. |
 | C14 | Watch analytics | Implemented | Locally sampled watch time, today/7-day/30-day summaries, top media; clear action. |
 | C15 | Private Vault | Deferred | Real encryption/biometric lifecycle not implemented. The UI explicitly says files are not hidden or encrypted. |
-| D16 | Casting/TV | Deferred | No fake Cast/DLNA button. Documented next step is a real open DLNA/UPnP integration. |
+| D16 | Casting/TV | Deferred | No fake Cast/DLNA button. The documented next step is a real open DLNA/UPnP integration. |
 | D17 | Format diagnostics | Existing + extended | Media3/device track and format information; integrity checker samples up to 50 files. |
 | D18 | Backup/restore | Implemented | JSON schema 1, size limits, validation, merge/replace confirmation, no media copying. |
 | D19 | Personalization/accessibility | Partial | RTL, text scaling, themes from OS 1.0; a full light/AMOLED theme engine is not part of Phase 1. |
 | D20 | Performance/health | Implemented diagnostics | Cache size, private-storage usage, bounded checks, safe cache clearing with confirmation. Crash-safe state uses existing saved state; no claim of a new crash reporter. |
 
-## 4. Privacy and data handling
+## 4. Offline ASR user flow
 
-- All OS 2.0 data stays in the app's private storage.
-- No analytics, telemetry, account, advertising or network call is added.
-- Model files are imported only by explicit user action. The app does not download models.
-  Large imports show byte progress, can be cancelled, and delete the partial private copy on cancel/failure.
-- Backup files contain media URIs/paths and user text, not media bytes. The export dialog states this.
-- Storage and integrity tools are read-only. Duplicate detection uses size grouping plus a
-  beginning/end content fingerprint; it does not delete or move files.
-- Clearing watch analytics only removes the local watch-event list.
-- Private Vault is not advertised as working because encryption and biometric lifecycle are not done.
+1. On a computer or phone browser, open the official Vosk model page:
+   <https://alphacephei.com/vosk/models>.
+2. Download one of the small models listed below. Do not rename the ZIP.
+3. Save the ZIP on the phone.
+4. Open **Studio → AI Studio → Suggested packages**, tap **Source** if needed, then
+   tap **Import model archive (.zip)** and select the ZIP.
+5. OS extracts the archive into private storage, validates `am/final.mdl`,
+   `conf/model.conf` and `graph/Gr.fst` (or `graph/HCLG.fst`), records the installed
+   size and the SHA-256 of the extracted tree, and deletes partial output on failure.
+6. Select a video at the top of AI Studio, choose the model, and tap
+   **Generate subtitles from audio**.
+7. On Android 13+, grant the notification permission so progress is visible.
+   The transcription runs in a foreground service and continues if the screen is closed.
+8. Use **Cancel** to stop. The word checkpoint is kept; **Resume transcription**
+   continues from near the last recognized word. **Start over** deletes the checkpoint
+   and begins from the start of the audio.
+9. When it finishes, open **Subtitle Studio** to edit, export SRT/VTT, and attach the
+   subtitle to the player.
 
-## 5. Model/provider setup
+### 4.1 Recommended models
 
-1. Obtain a compatible open model file from its official project page (for example a
-   `whisper.cpp` GGML file or an OPUS-MT model directory).
-2. Save it on the phone.
-3. Open **Studio → AI Studio → Model manager → Import model file**.
-4. Select the file. OS copies it into private storage and records size and SHA-256.
-5. Read the readiness pill. In Phase 1 it reports **Runtime missing** even when a model exists,
-   because no native inference engine is bundled.
+| Model | Language | Official archive | Installed size | License |
+|---|---|---|---|---|
+| `vosk-model-small-en-us-0.15` | English (US) | 41,205,931 bytes (~39.3 MiB) | 70,898,967 bytes (~67.6 MiB) | Apache-2.0 |
+| `vosk-model-small-fa-0.42` | Persian | 53,431,220 bytes (~50.9 MiB) | 101,241,167 bytes (~96.5 MiB) | Apache-2.0 |
 
-Do not expect transcription or translation to run until a native runtime is added and the
-`runtimeAvailable` flag is wired to a real engine.
+Official archive SHA-256 values for external verification:
 
-## 6. Build and install
-
-Requirements: JDK 17, Android SDK with API 36, and a device on Android 8.0+ (minSdk 26;
-the user's Android 12 phone is within range).
-
-```bash
-export ANDROID_HOME=/path/to/android-sdk
-export JAVA_HOME=/path/to/jdk17
-./gradlew :app:testDebugUnitTest :app:assembleDebug \
-  -Dorg.gradle.java.installations.paths="$JAVA_HOME"
+```
+30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  vosk-model-small-en-us-0.15.zip
+977cb5faa538f3a835ccfd35f5f6d8284b5c450b89c700b9bd4736b66536ad46  vosk-model-small-fa-0.42.zip
 ```
 
-APK (debug, only if the build produced it):
-`app/build/outputs/apk/debug/app-debug.apk`
+The app computes and displays the SHA-256 of the **extracted model tree**, not the ZIP.
+Use the values above to verify the downloaded ZIP independently before importing it.
+The app does not verify a vendor signature and does not download or update models.
 
-Install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`, or copy the APK to the
-phone and open it. A release APK is not claimed by this document; release signing is a separate
-step.
+## 5. ASR implementation details
 
-## 7. QA checklist
+### 5.1 Audio path
 
-- [ ] Fresh install and upgrade from OS 1.0 keep library/history/favorites.
-- [ ] Studio tab opens; all hub cards navigate and back returns to the hub.
-- [ ] Import an SRT/VTT, edit a cue, merge/split, validate, export SRT/VTT, attach to player.
-- [ ] Search a Persian and an English phrase; tapping a result seeks to the timestamp.
-- [ ] Create user metadata, verify it survives process death and appears in collections.
-- [ ] Run duplicate verification on a small folder; confirm no file changes.
-- [ ] Run integrity check; confirm unreadable files are reported without modification.
-- [ ] Watch a video, stop, reopen Analytics; verify today/7/30-day values increase.
-- [ ] Export backup, change data, merge backup, then test replace with confirmation.
-- [ ] Start playback, press Home; verify PiP opens and the compact surface has no controls.
-- [ ] Press the PiP button while paused; verify the window opens.
-- [ ] Rotate, change aspect ratio, change speed, lock controls, test RTL layout and large font.
-- [ ] Verify AI Studio reports “runtime missing” and never produces a fake transcript.
+- The first audio track of the selected local media is decoded with `MediaCodec`.
+- Output is downmixed to mono, low-pass filtered at `0.45 × 16000 Hz` with a 4th-order
+  Butterworth filter, and linearly resampled to 16 kHz.
+- Samples are fed to Vosk in bounded chunks; no temporary audio file is written.
+- Progress is derived from decoder presentation timestamps. If the container does not
+  expose a duration, progress remains indeterminate until completion; the word count
+  still updates.
+- An inactivity guard stops a stalled codec instead of hanging the service.
 
-## 8. Known limitations and risks
+### 5.2 Recognition and cues
 
-- No ASR or translation runtime is bundled. This is the main remaining gap for the AI Studio.
-- Frame stepping is approximate (33 ms) and depends on keyframes/codec behavior.
-- Chapter detection is time-gap based, not semantic.
-- ASS export, online metadata, Cast/DLNA, encrypted Vault and a full theme engine are deferred.
-- Device/emulator testing was not performed in this environment. PiP, audio effects, codec
-  behavior, gestures and large-library performance require physical-device QA.
-- Watch-time sampling is intentionally coarse (1 s samples, 10 s flush) to limit I/O.
-- Backup restore merges by default; replacement is destructive and must be confirmed by the user.
+- `org.vosk.Model` and `org.vosk.Recognizer` are created with the selected model directory
+  and a 16 kHz sample rate; `setWords(true)` requests word timestamps.
+- `result` and `finalResult` JSON are parsed into `AsrWord` values. `[unk]` tokens and
+  malformed rows are dropped.
+- Cues are built with these bounds: maximum 7 s duration, 84 characters, 900 ms pause
+  split, sentence-ending punctuation split, monotonic timing, no overlapping cue ends,
+  and a hard cap of 50,000 cues. Timestamps are clamped to be positive.
+- The language tag comes from the selected model (`en-US` or `fa-IR`). There is no
+  automatic language identification; choosing the wrong model produces poor text.
 
-## 9. Verification record (this environment)
+### 5.3 Background service and resume
+
+- `TranscriptionService` is a `dataSync` foreground service with a low-importance
+  notification, progress bar, word count and a cancel action.
+- Android 13+ notification permission is requested when transcription starts. If it is
+  denied, the service still runs; the system may hide the notification.
+- Android 15's six-hour `dataSync` limit is handled by `onTimeout`: the job is cancelled
+  and the checkpoint remains available for a later resume.
+- A partial wake lock (six-hour timeout) keeps the CPU available while a user-started
+  transcription runs. It is released when the job ends, fails, is cancelled or the
+  service is destroyed.
+- Checkpoints are written every 30 s when at least 25 new words have accumulated, once at
+  the end, and again when a job is cancelled or fails. Resume seeks to
+  `lastWordEnd − 1.5 s` and drops re-recognized words that start before the last saved
+  word. This gives the recognizer acoustic context without duplicating words. A word
+  still inside Vosk's unfinalized segment (typically a few seconds) can be lost on cancel.
+- The final transcript is saved through `StudioStore`; the checkpoint is deleted only
+  after a successful save. A cancelled or failed job keeps the checkpoint.
+
+## 6. Privacy and data handling
+
+- Audio decoding, resampling, Vosk inference, cue building and transcript saving all run
+  on the device. No audio, text or metadata is sent to a server.
+- No analytics, telemetry, account, advertising or mandatory network call is added.
+- Model files are imported only by explicit user action. The app does not download them.
+  The **Source** button opens the official page in the user's browser.
+- Large imports show progress, can be cancelled, and delete the partial private copy on
+  cancel/failure. The import is rejected if the ZIP layout is not a Vosk model, if it
+  contains path traversal, or if it exceeds the size cap.
+- Checkpoints contain recognized text and timestamps only. They are deleted on success
+  and can be removed by starting over or deleting the app's private data.
+- Backup files contain media URIs/paths and user text, not media bytes.
+- Storage and integrity tools are read-only.
+- Private Vault is not advertised as working because encryption and biometric lifecycle
+  are not implemented.
+
+## 7. Build and test commands
+
+Requirements: JDK 17, Android SDK with API 36. The user's Android 12 phone is within the
+supported range (`minSdk 26`).
+
+```bash
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/android-sdk
+
+./gradlew --no-daemon :app:testDebugUnitTest
+./gradlew --no-daemon :app:lintDebug
+./gradlew --no-daemon :app:assembleDebug
+./gradlew --no-daemon :app:assembleDebugAndroidTest
+```
+
+The debug APK is written to:
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+The APK packages only `arm64-v8a` and `armeabi-v7a` native libraries. This keeps the
+download smaller and matches the user's phone. It will not install on an x86/x86_64
+emulator unless the ABI filter is changed and the APK is rebuilt.
+
+## 8. Verification record (this environment)
 
 Commands run with JDK 17 and Android SDK 36:
 
 ```bash
-./gradlew :app:testDebugUnitTest
-./gradlew :app:assembleDebug
-./gradlew :app:assembleRelease
-./gradlew :app:assembleDebugAndroidTest
-./gradlew :app:lintDebug
+./gradlew --no-daemon :app:testDebugUnitTest
+./gradlew --no-daemon :app:lintDebug
+./gradlew --no-daemon :app:assembleDebug
+./gradlew --no-daemon :app:assembleDebugAndroidTest
 ```
 
 Results:
 
-- `:app:testDebugUnitTest`: 275 tests, 0 failures, 0 errors.
-- `:app:assembleDebug`: success. Verified APK metadata: package `com.path.player`,
-  versionCode 2, versionName 2.0.0, minSdk 26, targetSdk 36.
-- `:app:assembleDebugAndroidTest`: success (instrumentation APK compiled; not executed).
-- `:app:assembleRelease`: success, but the output is an unsigned APK and is not a release
-  deliverable. No signed release APK is claimed.
-- `:app:lintDebug`: 0 errors, 61 warnings, 5 hints. Warnings are dependency-update notices and
-  style recommendations; no lint error blocks the build.
-- No physical device or emulator was available, so runtime behavior was not device-tested.
+- `:app:testDebugUnitTest`: **293 tests, 0 failures, 0 errors, 0 skipped**.
+  New ASR tests: 13 in `AsrCoreTest`, 5 in `VoskModelArchiveTest`.
+- `:app:lintDebug`: **0 errors, 64 warnings, 5 hints**. Warnings are dependency-update
+  notices and style recommendations (for example `UseKtx` and `UsableSpace`); no lint
+  error blocks the build.
+- `:app:assembleDebug`: success.
+- `:app:assembleDebugAndroidTest`: success. The instrumentation APK was compiled but
+  **not executed**; compiling is not device execution.
+- Debug APK metadata: package `com.path.player`, versionCode 2, versionName 2.0.0,
+  minSdk 26, targetSdk 36, ABIs `arm64-v8a` + `armeabi-v7a`, size 42,970,478 bytes
+  (~41.0 MiB).
+- Local debug APK SHA-256:
+  `1dc6f1f1bb58d4c7b6d80437eb15342df8a332905fa538618dcf6c8d92a29323`.
+  The CI artifact is built independently and its SHA-256 is recorded below.
+- No physical device or emulator was available. Runtime ASR, notifications, foreground
+  service behavior, cancellation/resume and the UI were **not** device-QA'd.
 
 Artifacts produced locally (not committed):
 
 - `app/build/outputs/apk/debug/app-debug.apk`
-- `app/build/outputs/apk/release/app-release-unsigned.apk` (unsigned, verification only)
+- `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` (instrumentation)
 
-## 10. Migration compatibility
+## 9. Downloadable artifact
+
+The GitHub Actions workflow `.github/workflows/android-ci.yml` runs on pushes and pull
+requests for `openhands/**` branches. It runs the unit tests, lint, instrumentation
+compile, `assembleDebug`, writes `app-debug.apk.sha256`, and uploads the APK and checksum
+as the artifact `os-player-2.0.0-debug-apk` with 90-day retention.
+
+The verified run URL, artifact URL and SHA-256 are recorded in the pull request and in
+the final delivery message. GitHub Actions artifacts require a signed-in GitHub session
+to download. No GitHub Release is created.
+
+## 10. QA checklist
+
+- [ ] Fresh install and upgrade from OS 1.0 keep library/history/favorites.
+- [ ] Studio tab opens; all hub cards navigate and back returns to the hub.
+- [ ] Download a Vosk ZIP, verify its SHA-256 externally, import it, and confirm the
+      displayed installed size and extracted-tree SHA-256.
+- [ ] Cancel a model import halfway and confirm the partial private copy is deleted.
+- [ ] Try an unsupported GGML file and confirm the UI reports “unsupported”, not ready.
+- [ ] Select a short English video and generate subtitles; confirm progress, word count,
+      notification, and that the transcript opens in Subtitle Studio.
+- [ ] Background the app during transcription and confirm the service continues.
+- [ ] Cancel, then resume; confirm the resumed text does not duplicate the saved prefix.
+- [ ] Start over and confirm the checkpoint is removed.
+- [ ] Export SRT/VTT and attach the subtitle to the player.
+- [ ] Repeat with the Persian model on Persian audio and record actual accuracy.
+- [ ] Enable airplane mode after model import and confirm transcription still works.
+- [ ] Deny the Android 13+ notification permission and confirm the service still runs.
+- [ ] On Android 15+, verify the six-hour `dataSync` timeout leaves a resumable checkpoint.
+- [ ] On a 16 KB page-size device, verify the Vosk runtime loads; the `arm64-v8a` library
+      is 16 KB-aligned, but a real-device check is still required. If it fails, the UI must
+      report “runtime missing” rather than claiming readiness.
+- [ ] Verify no regression in OS 1.0 playback, subtitles, PiP, audio effects and backup.
+
+## 11. Known limitations and risks
+
+- **No device QA was performed.** The pipeline compiles and the pure Kotlin pieces are
+  unit-tested, but real MediaCodec behavior, Vosk native loading, notification behavior
+  and resume correctness on a phone still need physical-device verification.
+- **Small-model accuracy.** Vosk small models are fast and offline but have moderate
+  accuracy, weak punctuation/casing, and no speaker diarization or language identification.
+  Persian and noisy audio are harder. Do not treat the output as a perfect transcript.
+- **Native ABI coverage.** The APK ships `arm64-v8a` and `armeabi-v7a` only. In Vosk
+  0.3.75 and JNA 5.18.1, the `arm64-v8a` `libvosk.so` and `libjnidispatch.so` are
+  16 KB-aligned (verified with `readelf`), so they are suitable for Android 15+
+  16 KB-page devices. The app still probes the runtime and reports “runtime missing” if the
+  library cannot load. x86/x86_64 emulators are not supported by this APK.
+- **Six-hour foreground limit.** Android 15 limits `dataSync` foreground services to six
+  hours per 24 hours. Very long jobs may stop at the limit; the checkpoint allows resume.
+- **Resume boundary.** A word that straddles the checkpoint boundary can be dropped or
+  re-recognized differently. The overlap is 1.5 s.
+- **Manual model management.** There is no in-app download manager, resumable download,
+  automatic update or vendor-signature verification. Users must download from the official
+  page and verify the archive themselves.
+- **No translation.** No offline translation engine is bundled. The translation card is
+  explicitly disabled and never produces simulated output.
+- **No diarization, language ID, VAD or cloud fallback.** These remain future work.
+- **Playback contention and battery.** ASR runs in a foreground service with a partial
+  wake lock and does not currently pause for active playback. On low-end devices it may
+  compete with playback, and battery use is higher during a job. The user can cancel.
+- **APK size.** The APK is about 43 MB because it contains Vosk and JNA native libraries
+  for two ARM ABIs. Models are not bundled.
+- **Private Vault and casting** remain deferred; no insecure or fake implementation was
+  added.
+
+## 12. Migration compatibility
 
 - Existing OS 1.0 SharedPreferences keys, history, playlists and favorites are read unchanged.
 - New data uses separate keys and private files; no OS 1.0 key is renamed or deleted.
+- The model manifest schema is extended with `format` and `languageTag`. Entries written by
+  the previous OS 2.0 build default to `SINGLE_FILE` and remain visible as incompatible
+  instead of being deleted.
+- Existing transcripts remain valid. New offline transcripts use the existing
+  `VideoTranscript` format with `TranscriptSource.LOCAL_ASR`.
 - Backup schema 1 is accepted; unknown/future schema versions are rejected before writing.
-- Restore preserves original timestamps where present and validates every entry before applying.
-- Application ID and signing identity are unchanged, so an OS 1.0 install can be upgraded in place.
+- Application ID and signing identity are unchanged, so an OS 1.0 install can be upgraded
+  in place.

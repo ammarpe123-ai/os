@@ -1,0 +1,358 @@
+package com.path.player.studio.asr
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.path.player.MainActivity
+import com.path.player.R
+import com.path.player.studio.LocalAiProviders
+import com.path.player.studio.LocalModelFormat
+import com.path.player.studio.LocalModelPackageStore
+import com.path.player.studio.StudioStore
+import com.path.player.studio.TranscriptSource
+import com.path.player.studio.TranscriptionRequest
+import com.path.player.studio.VideoTranscript
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+sealed interface TranscriptionUiState {
+    data object Idle : TranscriptionUiState
+    data class Running(
+        val mediaUri: String,
+        val modelId: String,
+        val progress: Float,
+        val words: Int
+    ) : TranscriptionUiState
+    data class Completed(val mediaUri: String, val modelId: String, val cueCount: Int) : TranscriptionUiState
+    data class Failed(val mediaUri: String, val modelId: String, val message: String) : TranscriptionUiState
+    data class Cancelled(val mediaUri: String, val modelId: String) : TranscriptionUiState
+}
+
+/**
+ * Foreground service that keeps a real offline transcription alive while the
+ * app is backgrounded. Progress and the final result are exposed through a
+ * process-wide StateFlow so the Studio screen can observe them.
+ */
+class TranscriptionService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var job: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val notificationManager by lazy { getSystemService(NotificationManager::class.java) }
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> handleStart(intent)
+            ACTION_CANCEL -> {
+                val running = state.value as? TranscriptionUiState.Running
+                if (running != null) {
+                    _state.value = TranscriptionUiState.Cancelled(running.mediaUri, running.modelId)
+                    job?.cancel()
+                } else {
+                    stopSelf()
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        val running = state.value as? TranscriptionUiState.Running
+        if (running != null) {
+            _state.value = TranscriptionUiState.Cancelled(running.mediaUri, running.modelId)
+        }
+        stopForegroundCompat()
+        releaseWakeLock()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onTimeout(startId: Int) {
+        val running = state.value as? TranscriptionUiState.Running
+        if (running != null) {
+            _state.value = TranscriptionUiState.Cancelled(running.mediaUri, running.modelId)
+        }
+        job?.cancel()
+        stopSelf()
+    }
+
+    private fun handleStart(intent: Intent) {
+        if (job?.isActive == true) return
+        startForegroundCompat("آماده‌سازی مدل…", null, cancel = true)
+
+        val mediaUri = intent.getStringExtra(EXTRA_MEDIA_URI)
+        val modelId = intent.getStringExtra(EXTRA_MODEL_ID)
+        if (mediaUri.isNullOrBlank() || modelId.isNullOrBlank()) {
+            finishWithError(mediaUri.orEmpty(), modelId.orEmpty(), "درخواست رونویسی نامعتبر است.")
+            return
+        }
+        acquireWakeLock()
+        val modelStore = LocalModelPackageStore(this)
+        val model = modelStore.installed().firstOrNull {
+            it.id == modelId && it.format == LocalModelFormat.VOSK_DIRECTORY
+        }
+        if (model == null) {
+            finishWithError(mediaUri, modelId, "مدل Vosk انتخاب‌شده پیدا نشد. آن را دوباره وارد کن.")
+            return
+        }
+        val provider = LocalAiProviders.speechToText(this, modelStore, model)
+        if (provider == null) {
+            finishWithError(mediaUri, modelId, "موتور بومی Vosk روی این دستگاه بارگذاری نشد.")
+            return
+        }
+
+        val resume = intent.getBooleanExtra(EXTRA_RESUME, false)
+        val checkpointStore = TranscriptionCheckpointStore(this)
+        val checkpoint = if (resume) checkpointStore.load(mediaUri, modelId) else null
+        if (!resume) checkpointStore.delete(mediaUri, modelId)
+
+        val request = TranscriptionRequest(
+            mediaUri = mediaUri,
+            languageTag = model.languageTag,
+            resumeWords = checkpoint?.words ?: emptyList(),
+            resumeFromMs = checkpoint?.resumeFromMs ?: 0L
+        )
+        _state.value = TranscriptionUiState.Running(
+            mediaUri = mediaUri,
+            modelId = modelId,
+            progress = 0f,
+            words = request.resumeWords.size
+        )
+
+        job = scope.launch {
+            var finalMessage: String? = null
+            var lastUiUpdate = 0L
+            var wordCount = request.resumeWords.size
+            try {
+                val result = provider.transcribe(
+                    request = request,
+                    onProgress = { fraction ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastUiUpdate >= UI_UPDATE_INTERVAL_MS || fraction >= 1f) {
+                            lastUiUpdate = now
+                            _state.value = TranscriptionUiState.Running(mediaUri, modelId, fraction, wordCount)
+                            updateProgressNotification((fraction * 100).toInt(), wordCount)
+                        }
+                    },
+                    onWords = { words ->
+                        wordCount = words.size
+                        checkpointStore.save(
+                            TranscriptionCheckpoint(
+                                mediaUri = mediaUri,
+                                modelId = modelId,
+                                languageTag = model.languageTag,
+                                words = words,
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                )
+                val transcript = VideoTranscript.fromDocument(
+                    mediaUri = mediaUri,
+                    languageTag = result.languageTag,
+                    cues = result.cues,
+                    source = TranscriptSource.LOCAL_ASR,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                StudioStore(this@TranscriptionService).saveTranscript(transcript)
+                checkpointStore.delete(mediaUri, modelId)
+                _state.value = TranscriptionUiState.Completed(mediaUri, modelId, result.cues.size)
+                finalMessage = "زیرنویس آماده شد: ${result.cues.size} دیالوگ"
+            } catch (cancelled: CancellationException) {
+                _state.value = TranscriptionUiState.Cancelled(mediaUri, modelId)
+                finalMessage = "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
+            } catch (failure: Throwable) {
+                _state.value = TranscriptionUiState.Failed(
+                    mediaUri,
+                    modelId,
+                    failure.message ?: "رونویسی ناموفق بود."
+                )
+                finalMessage = "رونویسی ناموفق بود."
+            } finally {
+                releaseWakeLock()
+                stopForegroundCompat()
+                finalMessage?.let { publishFinalNotification(it) }
+                stopSelf()
+            }
+        }
+    }
+
+    private fun finishWithError(mediaUri: String, modelId: String, message: String) {
+        _state.value = TranscriptionUiState.Failed(mediaUri, modelId, message)
+        releaseWakeLock()
+        stopForegroundCompat()
+        publishFinalNotification(message)
+        stopSelf()
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val powerManager = getSystemService(PowerManager::class.java)
+        wakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "OS:OfflineTranscription"
+        ).apply {
+            setReferenceCounted(false)
+            acquire(WAKE_LOCK_TIMEOUT_MS)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
+    }
+
+    private fun createNotificationChannel() {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "رونویسی آفلاین",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "پیشرفت تولید زیرنویس روی گوشی"
+            setShowBadge(false)
+        }
+        notificationManager.createNotificationChannel(channel)
+    }
+
+    private fun startForegroundCompat(text: String, progress: Int?, cancel: Boolean) {
+        val notification = buildNotification(text, progress, cancel, ongoing = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateProgressNotification(percent: Int, words: Int) {
+        if (!canPostNotifications()) return
+        val clamped = percent.coerceIn(0, 100)
+        notificationManager.notify(
+            NOTIFICATION_ID,
+            buildNotification("$clamped٪ • $words کلمه", clamped, cancel = true, ongoing = true)
+        )
+    }
+
+    private fun publishFinalNotification(text: String) {
+        if (!canPostNotifications()) return
+        notificationManager.notify(
+            FINAL_NOTIFICATION_ID,
+            buildNotification(text, null, cancel = false, ongoing = false)
+        )
+    }
+
+    private fun buildNotification(
+        text: String,
+        progress: Int?,
+        cancel: Boolean,
+        ongoing: Boolean
+    ): Notification {
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_transcribe)
+            .setContentTitle("OS • تولید زیرنویس")
+            .setContentText(text)
+            .setContentIntent(openApp)
+            .setOngoing(ongoing)
+            .setAutoCancel(!ongoing)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+        if (progress != null) {
+            builder.setProgress(100, progress.coerceIn(0, 100), false)
+        } else {
+            builder.setProgress(0, 0, ongoing)
+        }
+        if (cancel) {
+            val cancelIntent = PendingIntent.getService(
+                this,
+                1,
+                Intent(this, TranscriptionService::class.java).setAction(ACTION_CANCEL),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "لغو", cancelIntent)
+        }
+        return builder.build()
+    }
+
+    private fun canPostNotifications(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun stopForegroundCompat() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "os_transcription"
+        private const val NOTIFICATION_ID = 4101
+        private const val FINAL_NOTIFICATION_ID = 4102
+        private const val UI_UPDATE_INTERVAL_MS = 600L
+        private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
+        const val ACTION_START = "com.path.player.action.START_TRANSCRIPTION"
+        const val ACTION_CANCEL = "com.path.player.action.CANCEL_TRANSCRIPTION"
+        private const val EXTRA_MEDIA_URI = "media_uri"
+        private const val EXTRA_MODEL_ID = "model_id"
+        private const val EXTRA_RESUME = "resume"
+
+        private val _state = MutableStateFlow<TranscriptionUiState>(TranscriptionUiState.Idle)
+        val state: StateFlow<TranscriptionUiState> = _state.asStateFlow()
+
+        fun start(context: Context, mediaUri: String, modelId: String, resume: Boolean) {
+            val intent = Intent(context, TranscriptionService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_MEDIA_URI, mediaUri)
+                putExtra(EXTRA_MODEL_ID, modelId)
+                putExtra(EXTRA_RESUME, resume)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun cancel(context: Context) {
+            context.startService(
+                Intent(context, TranscriptionService::class.java).setAction(ACTION_CANCEL)
+            )
+        }
+
+        fun resetState() {
+            if (_state.value !is TranscriptionUiState.Running) {
+                _state.value = TranscriptionUiState.Idle
+            }
+        }
+    }
+}

@@ -139,6 +139,7 @@ internal fun StudioScreen(
                 modelStore = modelStore,
                 models = models,
                 onChanged = { dataVersion++ },
+                onOpenSubtitles = { page = StudioPage.SUBTITLES },
                 onBack = { page = StudioPage.HOME }
             )
             StudioPage.SUBTITLES -> SubtitleStudioScreen(

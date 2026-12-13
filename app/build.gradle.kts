@@ -15,6 +15,9 @@ android {
         versionCode = libs.versions.app.version.code.get().toInt()
         versionName = libs.versions.app.version.name.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Vosk ships native libraries for four ABIs. A phone APK only needs the
+        // two ARM variants; keeping x86/mips out avoids ~20 MB of dead weight.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     buildFeatures {
@@ -41,6 +44,8 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.bundles.compose.ui)
     implementation(libs.bundles.media3.player)
+    // Real on-device ASR runtime (Apache-2.0). Models are imported by the user.
+    implementation(libs.vosk.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
