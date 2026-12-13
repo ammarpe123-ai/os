@@ -10,6 +10,10 @@ import android.provider.MediaStore
  * returns items exposed by MediaStore under the app's current media permission.
  */
 object MediaStoreVideoScanner {
+    // Bound memory use for unusually large libraries. Never return a silently
+    // truncated index: callers must treat an exceeded limit as an incomplete scan.
+    private const val MAX_ITEMS = MediaStoreScanLimit.MAX_ITEMS
+
     fun scan(context: Context): List<LibraryVideo> {
         val resolver = context.contentResolver
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -38,6 +42,7 @@ object MediaStoreVideoScanner {
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
             val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
             while (cursor.moveToNext()) {
+                MediaStoreScanLimit.ensureCanAppend(result.size)
                 val id = cursor.getLong(idColumn)
                 val name = cursor.getString(nameColumn).orEmpty().ifBlank { "Video" }
                 val uri = ContentUris.withAppendedId(collection, id)
@@ -50,5 +55,17 @@ object MediaStoreVideoScanner {
             }
         } ?: throw IllegalStateException("MediaStore did not return a readable cursor.")
         return result
+    }
+}
+
+/** Pure guard shared with unit tests so scan limits cannot silently truncate results. */
+internal object MediaStoreScanLimit {
+    const val MAX_ITEMS = 20_000
+
+    fun ensureCanAppend(currentCount: Int) {
+        check(currentCount >= 0) { "MediaStore scan count cannot be negative." }
+        check(currentCount < MAX_ITEMS) {
+            "MediaStore video count exceeds the supported scan limit of $MAX_ITEMS."
+        }
     }
 }

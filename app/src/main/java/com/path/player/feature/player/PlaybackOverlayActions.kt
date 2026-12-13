@@ -9,10 +9,17 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,11 +35,15 @@ internal fun PlaybackOverlayActions(
     mediaTitle: String,
     controlsLocked: Boolean,
     resizeMode: Int,
+    orientationMode: PlayerOrientationMode,
     onResizeModeChange: (Int) -> Unit,
+    onOrientationModeChange: (PlayerOrientationMode) -> Unit,
     onToggleLock: () -> Unit,
     onExitFullscreen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var orientationMenuExpanded by remember { mutableStateOf(false) }
+
     Row(
         modifier = modifier.padding(12.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -57,6 +68,32 @@ internal fun PlaybackOverlayActions(
                 onResizeModeChange(nextMode)
             }) {
                 Icon(Icons.Default.AspectRatio, contentDescription = "تغییر حالت نمایش تصویر", tint = Color(0xFFB9A5FF))
+            }
+            IconButton(onClick = { orientationMenuExpanded = true }) {
+                Icon(
+                    Icons.Default.ScreenRotation,
+                    contentDescription = "جهت صفحه: ${orientationMode.label}",
+                    tint = Color(0xFFB9A5FF)
+                )
+            }
+            DropdownMenu(
+                expanded = orientationMenuExpanded,
+                onDismissRequest = { orientationMenuExpanded = false }
+            ) {
+                PlayerOrientationMode.entries.forEach { mode ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (mode == orientationMode) "✓  ${mode.label}" else mode.label,
+                                fontWeight = if (mode == orientationMode) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        onClick = {
+                            orientationMenuExpanded = false
+                            onOrientationModeChange(mode)
+                        }
+                    )
+                }
             }
         }
         IconButton(onClick = onToggleLock) {

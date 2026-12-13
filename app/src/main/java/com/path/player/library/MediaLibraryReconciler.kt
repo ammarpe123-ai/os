@@ -19,6 +19,21 @@ enum class MediaAccessScope {
  * UNAVAILABLE is non-authoritative and retains the prior snapshot unchanged.
  */
 object MediaLibraryReconciler {
+    fun resolveAccessScope(
+        initialScope: MediaAccessScope,
+        currentScope: MediaAccessScope,
+        volumeTopologyChanged: Boolean
+    ): MediaAccessScope {
+        if (initialScope == MediaAccessScope.UNAVAILABLE || currentScope == MediaAccessScope.UNAVAILABLE) {
+            return MediaAccessScope.UNAVAILABLE
+        }
+        return if (
+            initialScope == MediaAccessScope.FULL &&
+            currentScope == MediaAccessScope.FULL &&
+            !volumeTopologyChanged
+        ) MediaAccessScope.FULL else MediaAccessScope.PARTIAL
+    }
+
     fun reconcile(
         previous: List<LibraryVideo>,
         discovered: List<LibraryVideo>,

@@ -50,8 +50,8 @@ jobs:
           set -euo pipefail
           sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Run all JVM and Android unit tests
-        run: ./gradlew --no-daemon test testDebugUnitTest
+      - name: Run JVM tests, lint and compile instrumentation tests
+        run: ./gradlew --no-daemon test testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest
 
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleDebug

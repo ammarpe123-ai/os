@@ -34,6 +34,8 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
 
     implementation(project(":core:common"))
+    implementation(project(":core:library-api"))
+    implementation(project(":core:playback-api"))
     implementation(project(":platform:execution"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.documentfile)

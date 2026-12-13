@@ -31,34 +31,104 @@ object MediaFolderScanner {
         require(maxDepth >= 0) { "Maximum folder depth cannot be negative" }
         require(maxItems in 1..10_000) { "Maximum item count is outside the safe range" }
 
-        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
-        if (!root.isDirectory) return emptyList()
+        val root = try {
+            DocumentFile.fromTreeUri(context, treeUri)
+        } catch (error: SecurityException) {
+            throw IllegalStateException("دسترسی پوشه لغو شده است؛ پوشه را دوباره انتخاب کن.", error)
+        } catch (error: RuntimeException) {
+            throw IllegalStateException("پوشه قابل بازشدن نیست؛ دسترسی آن را دوباره بررسی کن.", error)
+        } ?: throw IllegalStateException("پوشه انتخاب‌شده دیگر در دسترس نیست؛ آن را دوباره انتخاب کن.")
+
+        val isRootDirectory = try {
+            root.isDirectory
+        } catch (error: RuntimeException) {
+            throw IllegalStateException("امکان بررسی پوشه انتخاب‌شده وجود ندارد؛ آن را دوباره انتخاب کن.", error)
+        }
+        if (!isRootDirectory) {
+            throw IllegalStateException("مسیر انتخاب‌شده یک پوشه معتبر نیست؛ پوشه را دوباره انتخاب کن.")
+        }
 
         val visitedDirectories = HashSet<String>()
         val videos = ArrayList<LibraryVideo>()
+        val maxVisitedDirectories = 20_000
+
+        fun listChildren(directory: DocumentFile): Array<DocumentFile> = try {
+            directory.listFiles()
+        } catch (error: SecurityException) {
+            throw IllegalStateException("دسترسی یکی از پوشه‌های انتخاب‌شده لغو شده است؛ پوشه را دوباره انتخاب کن.", error)
+        } catch (error: RuntimeException) {
+            throw IllegalStateException("یکی از پوشه‌های انتخاب‌شده قابل خواندن نیست؛ دسترسی آن را بررسی کن.", error)
+        }
+
+        // Beyond the configured depth, use an iterative walk. A provider may
+        // expose an extremely deep tree; recursion here could overflow the stack.
+        fun containsVideoBeyondLimit(directory: DocumentFile): Boolean {
+            val pending = java.util.ArrayDeque<DocumentFile>()
+            pending.addLast(directory)
+            while (pending.isNotEmpty()) {
+                val current = pending.removeLast()
+                if (!visitedDirectories.add(current.uri.toString())) continue
+                if (visitedDirectories.size > maxVisitedDirectories) {
+                    throw IllegalStateException(
+                        "ساختار پوشه‌ها بیش از حد پیچیده است؛ برای اسکن امن، پوشه محدودتری انتخاب کن."
+                    )
+                }
+                for (child in listChildren(current)) {
+                    try {
+                        when {
+                            child.isDirectory -> pending.addLast(child)
+                            child.isFile -> {
+                                if (isSupportedVideo(child.name.orEmpty(), child.type)) return true
+                            }
+                        }
+                    } catch (error: IllegalStateException) {
+                        throw error
+                    } catch (error: SecurityException) {
+                        throw IllegalStateException(
+                            "دسترسی به یکی از فایل‌ها یا زیرپوشه‌ها هنگام بررسی عمق پوشه از بین رفت؛ پوشه را دوباره انتخاب کن.",
+                            error
+                        )
+                    } catch (error: RuntimeException) {
+                        throw IllegalStateException(
+                            "بررسی یکی از فایل‌ها یا زیرپوشه‌ها ناموفق بود؛ برای جلوگیری از نمایش کتابخانه ناقص، اسکن متوقف شد.",
+                            error
+                        )
+                    }
+                }
+            }
+            return false
+        }
 
         fun visit(directory: DocumentFile, depth: Int) {
-            if (depth > maxDepth || videos.size >= maxItems) return
-            if (!visitedDirectories.add(directory.uri.toString())) return
-
-            val children = try {
-                directory.listFiles()
-            } catch (_: SecurityException) {
-                if (depth == 0) throw IllegalStateException("دسترسی پوشه لغو شده است؛ پوشه را دوباره انتخاب کن.")
-                return
-            } catch (_: RuntimeException) {
-                if (depth == 0) throw IllegalStateException("پوشه قابل خواندن نیست؛ دسترسی آن را دوباره بررسی کن.")
+            if (depth > maxDepth) {
+                if (containsVideoBeyondLimit(directory)) {
+                    throw IllegalStateException(
+                        "اسکن به محدودیت عمق پوشه رسید؛ برای نمایش کامل‌تر، پوشه اصلی‌تری انتخاب کن."
+                    )
+                }
                 return
             }
+            if (!visitedDirectories.add(directory.uri.toString())) return
+            if (visitedDirectories.size > maxVisitedDirectories) {
+                throw IllegalStateException(
+                    "تعداد پوشه‌های تو در تو از سقف امن اسکن بیشتر است؛ پوشه محدودتری انتخاب کن."
+                )
+            }
+
+            val children = listChildren(directory)
 
             for (child in children) {
-                if (videos.size >= maxItems) break
                 try {
                     when {
-                        child.isDirectory && depth < maxDepth -> visit(child, depth + 1)
+                        child.isDirectory -> visit(child, depth + 1)
                         child.isFile -> {
                             val name = child.name.orEmpty()
                             if (isSupportedVideo(name, child.type)) {
+                                if (videos.size >= maxItems) {
+                                    throw IllegalStateException(
+                                        "تعداد ویدیوها از سقف امن اسکن ($maxItems) بیشتر است؛ یک پوشه محدودتر انتخاب کن."
+                                    )
+                                }
                                 videos += LibraryVideo(
                                     uri = child.uri.toString(),
                                     displayName = name.ifBlank { "Video" },
@@ -68,10 +138,18 @@ object MediaFolderScanner {
                             }
                         }
                     }
-                } catch (_: SecurityException) {
-                    // A provider may revoke access to an individual child while scanning.
-                } catch (_: RuntimeException) {
-                    // Ignore a malformed/unavailable document and continue with siblings.
+                } catch (error: IllegalStateException) {
+                    throw error
+                } catch (error: SecurityException) {
+                    throw IllegalStateException(
+                        "دسترسی به یکی از فایل‌ها یا زیرپوشه‌ها هنگام اسکن از بین رفت؛ پوشه را دوباره انتخاب کن.",
+                        error
+                    )
+                } catch (error: RuntimeException) {
+                    throw IllegalStateException(
+                        "خواندن یکی از فایل‌ها یا زیرپوشه‌ها ناموفق بود؛ برای جلوگیری از نمایش کتابخانه ناقص، اسکن متوقف شد.",
+                        error
+                    )
                 }
             }
         }
@@ -80,6 +158,7 @@ object MediaFolderScanner {
         return videos.sortedWith(
             compareByDescending<LibraryVideo> { it.lastModified }
                 .thenBy { it.displayName.lowercase() }
+                .thenBy { it.uri }
         )
     }
 }

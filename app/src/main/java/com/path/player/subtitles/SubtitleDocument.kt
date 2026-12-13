@@ -4,34 +4,65 @@ data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String, val
 data class SubtitleDocument(val cues: List<SubtitleCue>, val sourceFormat: SubtitleFormat, val headerBlocks: List<String> = emptyList())
 enum class SubtitleFormat { SRT, WEBVTT }
 
+/** Defensive bounds for untrusted subtitle documents. */
+internal object SubtitleDocumentLimits {
+    const val MAX_SOURCE_CHARACTERS = 4 * 1024 * 1024
+    const val MAX_CUES = 50_000
+    const val MAX_CUE_TEXT_CHARACTERS = 16 * 1024
+    const val MAX_LINE_CHARACTERS = 4 * 1024
+}
+
 object SubtitleDocumentParser {
     fun parse(source: String, format: SubtitleFormat): SubtitleDocument {
         require(source.isNotBlank()) { "Subtitle file is empty" }
+        require(source.length <= SubtitleDocumentLimits.MAX_SOURCE_CHARACTERS) {
+            "Subtitle file exceeds the supported size limit."
+        }
         val normalized = source.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val blocks = normalized.split(Regex("""\n\s*\n"""))
-        val cues = blocks.mapNotNull { block ->
+        val cues = mutableListOf<SubtitleCue>()
+
+        blocks.forEach { block ->
             val lines = block.lines()
             val timeIndex = lines.indexOfFirst { it.contains("-->") }
-            if (timeIndex < 0) return@mapNotNull null
+            if (timeIndex < 0) return@forEach
+
             val timingLine = lines[timeIndex]
-            val start = parseTimestamp(timingLine.substringBefore("-->").trim()) ?: return@mapNotNull null
-            val rightSide = timingLine.substringAfter("-->", "").trim()
-            val endParts = rightSide.split(Regex("""\s+"""), limit = 2)
-            val end = parseTimestamp(endParts.firstOrNull() ?: return@mapNotNull null) ?: return@mapNotNull null
-            if (end <= start) return@mapNotNull null
+            val start = parseTimestamp(timingLine.substringBefore("-->").trim())
+                ?: throw IllegalArgumentException("Subtitle cue has an invalid start timestamp.")
+            val rightSide = timingLine.substringAfter("-->", "")
+            require(rightSide.isNotBlank()) { "Subtitle cue is missing its end timestamp." }
+            val endParts = rightSide.trim().split(Regex("""\s+"""), limit = 2)
+            val end = parseTimestamp(endParts.firstOrNull().orEmpty())
+                ?: throw IllegalArgumentException("Subtitle cue has an invalid end timestamp.")
+            require(end > start) { "Subtitle cue end must be later than its start." }
+
             val text = lines.drop(timeIndex + 1).joinToString("\n").trimEnd()
-            if (text.isBlank()) return@mapNotNull null
-            val identifier = lines.take(timeIndex).lastOrNull()?.trim()?.takeIf { it.isNotBlank() && it != "WEBVTT" }
+            require(text.isNotBlank()) { "Subtitle cue text cannot be empty." }
+            require(text.length <= SubtitleDocumentLimits.MAX_CUE_TEXT_CHARACTERS) {
+                "Subtitle cue text exceeds the supported length limit."
+            }
+            require(text.lineSequence().all { it.length <= SubtitleDocumentLimits.MAX_LINE_CHARACTERS }) {
+                "Subtitle cue contains a line that is too long."
+            }
+            require(cues.size < SubtitleDocumentLimits.MAX_CUES) {
+                "Subtitle file contains too many cues."
+            }
+
+            val identifier = lines.take(timeIndex).lastOrNull()?.trim()
+                ?.takeIf { it.isNotBlank() && it != "WEBVTT" }
             val settings = endParts.getOrNull(1)?.takeIf { it.isNotBlank() }
-            SubtitleCue(start, end, text, identifier, settings)
-        }.sortedBy { it.startMs }
+            cues += SubtitleCue(start, end, text, identifier, settings)
+        }
+
         require(cues.isNotEmpty()) { "No valid subtitle cues were found" }
+        val orderedCues = cues.sortedBy { it.startMs }
         val headerBlocks = if (format == SubtitleFormat.WEBVTT) {
             blocks.map { it.trim() }.filter { block ->
                 block.startsWith("STYLE") || block.startsWith("REGION") || block.startsWith("NOTE")
             }
         } else emptyList()
-        return SubtitleDocument(cues, format, headerBlocks)
+        return SubtitleDocument(orderedCues, format, headerBlocks)
     }
 
     private fun parseTimestamp(value: String): Long? {
@@ -82,15 +113,35 @@ object SubtitleTiming {
         }
 }
 
+private fun validateSubtitleCuesForExport(cues: List<SubtitleCue>) {
+    require(cues.size <= SubtitleDocumentLimits.MAX_CUES) { "Subtitle document contains too many cues." }
+    require(cues.zipWithNext().all { (first, second) -> first.startMs <= second.startMs }) {
+        "Subtitle cues must be ordered by start time before export."
+    }
+    cues.forEach { cue ->
+        require(cue.startMs >= 0L && cue.endMs > cue.startMs) { "Subtitle cue has an invalid time range." }
+        require(cue.text.isNotBlank()) { "Subtitle cue text cannot be empty." }
+        require(cue.text.length <= SubtitleDocumentLimits.MAX_CUE_TEXT_CHARACTERS) {
+            "Subtitle cue text exceeds the supported length limit."
+        }
+        require(cue.text.lineSequence().all { it.length <= SubtitleDocumentLimits.MAX_LINE_CHARACTERS }) {
+            "Subtitle cue contains a line that is too long."
+        }
+    }
+}
+
 object WebVttWriter {
-    fun write(cues: List<SubtitleCue>, headerBlocks: List<String> = emptyList()): String = buildString {
-        append("WEBVTT\n\n")
-        headerBlocks.forEach { append(it).append("\n\n") }
-        cues.forEach { cue ->
-            cue.identifier?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
-            append(format(cue.startMs)).append(" --> ").append(format(cue.endMs))
-            cue.settings?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
-            append('\n').append(cue.text).append("\n\n")
+    fun write(cues: List<SubtitleCue>, headerBlocks: List<String> = emptyList()): String {
+        validateSubtitleCuesForExport(cues)
+        return buildString {
+            append("WEBVTT\n\n")
+            headerBlocks.forEach { append(it).append("\n\n") }
+            cues.forEach { cue ->
+                cue.identifier?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+                append(format(cue.startMs)).append(" --> ").append(format(cue.endMs))
+                cue.settings?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
+                append('\n').append(cue.text).append("\n\n")
+            }
         }
     }
 
@@ -105,9 +156,12 @@ object WebVttWriter {
 }
 
 object SrtWriter {
-    fun write(cues: List<SubtitleCue>): String = cues.mapIndexed { index, cue ->
-        "${index + 1}\n${format(cue.startMs)} --> ${format(cue.endMs)}\n${cue.text}"
-    }.joinToString("\n\n", postfix = if (cues.isEmpty()) "" else "\n")
+    fun write(cues: List<SubtitleCue>): String {
+        validateSubtitleCuesForExport(cues)
+        return cues.mapIndexed { index, cue ->
+            "${index + 1}\n${format(cue.startMs)} --> ${format(cue.endMs)}\n${cue.text}"
+        }.joinToString("\n\n", postfix = if (cues.isEmpty()) "" else "\n")
+    }
 
     private fun format(value: Long): String {
         val safe = value.coerceAtLeast(0L)

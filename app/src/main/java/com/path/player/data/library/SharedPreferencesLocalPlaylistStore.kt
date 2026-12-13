@@ -1,0 +1,149 @@
+package com.path.player.data.library
+
+import android.content.Context
+import com.path.player.feature.library.LocalPlaylist
+import com.path.player.feature.library.LocalPlaylistPolicy
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** Small, offline-first playlist store. Media bytes are never copied or moved. */
+class SharedPreferencesLocalPlaylistStore(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun all(): List<LocalPlaylist> {
+        val schemaVersion = preferences.getInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
+        require(schemaVersion in 0..SCHEMA_VERSION) { "نسخهٔ فهرست پخش با این نسخهٔ برنامه سازگار نیست." }
+        val raw = preferences.getString(KEY_PLAYLISTS, EMPTY_ARRAY) ?: EMPTY_ARRAY
+        require(raw.length <= MAX_SERIALIZED_CHARACTERS) { "حجم اطلاعات فهرست پخش از حد مجاز بیشتر است." }
+        return runCatching {
+            val array = JSONArray(raw)
+            require(array.length() <= LocalPlaylistPolicy.MAX_PLAYLISTS)
+            val parsed = (0 until array.length()).map { index ->
+                val item = array.optJSONObject(index)
+                    ?: throw IllegalStateException("ساختار یکی از فهرست‌های پخش معتبر نیست.")
+                val urisJson = item.optJSONArray(FIELD_URIS)
+                    ?: throw IllegalStateException("فهرست ویدیوهای ذخیره‌شده معتبر نیست.")
+                require(urisJson.length() <= LocalPlaylistPolicy.MAX_ITEMS_PER_PLAYLIST)
+                val uris = (0 until urisJson.length()).map { uriIndex ->
+                    urisJson.optString(uriIndex).also { uri ->
+                        require(uri.isNotBlank() && uri.length <= LocalPlaylistPolicy.MAX_URI_LENGTH)
+                    }
+                }
+                val createdAt = item.optLong(FIELD_CREATED).coerceAtLeast(0L)
+                LocalPlaylist(
+                    id = item.optString(FIELD_ID),
+                    name = LocalPlaylistPolicy.normalizeName(item.optString(FIELD_NAME)),
+                    videoUris = uris,
+                    createdAtMs = createdAt,
+                    updatedAtMs = item.optLong(FIELD_UPDATED).coerceAtLeast(createdAt)
+                )
+            }
+            require(parsed.map(LocalPlaylist::id).distinct().size == parsed.size)
+            require(parsed.map { it.name.lowercase(java.util.Locale.ROOT) }.distinct().size == parsed.size)
+            parsed.sortedBy(LocalPlaylist::createdAtMs)
+        }.getOrElse { error ->
+            throw IllegalStateException("اطلاعات فهرست‌های پخش قابل خواندن نیست؛ برای جلوگیری از حذف داده، تغییری ذخیره نشد.", error)
+        }
+    }
+
+    @Synchronized
+    fun create(name: String): LocalPlaylist {
+        val current = all()
+        val playlist = LocalPlaylistPolicy.create(current, UUID.randomUUID().toString(), name, now())
+        persist(current + playlist)
+        return playlist
+    }
+
+    @Synchronized
+    fun rename(id: String, name: String): LocalPlaylist {
+        val current = all()
+        val updated = LocalPlaylistPolicy.rename(current, id, name, now())
+        persist(updated)
+        return updated.first { it.id == id }
+    }
+
+    @Synchronized
+    fun delete(id: String): Boolean {
+        val current = all()
+        val updated = current.filterNot { it.id == id }
+        if (updated.size == current.size) return false
+        persist(updated)
+        return true
+    }
+
+    @Synchronized
+    fun addVideo(id: String, uri: String): LocalPlaylist = update(id) {
+        LocalPlaylistPolicy.addVideo(it, uri, now())
+    }
+
+    @Synchronized
+    fun addVideos(id: String, uris: List<String>): LocalPlaylist {
+        val current = all()
+        val target = current.firstOrNull { it.id == id }
+            ?: throw IllegalArgumentException("فهرست پخش پیدا نشد.")
+        val timestamp = now()
+        val updated = uris.distinct().fold(target) { playlist, uri ->
+            LocalPlaylistPolicy.addVideo(playlist, uri, timestamp)
+        }
+        persist(current.map { if (it.id == id) updated else it })
+        return updated
+    }
+
+    @Synchronized
+    fun removeVideo(id: String, uri: String): LocalPlaylist = update(id) {
+        LocalPlaylistPolicy.removeVideo(it, uri, now())
+    }
+
+    @Synchronized
+    fun moveVideo(id: String, fromIndex: Int, toIndex: Int): LocalPlaylist = update(id) {
+        LocalPlaylistPolicy.moveVideo(it, fromIndex, toIndex, now())
+    }
+
+    private fun update(id: String, transform: (LocalPlaylist) -> LocalPlaylist): LocalPlaylist {
+        val current = all()
+        val target = current.firstOrNull { it.id == id }
+            ?: throw IllegalArgumentException("فهرست پخش پیدا نشد.")
+        val updatedTarget = transform(target)
+        persist(current.map { if (it.id == id) updatedTarget else it })
+        return updatedTarget
+    }
+
+    private fun persist(playlists: List<LocalPlaylist>) {
+        require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
+        val array = JSONArray()
+        playlists.forEach { playlist ->
+            val uris = JSONArray().apply { playlist.videoUris.forEach(::put) }
+            array.put(JSONObject().apply {
+                put(FIELD_ID, playlist.id)
+                put(FIELD_NAME, playlist.name)
+                put(FIELD_URIS, uris)
+                put(FIELD_CREATED, playlist.createdAtMs)
+                put(FIELD_UPDATED, playlist.updatedAtMs)
+            })
+        }
+        val serialized = array.toString()
+        require(serialized.length <= MAX_SERIALIZED_CHARACTERS) { "حجم فهرست پخش از حد مجاز بیشتر است." }
+        preferences.edit()
+            .putInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
+            .putString(KEY_PLAYLISTS, serialized)
+            .apply()
+    }
+
+    private fun now(): Long = System.currentTimeMillis().coerceAtLeast(0L)
+
+    private companion object {
+        const val PREFERENCES_NAME = "os_local_playlists"
+        const val KEY_PLAYLISTS = "playlists"
+        const val KEY_SCHEMA_VERSION = "schema_version"
+        const val SCHEMA_VERSION = 1
+        const val MAX_SERIALIZED_CHARACTERS = 8 * 1024 * 1024
+        const val EMPTY_ARRAY = "[]"
+        const val FIELD_ID = "id"
+        const val FIELD_NAME = "name"
+        const val FIELD_URIS = "videoUris"
+        const val FIELD_CREATED = "createdAtMs"
+        const val FIELD_UPDATED = "updatedAtMs"
+    }
+}

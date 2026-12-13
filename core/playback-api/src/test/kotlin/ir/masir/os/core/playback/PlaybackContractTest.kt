@@ -14,6 +14,23 @@ class PlaybackContractTest {
     }
 
     @Test
+    fun playbackSpeedMustBeFiniteAndPositive() {
+        assertEquals(1.5f, PlaybackCommand.SetPlaybackSpeed(1.5f).speed)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            PlaybackCommand.SetPlaybackSpeed(0f)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            PlaybackCommand.SetPlaybackSpeed(-1f)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            PlaybackCommand.SetPlaybackSpeed(Float.NaN)
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            PlaybackCommand.SetPlaybackSpeed(Float.POSITIVE_INFINITY)
+        }
+    }
+
+    @Test
     fun playbackFailuresUseSharedResultContract() {
         val failure: OsResult<PlaybackSnapshot> = OsResult.Failure(OsError.PermissionDenied)
         assertEquals(OsError.PermissionDenied, (failure as OsResult.Failure).error)
