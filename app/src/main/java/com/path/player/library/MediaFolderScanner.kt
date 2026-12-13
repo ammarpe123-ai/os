@@ -8,7 +8,9 @@ data class LibraryVideo(
     val uri: String,
     val displayName: String,
     val sizeBytes: Long,
-    val lastModified: Long
+    val lastModified: Long,
+    /** Best-effort folder label. Null when the provider does not expose a path. */
+    val relativePath: String? = null
 )
 
 object MediaFolderScanner {
@@ -133,7 +135,8 @@ object MediaFolderScanner {
                                     uri = child.uri.toString(),
                                     displayName = name.ifBlank { "Video" },
                                     sizeBytes = child.length().coerceAtLeast(0L),
-                                    lastModified = child.lastModified().coerceAtLeast(0L)
+                                    lastModified = child.lastModified().coerceAtLeast(0L),
+                                    relativePath = runCatching { child.parentFile?.name }.getOrNull()
                                 )
                             }
                         }

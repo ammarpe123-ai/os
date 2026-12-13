@@ -15,8 +15,8 @@ min-sdk = "26"
 compile-sdk = "36"
 target-sdk = "36"
 java = "17"
-app-version-code = "1"
-app-version-name = "1.0.0"
+app-version-code = "2"
+app-version-name = "2.0.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }

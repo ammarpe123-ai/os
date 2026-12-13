@@ -21,12 +21,15 @@ object MediaStoreVideoScanner {
         } else {
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         }
-        val projection = arrayOf(
-            MediaStore.Video.Media._ID,
-            MediaStore.Video.Media.DISPLAY_NAME,
-            MediaStore.Video.Media.SIZE,
-            MediaStore.Video.Media.DATE_MODIFIED
-        )
+        val projection = buildList {
+            add(MediaStore.Video.Media._ID)
+            add(MediaStore.Video.Media.DISPLAY_NAME)
+            add(MediaStore.Video.Media.SIZE)
+            add(MediaStore.Video.Media.DATE_MODIFIED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Video.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
         val sortOrder = "${MediaStore.Video.Media.DATE_MODIFIED} DESC, ${MediaStore.Video.Media.DISPLAY_NAME} COLLATE NOCASE ASC"
         val selection = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
@@ -41,6 +44,9 @@ object MediaStoreVideoScanner {
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
             val modifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_MODIFIED)
+            val relativePathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+            } else -1
             while (cursor.moveToNext()) {
                 MediaStoreScanLimit.ensureCanAppend(result.size)
                 val id = cursor.getLong(idColumn)
@@ -50,7 +56,8 @@ object MediaStoreVideoScanner {
                     uri = uri.toString(),
                     displayName = name,
                     sizeBytes = cursor.getLong(sizeColumn).coerceAtLeast(0L),
-                    lastModified = cursor.getLong(modifiedColumn).coerceAtLeast(0L) * 1000L
+                    lastModified = cursor.getLong(modifiedColumn).coerceAtLeast(0L) * 1000L,
+                    relativePath = relativePathColumn.takeIf { it >= 0 }?.let { cursor.getString(it) }
                 )
             }
         } ?: throw IllegalStateException("MediaStore did not return a readable cursor.")

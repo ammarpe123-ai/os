@@ -131,6 +131,7 @@ import com.path.player.ui.OsMainDestination
 import com.path.player.ui.PlayerActions
 import com.path.player.ui.PlayerUiState
 import com.path.player.ui.AddToPlaylistDialog
+import com.path.player.ui.studio.StudioActions
 import ir.masir.os.core.common.OsResult
 import ir.masir.os.core.playback.PlaybackCommand
 import ir.masir.os.core.library.MediaLibraryRepository as CoreMediaLibraryRepository
@@ -178,6 +179,14 @@ import com.path.player.subtitles.SubtitleFormat
 import com.path.player.subtitles.SubtitleTiming
 import com.path.player.subtitles.SrtWriter
 import com.path.player.subtitles.WebVttWriter
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.SystemClock
+import android.util.Rational
+import androidx.compose.runtime.SideEffect
+import com.path.player.studio.StudioStore
+import com.path.player.studio.WatchTimeAccumulator
 import java.io.File
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
@@ -195,10 +204,46 @@ private val TextMain = OsPalette.textPrimary
 private val TextMuted = OsPalette.textSecondary
 private val Danger = OsPalette.error
 
+private object PipController {
+    var eligible = false
+
+    fun enter(activity: Activity) {
+        runCatching {
+            val builder = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setAutoEnterEnabled(true)
+            }
+            val decor = activity.window.decorView
+            val width = decor.width
+            if (width > 0) {
+                val height = width * 9 / 16
+                val top = ((decor.height - height) / 2).coerceAtLeast(0)
+                builder.setSourceRectHint(Rect(0, top, width, top + height))
+            }
+            activity.enterPictureInPictureMode(builder.build())
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private var incomingMedia by mutableStateOf<Pair<Uri, Long>?>(null)
+    private var inPipMode by mutableStateOf(false)
     private val appContainer: OsAppContainer
         get() = (application as OsApplication).container
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (PipController.eligible) PipController.enter(this)
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPipMode = isInPictureInPictureMode
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -207,7 +252,8 @@ class MainActivity : ComponentActivity() {
             OsPlayerApp(
                 incomingMedia,
                 appContainer.mediaLibraryRepository,
-                appContainer.coreMediaLibraryRepository
+                appContainer.coreMediaLibraryRepository,
+                inPipMode
             )
         }
     }
@@ -240,7 +286,8 @@ class MainActivity : ComponentActivity() {
 private fun OsPlayerApp(
     incomingMedia: Pair<Uri, Long>?,
     libraryRepository: MediaLibraryRepository,
-    coreLibraryRepository: CoreMediaLibraryRepository
+    coreLibraryRepository: CoreMediaLibraryRepository,
+    inPipMode: Boolean
 ) {
     val context = LocalContext.current
     var activeMedia by remember { mutableStateOf<ActiveMedia?>(null) }
@@ -264,6 +311,28 @@ private fun OsPlayerApp(
         mutableStateOf(playerPreferences.getFloat("speed", 1f).coerceIn(0.25f, 2f))
     }
     var playbackUiState by remember { mutableStateOf(PlaybackUiState()) }
+    val studioStore = remember { StudioStore(context) }
+    val watchAccumulator = remember { WatchTimeAccumulator() }
+    LaunchedEffect(playbackUiState.isPlaying, currentMediaUri) {
+        val media = currentMediaUri?.toString()
+        if (!playbackUiState.isPlaying || media == null) {
+            watchAccumulator.reset()
+            return@LaunchedEffect
+        }
+        var pendingMs = 0L
+        try {
+            while (true) {
+                pendingMs += watchAccumulator.sample(media, true, SystemClock.elapsedRealtime())
+                if (pendingMs >= 10_000L) {
+                    studioStore.recordWatch(media, pendingMs)
+                    pendingMs = 0L
+                }
+                delay(1_000L)
+            }
+        } finally {
+            if (pendingMs > 0L) studioStore.recordWatch(media, pendingMs)
+        }
+    }
     var isFullscreen by remember { mutableStateOf(false) }
     var selectedDestination by rememberSaveable { mutableStateOf(OsMainDestination.HOME) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
@@ -307,6 +376,9 @@ private fun OsPlayerApp(
         )
     }
     var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    SideEffect {
+        PipController.eligible = isPlayerOpen && playbackUiState.isPlaying && currentMediaUri != null
+    }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     val favoritesPreferences = remember {
         context.getSharedPreferences("os_library_favorites", Context.MODE_PRIVATE)
@@ -1499,6 +1571,7 @@ private fun OsPlayerApp(
                 selectedDestination = it
                 showHistory = false
             },
+            isInPictureInPicture = inPipMode,
             libraryActions = LibraryActions(
                 onChooseVideo = { videoPicker.launch(arrayOf("video/*")) },
                 onPlay = { video ->
@@ -1669,6 +1742,63 @@ private fun OsPlayerApp(
                 onSeekGesture = { message ->
                     seekFeedback = message
                     seekFeedbackVersion++
+                },
+                onPictureInPicture = { (context as? Activity)?.let(PipController::enter) }
+            ),
+            studioActions = StudioActions(
+                onPlay = { video ->
+                    isPlayerOpen = true
+                    startPlayback(Uri.parse(video.uri), null, "استودیو OS 2.0")
+                },
+                onJumpTo = { video, position ->
+                    val target = Uri.parse(video.uri)
+                    if (currentMediaUri == target) {
+                        dispatchPlaybackCommand(PlaybackCommand.SeekTo(position))
+                    } else {
+                        isPlayerOpen = true
+                        startPlayback(target, null, "استودیو OS 2.0", position)
+                    }
+                },
+                onLibraryRestored = {
+                    historyCoordinator.load()
+                    playlists = runCatching { playlistStore.all() }.getOrDefault(playlists)
+                    favoriteUris = favoritesPreferences
+                        .getStringSet("uris", emptySet())
+                        ?.toSet()
+                        .orEmpty()
+                },
+                onAttachSubtitle = { fileName, bytes ->
+                    val media = currentMediaUri
+                    if (media == null) {
+                        playbackError = "برای اتصال زیرنویس، ابتدا یک ویدیو پخش کن."
+                    } else {
+                        coroutineScope.launch {
+                            try {
+                                val file = withContext(Dispatchers.IO) {
+                                    File.createTempFile("os-studio-subtitle-", ".srt", context.cacheDir).also {
+                                        it.writeBytes(bytes)
+                                    }
+                                }
+                                val subtitleUri = Uri.fromFile(file)
+                                val descriptor = SubtitleSourceResolver.resolve(
+                                    file.name,
+                                    "application/x-subrip"
+                                )
+                                selectedSubtitleUri = subtitleUri
+                                selectedSubtitleSource = descriptor
+                                subtitleOffsetMs = 0
+                                startPlayback(
+                                    media,
+                                    subtitleUri,
+                                    sourceDescription,
+                                    subtitleSource = descriptor
+                                )
+                                playbackError = null
+                            } catch (error: Exception) {
+                                playbackError = error.message ?: "اتصال زیرنویس ناموفق بود."
+                            }
+                        }
+                    }
                 }
             )
         )

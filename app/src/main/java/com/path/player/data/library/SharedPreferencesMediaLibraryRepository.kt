@@ -56,6 +56,11 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
         preferences.edit().remove(KEY_ENTRIES).apply()
     }
 
+    @Synchronized
+    override fun replaceAll(entries: List<MediaLibraryEntry>) {
+        persist(entries.sortedByDescending(MediaLibraryEntry::lastPlayedAt).take(MAX_ENTRIES))
+    }
+
     private fun persist(entries: List<MediaLibraryEntry>) {
         val array = JSONArray()
         entries.forEach { entry ->

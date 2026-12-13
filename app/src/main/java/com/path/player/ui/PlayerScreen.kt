@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
@@ -122,8 +123,21 @@ internal fun PlayerScreen(
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onSeekGesture: (String) -> Unit,
+    onPictureInPicture: () -> Unit,
+    pipMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    if (pipMode) {
+        Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+            VideoSurface(
+                player = player,
+                ui = ui,
+                onSeekGesture = onSeekGesture,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        return
+    }
     if (ui.isFullscreen) {
         FullscreenPlayer(
             player = player,
@@ -180,6 +194,9 @@ internal fun PlayerScreen(
                         }
                     )
                 }
+            }
+            IconButton(onClick = onPictureInPicture) {
+                Icon(Icons.Outlined.PictureInPictureAlt, contentDescription = "پنجرهٔ شناور", tint = OsPalette.textMuted)
             }
             IconButton(onClick = onToggleFullscreen) {
                 Icon(Icons.Filled.Fullscreen, contentDescription = "تمام صفحه", tint = OsPalette.accent)
@@ -269,6 +286,9 @@ internal fun PlayerScreen(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            TextButton(onClick = { onSeekBy(-33) }, enabled = !ui.playback.isPlaying) {
+                                Text("−۱ فریم", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
+                            }
                             IconButton(onClick = { onSeekBy(-10_000) }) {
                                 Icon(Icons.Outlined.FastRewind, contentDescription = "ده ثانیه عقب", tint = OsPalette.textPrimary)
                             }
@@ -280,6 +300,9 @@ internal fun PlayerScreen(
                             IconButton(onClick = { onSeekBy(10_000) }) {
                                 Icon(Icons.Outlined.FastForward, contentDescription = "ده ثانیه جلو", tint = OsPalette.textPrimary)
                             }
+                            TextButton(onClick = { onSeekBy(33) }, enabled = !ui.playback.isPlaying) {
+                                Text("+۱ فریم", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
+                            }
                             if (ui.queueSize > 1) {
                                 IconButton(onClick = onPrevious, enabled = ui.queueIndex > 0) {
                                     Icon(Icons.Outlined.SkipPrevious, contentDescription = "قبلی", tint = OsPalette.textMuted)
@@ -289,6 +312,13 @@ internal fun PlayerScreen(
                                 }
                             }
                         }
+                    }
+                    item {
+                        Text(
+                            "گام فریم تقریبی ۳۳ میلی‌ثانیه است؛ موتور Media3 گام فریم دقیق ارائه نمی‌دهد.",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                     if (ui.queueSize > 1) {
                         item {

@@ -2,6 +2,7 @@ package com.path.player.ui
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
@@ -23,6 +24,7 @@ internal enum class OsMainDestination(
     val icon: ImageVector
 ) {
     HOME("خانه", Icons.Outlined.Home),
+    STUDIO("استودیو", Icons.Outlined.AutoAwesome),
     LIBRARY("کتابخانه", Icons.Outlined.VideoLibrary),
     FOLDERS("پوشه‌ها", Icons.Outlined.FolderOpen),
     PLAYLISTS("فهرست‌ها", Icons.AutoMirrored.Outlined.PlaylistPlay),

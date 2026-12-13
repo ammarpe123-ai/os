@@ -1,0 +1,508 @@
+package com.path.player.ui.studio
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CallMerge
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsPalette
+import com.path.player.library.LibraryVideo
+import com.path.player.studio.SubtitleStudioEditor
+import com.path.player.studio.StudioStore
+import com.path.player.studio.TranscriptImport
+import com.path.player.studio.TranscriptSource
+import com.path.player.studio.VideoTranscript
+import com.path.player.studio.formatTimestamp
+import com.path.player.studio.parseTimestampInput
+import com.path.player.subtitles.SubtitleCue
+import com.path.player.subtitles.SubtitleFormat
+import com.path.player.ui.components.OsStatusPill
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun SubtitleStudioScreen(
+    videos: List<LibraryVideo>,
+    selectedVideo: LibraryVideo?,
+    onSelectVideo: (LibraryVideo) -> Unit,
+    store: StudioStore,
+    onChanged: () -> Unit,
+    onJumpTo: (LibraryVideo, Long) -> Unit,
+    onAttachSubtitle: (String, ByteArray) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val videoKey = selectedVideo?.uri
+    var cues by remember(videoKey) {
+        mutableStateOf(selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList())
+    }
+    var offsetMs by remember { mutableIntStateOf(0) }
+    var editorIndex by remember { mutableStateOf<Int?>(null) }
+    var textDraft by remember { mutableStateOf("") }
+    var startDraft by remember { mutableStateOf("") }
+    var endDraft by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var pendingExport by remember { mutableStateOf<String?>(null) }
+
+    fun persist(updated: List<SubtitleCue>, message: String? = null) {
+        val video = selectedVideo ?: return
+        if (updated.isEmpty()) {
+            store.deleteTranscript(video.uri)
+            cues = emptyList()
+            onChanged()
+            notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
+            return
+        }
+        val transcript = VideoTranscript.fromDocument(
+            mediaUri = video.uri,
+            languageTag = "und",
+            cues = updated,
+            source = TranscriptSource.MANUAL,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        store.saveTranscript(transcript)
+        cues = updated
+        onChanged()
+        notice = message ?: "تغییرات ذخیره شد."
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val video = selectedVideo
+        if (uri == null || video == null) return@rememberLauncherForActivityResult
+        error = null
+        notice = null
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { readBoundedText(context, uri) }
+                val isVtt = uri.lastPathSegment.orEmpty().lowercase().endsWith(".vtt")
+                val parsed = withContext(Dispatchers.Default) {
+                    if (isVtt) SubtitleStudioEditor.parseVtt(text) else SubtitleStudioEditor.parseSrt(text)
+                }
+                persist(parsed, "زیرنویس با ${parsed.size} دیالوگ وارد شد.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "ورود زیرنویس ناموفق بود."
+            }
+        }
+    }
+
+    val srtExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
+        val content = pendingExport
+        pendingExport = null
+        if (uri != null && content != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { writeTextToUri(context, uri, content) }
+                    notice = "فایل SRT ذخیره شد."
+                } catch (failure: Exception) {
+                    error = failure.message ?: "ذخیرهٔ SRT ناموفق بود."
+                }
+            }
+        }
+    }
+    val vttExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/vtt")) { uri ->
+        val content = pendingExport
+        pendingExport = null
+        if (uri != null && content != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { writeTextToUri(context, uri, content) }
+                    notice = "فایل VTT ذخیره شد."
+                } catch (failure: Exception) {
+                    error = failure.message ?: "ذخیرهٔ VTT ناموفق بود."
+                }
+            }
+        }
+    }
+
+    val validation = remember(cues) { SubtitleStudioEditor.validate(cues) }
+    val filtered = remember(cues, query) {
+        val normalized = query.trim()
+        if (normalized.isBlank()) cues.withIndex().toList()
+        else cues.withIndex().filter { it.value.text.contains(normalized, ignoreCase = true) }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = OsDimens.screenPadding,
+            end = OsDimens.screenPadding,
+            top = 8.dp,
+            bottom = 110.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { StudioSubHeader("Subtitle Studio", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+        item {
+            StudioCard {
+                VideoSelector(videos, selectedVideo, onSelectVideo)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OsStatusPill(
+                        text = "${cues.size} دیالوگ",
+                        positive = cues.isNotEmpty()
+                    )
+                    OsStatusPill(
+                        text = if (validation.isValid) "ساختار معتبر" else "${validation.errors.size} خطا",
+                        positive = validation.isValid
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (selectedVideo != null) {
+                        TextButton(onClick = { onJumpTo(selectedVideo, 0L) }) {
+                            Text("پخش", color = OsPalette.accent)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream")) },
+                        enabled = selectedVideo != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.UploadFile, contentDescription = null, tint = OsPalette.accent)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ورود SRT/VTT")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val video = selectedVideo
+                            if (video != null) {
+                                val lastEnd = cues.lastOrNull()?.endMs ?: 0L
+                                persist(
+                                    SubtitleStudioEditor.insertCue(
+                                        cues, cues.lastIndex, lastEnd + 500, lastEnd + 3_000, "دیالوگ جدید"
+                                    ),
+                                    "دیالوگ جدید اضافه شد؛ متن و زمان را ویرایش کن."
+                                )
+                                editorIndex = cues.lastIndex
+                            }
+                        },
+                        enabled = selectedVideo != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, tint = OsPalette.accent)
+                        Spacer(Modifier.width(6.dp))
+                        Text("دیالوگ جدید")
+                    }
+                }
+            }
+        }
+        if (selectedVideo == null) {
+            item { StudioEmpty("ابتدا یک ویدیو انتخاب کن.") }
+        } else {
+            item {
+                StudioCard {
+                    Text("هماهنگی زمانی", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "مقدار فعلی: ${if (offsetMs > 0) "+" else ""}$offsetMs ms",
+                        color = OsPalette.accent,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = offsetMs.toFloat(),
+                        onValueChange = { offsetMs = it.toInt() },
+                        valueRange = -10_000f..10_000f,
+                        steps = 39
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { offsetMs = (offsetMs - 250).coerceAtLeast(-10_000) }) { Text("− ۲۵۰") }
+                        OutlinedButton(onClick = { offsetMs = (offsetMs + 250).coerceAtMost(10_000) }) { Text("+ ۲۵۰") }
+                        Spacer(Modifier.weight(1f))
+                        Button(
+                            onClick = {
+                                val shifted = SubtitleStudioEditor.shift(cues, offsetMs.toLong())
+                                if (shifted.isEmpty()) {
+                                    error = "با این جابه‌جایی هیچ دیالوگ معتبری باقی نمی‌ماند."
+                                } else {
+                                    persist(shifted, "زمان‌بندی به اندازهٔ $offsetMs میلی‌ثانیه جابه‌جا شد.")
+                                    offsetMs = 0
+                                }
+                            },
+                            enabled = cues.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                        ) { Text("اعمال") }
+                    }
+                    Text(
+                        "مثبت: نمایش دیرتر • منفی: نمایش زودتر. خروجی همیشه SRT/VTT معتبر می‌ماند.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            editorIndex?.let { index ->
+                val cue = cues.getOrNull(index)
+                if (cue != null) {
+                    item {
+                        StudioCard {
+                            Text("ویرایش دیالوگ ${index + 1}", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = startDraft,
+                                    onValueChange = { startDraft = it },
+                                    label = { Text("شروع") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = endDraft,
+                                    onValueChange = { endDraft = it },
+                                    label = { Text("پایان") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedTextField(
+                                value = textDraft,
+                                onValueChange = { textDraft = it },
+                                label = { Text("متن دیالوگ") },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = {
+                                        val start = parseTimestampInput(startDraft)
+                                        val end = parseTimestampInput(endDraft)
+                                        if (start == null || end == null) {
+                                            error = "زمان را به شکل mm:ss یا hh:mm:ss وارد کن."
+                                        } else {
+                                            runCatching {
+                                                SubtitleStudioEditor.updateCue(cues, index, start, end, textDraft)
+                                            }.onSuccess { updated ->
+                                                persist(updated, "دیالوگ ${index + 1} ذخیره شد.")
+                                                editorIndex = null
+                                                error = null
+                                            }.onFailure { error = it.message }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                                ) {
+                                    Icon(Icons.Outlined.Save, contentDescription = null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ذخیره")
+                                }
+                                OutlinedButton(onClick = { editorIndex = null }) { Text("بستن") }
+                                TextButton(onClick = {
+                                    runCatching { SubtitleStudioEditor.mergeWithNext(cues, index) }
+                                        .onSuccess {
+                                            persist(it, "دیالوگ با بعدی ادغام شد.")
+                                            editorIndex = null
+                                        }
+                                        .onFailure { error = it.message }
+                                }) {
+                                    Icon(Icons.Outlined.CallMerge, contentDescription = null, tint = OsPalette.accent)
+                                }
+                                TextButton(onClick = {
+                                    val midpoint = (cue.startMs + cue.endMs) / 2
+                                    runCatching { SubtitleStudioEditor.splitCue(cues, index, midpoint) }
+                                        .onSuccess {
+                                            persist(it, "دیالوگ از میان زمان به دو بخش تقسیم شد.")
+                                            editorIndex = null
+                                        }
+                                        .onFailure { error = it.message }
+                                }) {
+                                    Icon(Icons.Outlined.ContentCut, contentDescription = null, tint = OsPalette.accent)
+                                }
+                                TextButton(onClick = {
+                                    runCatching { SubtitleStudioEditor.deleteCue(cues, index) }
+                                        .onSuccess {
+                                            persist(it, "دیالوگ حذف شد.")
+                                            editorIndex = null
+                                        }
+                                        .onFailure { error = it.message }
+                                }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف", tint = OsPalette.error)
+                                }
+                            }
+                            TextButton(onClick = { onJumpTo(selectedVideo, cue.startMs) }) {
+                                Text("پرش به ${formatTimestamp(cue.startMs)}", color = OsPalette.accent)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text("جست‌وجو در دیالوگ‌ها") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("${filtered.size}", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (validation.warnings.isNotEmpty()) {
+                item {
+                    StudioCard {
+                        Text("هشدارهای ساختاری", color = OsPalette.warning, style = MaterialTheme.typography.titleSmall)
+                        validation.warnings.take(5).forEach {
+                            Text(it, color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (validation.errors.isNotEmpty()) {
+                item {
+                    StudioCard {
+                        Text("خطاها", color = OsPalette.error, style = MaterialTheme.typography.titleSmall)
+                        validation.errors.take(8).forEach {
+                            Text(it, color = OsPalette.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (filtered.isEmpty()) {
+                item { StudioEmpty(if (cues.isEmpty()) "زیرنویسی برای این ویدیو ذخیره نشده است." else "نتیجه‌ای پیدا نشد.") }
+            } else {
+                items(filtered, key = { it.index }) { entry ->
+                    val cue = entry.value
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(OsPalette.card, RoundedCornerShape(14.dp))
+                            .clickable {
+                                editorIndex = entry.index
+                                textDraft = cue.text
+                                startDraft = formatTimestamp(cue.startMs)
+                                endDraft = formatTimestamp(cue.endMs)
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "${entry.index + 1}",
+                            color = OsPalette.accent,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.width(24.dp)
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                "${formatTimestamp(cue.startMs)} → ${formatTimestamp(cue.endMs)}",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                cue.text,
+                                color = OsPalette.textPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(onClick = { onJumpTo(selectedVideo, cue.startMs) }) {
+                            Text("پرش", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+            item {
+                StudioCard {
+                    Text("خروجی و اتصال", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                runCatching { SubtitleStudioEditor.exportSrt(cues) }
+                                    .onSuccess {
+                                        pendingExport = it
+                                        srtExportLauncher.launch("os-subtitle.srt")
+                                    }
+                                    .onFailure { error = it.message }
+                            },
+                            enabled = validation.isValid && cues.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                        ) { Text("ذخیره SRT") }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { SubtitleStudioEditor.exportVtt(cues) }
+                                    .onSuccess {
+                                        pendingExport = it
+                                        vttExportLauncher.launch("os-subtitle.vtt")
+                                    }
+                                    .onFailure { error = it.message }
+                            },
+                            enabled = validation.isValid && cues.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("ذخیره VTT") }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching { SubtitleStudioEditor.exportSrt(cues) }
+                                .onSuccess { text ->
+                                    onAttachSubtitle("os-studio-subtitle.srt", text.toByteArray(Charsets.UTF_8))
+                                    notice = "زیرنویس به ویدیوی فعلی متصل شد."
+                                }
+                                .onFailure { error = it.message }
+                        },
+                        enabled = validation.isValid && cues.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = OsPalette.accent)
+                        Spacer(Modifier.width(6.dp))
+                        Text("اتصال به ویدیوی فعلی", color = OsPalette.textPrimary)
+                    }
+                    Text(
+                        "اتصال، فایل را در حافظهٔ موقت برنامه می‌سازد و پخش را از همان موقعیت ادامه می‌دهد. فایل اصلی رسانه تغییر نمی‌کند.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+        error?.let { item { Text(it, color = OsPalette.error, style = MaterialTheme.typography.bodySmall) } }
+        notice?.let { item { Text(it, color = OsPalette.success, style = MaterialTheme.typography.bodySmall) } }
+    }
+}
