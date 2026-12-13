@@ -69,7 +69,7 @@ Persistence:
 | A4 | Chapters/scenes | Implemented basic, semantic deferred | Interval detection from subtitle gaps and duration; clearly labelled as time-based, not AI semantic chaptering. |
 | A5 | Media recognition | Implemented local only | Filename parsing (movie/series/season/episode/year/educational), user corrections, no online metadata. |
 | B6 | Playback controls | Implemented / partly approximate | Existing precise seek, speed, gestures, brightness/volume, rotation/aspect. Frame step is approximate 33 ms because Media3 does not expose frame-accurate stepping. |
-| B7 | Subtitle Studio | Implemented | Editing, merge/split, validation, delay/sync, SRT/VTT export, per-video persistence, attach to current player. ASS export is not implemented. |
+| B7 | Subtitle Studio | Implemented | Editing, merge/split, validation, delay/sync, SRT/VTT export, per-video persistence, attach to current player. Text size/colour/background/vertical position are available through the existing player subtitle-appearance panel. ASS export is not implemented. |
 | B8 | Audio Studio | Existing engine capabilities only | Equalizer/bass/loudness use real device audio effects and expose availability flags. Noise reduction/voice enhancement are not claimed. |
 | B9 | PiP / background | Implemented | `supportsPictureInPicture`, auto-enter on home when playing, explicit PiP button, compact PiP surface; playback remains in the existing MediaSession foreground service. |
 | B10 | Cinematic/accessibility | Existing + extended | Dark palette preserved, RTL manifest support, system text scaling, auto-hide/lock controls from OS 1.0. |
