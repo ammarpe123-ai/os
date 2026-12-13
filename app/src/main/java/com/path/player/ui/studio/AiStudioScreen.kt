@@ -100,6 +100,7 @@ internal fun AiStudioScreen(
     var importCancelRequested by remember { mutableStateOf(false) }
     var selectedModelId by rememberSaveable { mutableStateOf<String?>(null) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
+    var transcriptRevision by remember { mutableStateOf(0) }
 
     val checkpointStore = remember { TranscriptionCheckpointStore(context) }
     val transcriptionState by TranscriptionService.state.collectAsState()
@@ -157,6 +158,7 @@ internal fun AiStudioScreen(
                 if (value.mediaUri == selectedVideo?.uri) {
                     notice = "زیرنویس آفلاین ذخیره شد: ${value.cueCount} دیالوگ."
                     error = null
+                    transcriptRevision++
                     onChanged()
                 }
                 TranscriptionService.resetState()
@@ -280,7 +282,7 @@ internal fun AiStudioScreen(
         }
     }
 
-    val currentTranscript = remember(selectedVideo?.uri, models, notice) {
+    val currentTranscript = remember(selectedVideo?.uri, models, notice, transcriptRevision) {
         selectedVideo?.let { store.transcript(it.uri) }
     }
 

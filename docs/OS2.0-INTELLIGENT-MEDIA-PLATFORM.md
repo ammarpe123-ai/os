@@ -241,7 +241,7 @@ Results:
 
 - `:app:testDebugUnitTest`: **293 tests, 0 failures, 0 errors, 0 skipped**.
   New ASR tests: 13 in `AsrCoreTest`, 5 in `VoskModelArchiveTest`.
-- `:app:lintDebug`: **0 errors, 64 warnings, 5 hints**. Warnings are dependency-update
+- `:app:lintDebug`: **0 errors, 64 warnings, 6 hints**. Warnings are dependency-update
   notices and style recommendations (for example `UseKtx` and `UsableSpace`); no lint
   error blocks the build.
 - `:app:assembleDebug`: success.
@@ -251,7 +251,7 @@ Results:
   minSdk 26, targetSdk 36, ABIs `arm64-v8a` + `armeabi-v7a`, size 42,970,478 bytes
   (~41.0 MiB).
 - Local debug APK SHA-256:
-  `1dc6f1f1bb58d4c7b6d80437eb15342df8a332905fa538618dcf6c8d92a29323`.
+  `26b25415f46a9db0b376320b313d83844c8f2b449ccfb32156b36743c9ae7928`.
   The CI artifact is built independently and its SHA-256 is recorded below.
 - No physical device or emulator was available. Runtime ASR, notifications, foreground
   service behavior, cancellation/resume and the UI were **not** device-QA'd.
