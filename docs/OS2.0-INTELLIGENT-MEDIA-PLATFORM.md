@@ -110,7 +110,8 @@ Do not expect transcription or translation to run until a native runtime is adde
 
 ## 6. Build and install
 
-Requirements: JDK 17, Android SDK with API 36, Android 12+ device.
+Requirements: JDK 17, Android SDK with API 36, and a device on Android 8.0+ (minSdk 26;
+the user's Android 12 phone is within range).
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
