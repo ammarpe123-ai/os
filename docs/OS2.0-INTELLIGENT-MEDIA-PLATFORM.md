@@ -62,8 +62,8 @@ Persistence:
 | # | Product area | Status | Notes |
 |---|---|---|---|
 | A1 | Speech-to-text | Deferred runtime, implemented foundation | Model catalog, manual model import with SHA-256, storage estimate, delete, readiness, and `SpeechToTextProvider` contract. `LocalAiProviders.speechToText()` returns null; the UI says the native ASR runtime is absent. No transcript is ever generated or faked. |
-| A1 | Subtitle/transcript import | Implemented | SRT/VTT parsing with timing, per-video persistence, editor and SRT/VTT export. |
-| A1 | Model manager | Implemented | Manual file import, size guard, SHA-256, per-kind readiness, delete. Models are not bundled or auto-downloaded. |
+| A1 | Subtitle/transcript import | Implemented | SRT/VTT parsing with timing, strict UTF-8/UTF-16 BOM decoding, per-video persistence, editor and SRT/VTT export. |
+| A1 | Model manager | Implemented | Manual file import with byte progress and cancel, 2 GB size guard, SHA-256, per-kind readiness, delete. Models are not bundled or auto-downloaded; a cancelled/partial import is deleted. |
 | A2 | Subtitle translation | Deferred runtime, implemented architecture | Timing-preserving `SubtitleTranslationProvider` contract and readiness UI. `LocalAiProviders.translation()` returns null; translation stays disabled until a real local provider is installed. |
 | A3 | Search inside videos | Implemented | Indexed in-memory search over saved transcripts, Persian/Arabic character normalization, jump-to-timestamp. |
 | A4 | Chapters/scenes | Implemented basic, semantic deferred | Interval detection from subtitle gaps and duration; clearly labelled as time-based, not AI semantic chaptering. |
@@ -89,6 +89,7 @@ Persistence:
 - All OS 2.0 data stays in the app's private storage.
 - No analytics, telemetry, account, advertising or network call is added.
 - Model files are imported only by explicit user action. The app does not download models.
+  Large imports show byte progress, can be cancelled, and delete the partial private copy on cancel/failure.
 - Backup files contain media URIs/paths and user text, not media bytes. The export dialog states this.
 - Storage and integrity tools are read-only. Duplicate detection uses size grouping plus a
   beginning/end content fingerprint; it does not delete or move files.

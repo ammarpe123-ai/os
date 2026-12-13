@@ -124,7 +124,7 @@ internal fun SubtitleStudioScreen(
         notice = null
         scope.launch {
             try {
-                val text = withContext(Dispatchers.IO) { readBoundedText(context, uri) }
+                val text = withContext(Dispatchers.IO) { readBoundedSubtitleText(context, uri) }
                 val isVtt = uri.lastPathSegment.orEmpty().lowercase().endsWith(".vtt")
                 val parsed = withContext(Dispatchers.Default) {
                     if (isVtt) SubtitleStudioEditor.parseVtt(text) else SubtitleStudioEditor.parseSrt(text)

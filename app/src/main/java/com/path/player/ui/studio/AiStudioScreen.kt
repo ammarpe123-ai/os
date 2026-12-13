@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,9 +55,11 @@ import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.StudioStore
 import com.path.player.studio.TranscriptImport
 import com.path.player.subtitles.SubtitleFormat
+import com.path.player.ui.components.OsProgressBar
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,6 +81,13 @@ internal fun AiStudioScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var pendingDefinitionId by remember { mutableStateOf<String?>(null) }
+    var importJob by remember { mutableStateOf<Job?>(null) }
+    var importProgress by remember { mutableStateOf<Pair<Long, Long?>?>(null) }
+    var importCancelRequested by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { importCancelRequested = true }
+    }
 
     // Phase 1 does not ship a native ASR/translation runtime in the APK.
     // Keep this explicit so the UI can never claim a model is runnable.
@@ -92,21 +102,32 @@ internal fun AiStudioScreen(
         busy = "در حال کپی و بررسی مدل…"
         error = null
         notice = null
-        scope.launch {
+        importProgress = 0L to null
+        importCancelRequested = false
+        val job = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    modelStore.importModel(context, uri, definition)
+                    modelStore.importModel(
+                        context = context,
+                        uri = uri,
+                        definition = definition,
+                        onProgress = { copied, total -> importProgress = copied to total },
+                        shouldCancel = { importCancelRequested }
+                    )
                 }
                 notice = "مدل «${definition.displayName}» در حافظهٔ خصوصی برنامه ذخیره شد."
                 onChanged()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
+            } catch (_: CancellationException) {
+                notice = "ورود مدل لغو شد؛ فایل ناقص حذف شد."
             } catch (failure: Exception) {
                 error = failure.message ?: "ورود مدل ناموفق بود."
             } finally {
                 busy = null
+                importProgress = null
+                importJob = null
             }
         }
+        importJob = job
     }
 
     val transcriptPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -117,7 +138,7 @@ internal fun AiStudioScreen(
         notice = null
         scope.launch {
             try {
-                val text = withContext(Dispatchers.IO) { readBoundedText(context, uri) }
+                val text = withContext(Dispatchers.IO) { readBoundedSubtitleText(context, uri) }
                 val name = uri.lastPathSegment.orEmpty().lowercase()
                 val format = when {
                     name.endsWith(".vtt") -> SubtitleFormat.WEBVTT
@@ -330,7 +351,40 @@ internal fun AiStudioScreen(
             }
         }
         if (busy != null) {
-            item { Text(busy!!, color = OsPalette.accent, style = MaterialTheme.typography.bodySmall) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            busy!!,
+                            color = OsPalette.accent,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (importJob != null) {
+                            TextButton(onClick = {
+                                importCancelRequested = true
+                                importJob?.cancel()
+                            }) { Text("لغو", color = OsPalette.error) }
+                        }
+                    }
+                    importProgress?.let { (copied, total) ->
+                        if (total != null && total > 0L) {
+                            OsProgressBar(fraction = copied.toFloat() / total.toFloat())
+                            Text(
+                                "${LocalModelCatalog.formatSize(copied)} از ${LocalModelCatalog.formatSize(total)}",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        } else {
+                            Text(
+                                "${LocalModelCatalog.formatSize(copied)} کپی شد",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
         }
         error?.let { item { Text(it, color = OsPalette.error, style = MaterialTheme.typography.bodySmall) } }
         notice?.let { item { Text(it, color = OsPalette.success, style = MaterialTheme.typography.bodySmall) } }

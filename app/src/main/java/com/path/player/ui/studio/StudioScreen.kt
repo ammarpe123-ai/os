@@ -577,6 +577,12 @@ internal fun DeferredFeatureScreen(
     }
 }
 
+internal fun readBoundedSubtitleText(context: Context, uri: Uri): String {
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("فایل قابل خواندن نیست.")
+    return input.use { com.path.player.subtitles.SubtitleSourceReader.read(it) }
+}
+
 internal fun readBoundedText(context: Context, uri: Uri, maxBytes: Int = 10 * 1024 * 1024): String {
     val input = context.contentResolver.openInputStream(uri)
         ?: throw IllegalStateException("فایل قابل خواندن نیست.")
