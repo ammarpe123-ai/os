@@ -1,0 +1,120 @@
+package com.path.player.subtitles
+
+data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String, val identifier: String? = null, val settings: String? = null)
+data class SubtitleDocument(val cues: List<SubtitleCue>, val sourceFormat: SubtitleFormat, val headerBlocks: List<String> = emptyList())
+enum class SubtitleFormat { SRT, WEBVTT }
+
+object SubtitleDocumentParser {
+    fun parse(source: String, format: SubtitleFormat): SubtitleDocument {
+        require(source.isNotBlank()) { "Subtitle file is empty" }
+        val normalized = source.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+        val blocks = normalized.split(Regex("""\n\s*\n"""))
+        val cues = blocks.mapNotNull { block ->
+            val lines = block.lines()
+            val timeIndex = lines.indexOfFirst { it.contains("-->") }
+            if (timeIndex < 0) return@mapNotNull null
+            val timingLine = lines[timeIndex]
+            val start = parseTimestamp(timingLine.substringBefore("-->").trim()) ?: return@mapNotNull null
+            val rightSide = timingLine.substringAfter("-->", "").trim()
+            val endParts = rightSide.split(Regex("""\s+"""), limit = 2)
+            val end = parseTimestamp(endParts.firstOrNull() ?: return@mapNotNull null) ?: return@mapNotNull null
+            if (end <= start) return@mapNotNull null
+            val text = lines.drop(timeIndex + 1).joinToString("\n").trimEnd()
+            if (text.isBlank()) return@mapNotNull null
+            val identifier = lines.take(timeIndex).lastOrNull()?.trim()?.takeIf { it.isNotBlank() && it != "WEBVTT" }
+            val settings = endParts.getOrNull(1)?.takeIf { it.isNotBlank() }
+            SubtitleCue(start, end, text, identifier, settings)
+        }.sortedBy { it.startMs }
+        require(cues.isNotEmpty()) { "No valid subtitle cues were found" }
+        val headerBlocks = if (format == SubtitleFormat.WEBVTT) {
+            blocks.map { it.trim() }.filter { block ->
+                block.startsWith("STYLE") || block.startsWith("REGION") || block.startsWith("NOTE")
+            }
+        } else emptyList()
+        return SubtitleDocument(cues, format, headerBlocks)
+    }
+
+    private fun parseTimestamp(value: String): Long? {
+        val parts = value.replace(',', '.').split(':')
+        val hours: Long
+        val minutes: Long
+        val secondsPart: String
+        when (parts.size) {
+            2 -> {
+                hours = 0L
+                minutes = parts[0].toLongOrNull() ?: return null
+                secondsPart = parts[1]
+            }
+            3 -> {
+                hours = parts[0].toLongOrNull() ?: return null
+                minutes = parts[1].toLongOrNull() ?: return null
+                secondsPart = parts[2]
+            }
+            else -> return null
+        }
+        val secondParts = secondsPart.split('.')
+        if (secondParts.size != 2 || secondParts[0].length != 2 || secondParts[1].length != 3) return null
+        val seconds = secondParts[0].toLongOrNull() ?: return null
+        val millis = secondParts[1].toLongOrNull() ?: return null
+        if (minutes > 59 || seconds > 59 || hours < 0L) return null
+        return runCatching {
+            val totalMinutes = Math.addExact(Math.multiplyExact(hours, 60L), minutes)
+            val totalSeconds = Math.addExact(Math.multiplyExact(totalMinutes, 60L), seconds)
+            Math.addExact(Math.multiplyExact(totalSeconds, 1000L), millis)
+        }.getOrNull()
+    }
+}
+
+object SubtitleTiming {
+    /** Positive offset delays subtitles; negative offset advances them. */
+    fun applyOffset(cues: List<SubtitleCue>, offsetMs: Long): List<SubtitleCue> =
+        cues.mapNotNull { cue ->
+            val start = safeAdd(cue.startMs, offsetMs).coerceAtLeast(0L)
+            val end = safeAdd(cue.endMs, offsetMs).coerceAtLeast(0L)
+            if (end <= start) null else cue.copy(startMs = start, endMs = end)
+        }
+
+    private fun safeAdd(value: Long, offset: Long): Long =
+        try {
+            Math.addExact(value, offset)
+        } catch (_: ArithmeticException) {
+            if (offset >= 0L) Long.MAX_VALUE else Long.MIN_VALUE
+        }
+}
+
+object WebVttWriter {
+    fun write(cues: List<SubtitleCue>, headerBlocks: List<String> = emptyList()): String = buildString {
+        append("WEBVTT\n\n")
+        headerBlocks.forEach { append(it).append("\n\n") }
+        cues.forEach { cue ->
+            cue.identifier?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
+            append(format(cue.startMs)).append(" --> ").append(format(cue.endMs))
+            cue.settings?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
+            append('\n').append(cue.text).append("\n\n")
+        }
+    }
+
+    private fun format(value: Long): String {
+        val safe = value.coerceAtLeast(0L)
+        val hours = safe / 3_600_000
+        val minutes = (safe % 3_600_000) / 60_000
+        val seconds = (safe % 60_000) / 1_000
+        val millis = safe % 1_000
+        return "%02d:%02d:%02d.%03d".format(hours, minutes, seconds, millis)
+    }
+}
+
+object SrtWriter {
+    fun write(cues: List<SubtitleCue>): String = cues.mapIndexed { index, cue ->
+        "${index + 1}\n${format(cue.startMs)} --> ${format(cue.endMs)}\n${cue.text}"
+    }.joinToString("\n\n", postfix = if (cues.isEmpty()) "" else "\n")
+
+    private fun format(value: Long): String {
+        val safe = value.coerceAtLeast(0L)
+        val hours = safe / 3_600_000
+        val minutes = (safe % 3_600_000) / 60_000
+        val seconds = (safe % 60_000) / 1_000
+        val millis = safe % 1_000
+        return "%02d:%02d:%02d,%03d".format(hours, minutes, seconds, millis)
+    }
+}

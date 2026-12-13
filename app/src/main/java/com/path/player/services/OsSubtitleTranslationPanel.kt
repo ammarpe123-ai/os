@@ -1,0 +1,183 @@
+package com.path.player.services
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.path.player.subtitles.SubtitleFormat
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val TranslationAccent = Color(0xFFB9A5FF)
+private val TranslationText = Color(0xFFF4F2FA)
+private val TranslationMuted = Color(0xFF929BAE)
+
+@Composable
+fun OsSubtitleTranslationPanel(
+    sourceUri: Uri?,
+    onSave: (fileName: String, content: ByteArray) -> Unit
+) {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("os_translation", android.content.Context.MODE_PRIVATE) }
+    var serverUrl by remember { mutableStateOf(preferences.getString("base_url", "") ?: "") }
+    var sourceLanguage by remember { mutableStateOf("en") }
+    var targetLanguage by remember { mutableStateOf("fa") }
+    var isTranslating by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var translated by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF121722))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("ترجمهٔ هوشمند زیرنویس", color = TranslationText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "ترجمه از طریق سرور OS انجام می‌شود؛ کلید سرویس ترجمه داخل برنامه قرار نمی‌گیرد.",
+                color = TranslationMuted, fontSize = 10.sp
+            )
+            OutlinedTextField(
+                value = serverUrl,
+                onValueChange = { serverUrl = it; translated = null },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("آدرس سرور OS") },
+                placeholder = { Text("https://your-os-server.example") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = TranslationAccent,
+                    unfocusedBorderColor = Color(0xFF394154),
+                    focusedLabelColor = TranslationAccent,
+                    cursorColor = TranslationAccent,
+                    focusedTextColor = TranslationText,
+                    unfocusedTextColor = TranslationText
+                )
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = sourceLanguage,
+                    onValueChange = { sourceLanguage = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("زبان مبدأ") },
+                    placeholder = { Text("en") }
+                )
+                OutlinedTextField(
+                    value = targetLanguage,
+                    onValueChange = { targetLanguage = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("زبان مقصد") },
+                    placeholder = { Text("fa") }
+                )
+            }
+            Button(
+                onClick = {
+                    val uri = sourceUri
+                    if (uri == null) {
+                        error = "ابتدا یک فایل زیرنویس SRT یا VTT انتخاب کن."
+                        return@Button
+                    }
+                    isTranslating = true
+                    error = null
+                    translated = null
+                    preferences.edit().putString("base_url", serverUrl.trim()).apply()
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
+                                val format = when (extension) {
+                                    "srt" -> SubtitleFormat.SRT
+                                    "vtt" -> SubtitleFormat.WEBVTT
+                                    else -> throw IllegalArgumentException("ترجمه در این مرحله برای فایل‌های SRT و VTT فعال است.")
+                                }
+                                val input = context.contentResolver.openInputStream(uri)
+                                    ?: throw IllegalStateException("فایل زیرنویس قابل خواندن نیست.")
+                                val bytes = input.use { stream ->
+                                    val output = ByteArrayOutputStream()
+                                    val buffer = ByteArray(8192)
+                                    var total = 0
+                                    while (true) {
+                                        val count = stream.read(buffer)
+                                        if (count < 0) break
+                                        total += count
+                                        require(total <= 5 * 1024 * 1024) { "حجم زیرنویس از ۵ مگابایت بیشتر است." }
+                                        output.write(buffer, 0, count)
+                                    }
+                                    output.toByteArray()
+                                }
+                                val sourceText = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                                val provider = OsTranslationProvider(serverUrl)
+                                val pipeline = SubtitleTranslationPipeline(provider)
+                                val output = pipeline.translate(sourceText, format, sourceLanguage, targetLanguage)
+                                val suffix = if (format == SubtitleFormat.WEBVTT) "vtt" else "srt"
+                                val stem = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(80) ?: "subtitle"
+                                "${stem}-${targetLanguage.trim()}.$suffix" to output.toByteArray(Charsets.UTF_8)
+                            }
+                            translated = result
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "ترجمه ناموفق بود."
+                        } finally {
+                            isTranslating = false
+                        }
+                    }
+                },
+                enabled = !isTranslating && sourceUri != null && serverUrl.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(13.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = TranslationAccent, contentColor = Color(0xFF15111F))
+            ) {
+                Text(if (isTranslating) "در حال ترجمه…" else "شروع ترجمه", fontWeight = FontWeight.Bold)
+            }
+            if (isTranslating) {
+                Text("دیالوگ‌ها به بسته‌های کوچک تقسیم می‌شوند؛ زمان‌بندی اصلی حفظ خواهد شد.", color = TranslationMuted, fontSize = 10.sp)
+            }
+            error?.let { Text(it, color = Color(0xFFFF858F), fontSize = 11.sp) }
+            translated?.let { result ->
+                Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = Color(0xFF9CE2B0), fontSize = 11.sp)
+                Button(
+                    onClick = { onSave(result.first, result.second) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29364A))
+                ) { Text("ذخیرهٔ زیرنویس ترجمه‌شده", color = TranslationText) }
+            }
+        }
+    }
+}
