@@ -1,0 +1,75 @@
+package com.path.player.feature.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.ui.AspectRatioFrameLayout
+
+@Composable
+internal fun PlaybackOverlayActions(
+    mediaTitle: String,
+    controlsLocked: Boolean,
+    resizeMode: Int,
+    onResizeModeChange: (Int) -> Unit,
+    onToggleLock: () -> Unit,
+    onExitFullscreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.padding(12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xAA11111A)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!controlsLocked) {
+            Text(
+                mediaTitle,
+                modifier = Modifier.padding(start = 12.dp),
+                color = Color(0xFFF4F2FA),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            IconButton(onClick = {
+                val nextMode = when (resizeMode) {
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+                onResizeModeChange(nextMode)
+            }) {
+                Icon(Icons.Default.AspectRatio, contentDescription = "تغییر حالت نمایش تصویر", tint = Color(0xFFB9A5FF))
+            }
+        }
+        IconButton(onClick = onToggleLock) {
+            Icon(
+                if (controlsLocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                contentDescription = if (controlsLocked) "بازکردن کنترل‌ها" else "قفل کنترل‌ها",
+                tint = if (controlsLocked) Color(0xFFB9A5FF) else Color(0xFFF4F2FA)
+            )
+        }
+        if (!controlsLocked) {
+            IconButton(onClick = onExitFullscreen) {
+                Icon(Icons.Default.FullscreenExit, contentDescription = "خروج از تمام صفحه", tint = Color(0xFFF4F2FA))
+            }
+        }
+    }
+}
