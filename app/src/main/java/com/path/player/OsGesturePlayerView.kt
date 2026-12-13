@@ -1,0 +1,144 @@
+package com.path.player
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioManager
+import android.view.GestureDetector
+import android.view.MotionEvent
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Adds double-tap seeking and vertical brightness/volume gestures while
+ * forwarding normal touches to PlayerView's native controls.
+ */
+internal class OsGesturePlayerView(
+    context: Context,
+    private val targetPlayer: Player,
+    private val onSeekGesture: (String) -> Unit
+) : PlayerView(context) {
+
+    var isInteractionLocked: Boolean = false
+
+    private enum class VerticalGesture { BRIGHTNESS, VOLUME }
+    private var activeVerticalGesture: VerticalGesture? = null
+    private var brightnessLevel = Float.NaN
+    private var volumeLevel = Float.NaN
+    private var originalScreenBrightness: Float? = null
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val hostActivity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>()
+        .firstOrNull()
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (isInteractionLocked) return true
+        if (event.actionMasked == MotionEvent.ACTION_UP ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            activeVerticalGesture = null
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private val gestureDetector = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(event: MotionEvent): Boolean {
+                activeVerticalGesture = null
+                brightnessLevel = Float.NaN
+                volumeLevel = Float.NaN
+                return true
+            }
+
+            override fun onDoubleTap(event: MotionEvent): Boolean {
+                if (!targetPlayer.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+                    return false
+                }
+                if (width <= 0) return false
+
+                if (event.x < width / 2f) {
+                    targetPlayer.seekBack()
+                    onSeekGesture("−۱۰ ثانیه")
+                } else {
+                    targetPlayer.seekForward()
+                    onSeekGesture("+۱۰ ثانیه")
+                }
+                return true
+            }
+
+            override fun onScroll(
+                first: MotionEvent?,
+                current: MotionEvent,
+                distanceX: Float,
+                distanceY: Float
+            ): Boolean {
+                val start = first ?: return false
+                if (height <= 0 || abs(current.y - start.y) < 18f ||
+                    abs(current.y - start.y) <= abs(current.x - start.x)) {
+                    return false
+                }
+
+                if (activeVerticalGesture == null) {
+                    activeVerticalGesture = if (start.x < width / 2f) {
+                        VerticalGesture.BRIGHTNESS
+                    } else {
+                        VerticalGesture.VOLUME
+                    }
+                }
+
+                // A finger moving upward raises the selected level.
+                when (activeVerticalGesture) {
+                    VerticalGesture.BRIGHTNESS -> adjustBrightness(distanceY)
+                    VerticalGesture.VOLUME -> adjustVolume(distanceY)
+                    null -> return false
+                }
+                return true
+            }
+        }
+    ).apply {
+        setIsLongpressEnabled(false)
+    }
+
+    private fun adjustBrightness(distanceY: Float) {
+        val window = hostActivity?.window ?: return
+        val attributes = window.attributes
+        if (originalScreenBrightness == null) originalScreenBrightness = attributes.screenBrightness
+        val current = if (brightnessLevel.isNaN()) {
+            attributes.screenBrightness.takeIf { it >= 0f } ?: 0.5f
+        } else brightnessLevel
+        brightnessLevel = (current + distanceY / height.coerceAtLeast(1) * 1.5f).coerceIn(0.01f, 1f)
+        attributes.screenBrightness = brightnessLevel
+        window.attributes = attributes
+        onSeekGesture("روشنایی ${(brightnessLevel * 100).roundToInt()}٪")
+    }
+
+    private fun adjustVolume(distanceY: Float) {
+        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (maxVolume <= 0 || height <= 0) return
+        val current = if (volumeLevel.isNaN()) {
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume
+        } else volumeLevel
+        volumeLevel = (current + distanceY / height * 1.5f).coerceIn(0f, 1f)
+        val target = (volumeLevel * maxVolume).roundToInt().coerceIn(0, maxVolume)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        volumeLevel = target.toFloat() / maxVolume
+        onSeekGesture("صدا ${(volumeLevel * 100).roundToInt()}٪")
+    }
+
+    override fun onDetachedFromWindow() {
+        originalScreenBrightness?.let { original ->
+            hostActivity?.window?.let { window ->
+                window.attributes = window.attributes.apply { screenBrightness = original }
+            }
+        }
+        originalScreenBrightness = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        gestureDetector.onTouchEvent(event)
+        return super.onTouchEvent(event)
+    }
+}
