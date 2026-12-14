@@ -48,6 +48,7 @@ data class PersianEvaluationSample(
  */
 object PersianWerEvaluator {
     private val TOKEN_BOUNDARY = Regex("\\s+")
+    private const val MAX_ALIGNMENT_ITEMS = 2_000
 
     fun tokenize(text: String): List<String> {
         val normalized = PersianTextNormalizer.normalize(text).normalized
@@ -135,6 +136,10 @@ object PersianWerEvaluator {
     private fun align(reference: List<Any>, hypothesis: List<Any>): EditCounts {
         val n = reference.size
         val m = hypothesis.size
+        require(n <= MAX_ALIGNMENT_ITEMS && m <= MAX_ALIGNMENT_ITEMS) {
+            "Utterance is too long for exact alignment; split the corpus into shorter lines " +
+                "(max $MAX_ALIGNMENT_ITEMS tokens or characters)."
+        }
         val dp = Array(n + 1) { IntArray(m + 1) }
         for (index in 0..n) dp[index][0] = index
         for (index in 0..m) dp[0][index] = index

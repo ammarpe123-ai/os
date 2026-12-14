@@ -216,6 +216,7 @@ import com.path.player.studio.asr.AsrEngineId
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
+import com.path.player.studio.asr.transcriptionCompletionKey
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -2049,7 +2050,7 @@ private fun OsPlayerApp(
     LaunchedEffect(player, isPlayerOpen, currentMediaUri) {
         TranscriptionService.state.collect { state ->
             if (state is TranscriptionUiState.Completed && isPlayerOpen) {
-                val key = "${state.mediaUri}|${state.cueCount}|${state.attachmentPath.orEmpty()}"
+                val key = transcriptionCompletionKey(state)
                 if (handledTranscriptionCompletion == key) return@collect
                 val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
                 if (playerUri != null && MediaIdentity.same(playerUri, state.mediaUri)) {

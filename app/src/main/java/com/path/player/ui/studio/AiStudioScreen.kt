@@ -71,6 +71,7 @@ import com.path.player.studio.StudioStore
 import com.path.player.studio.TranscriptInsights
 import com.path.player.studio.TranscriptImport
 import com.path.player.studio.formatTimestamp
+import com.path.player.studio.asr.AsrLanguagePolicy
 import com.path.player.studio.asr.TranscriptionCheckpointStore
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
@@ -136,7 +137,12 @@ internal fun AiStudioScreen(
             it.kind == LocalModelKind.SPEECH_TO_TEXT && it.format == LocalModelFormat.VOSK_DIRECTORY
         }
     }
-    val selectedModel = voskModels.firstOrNull { it.id == selectedModelId } ?: voskModels.firstOrNull()
+    val preferredModelId = remember(voskModels) {
+        AsrLanguagePolicy.preferredModelId(voskModels, emptyList())
+    }
+    val selectedModel = voskModels.firstOrNull { it.id == selectedModelId }
+        ?: voskModels.firstOrNull { it.id == preferredModelId }
+        ?: voskModels.firstOrNull()
     val speechProvider = remember(selectedModel?.id, models) {
         selectedModel?.let { LocalAiProviders.speechToText(context, modelStore, it) }
     }

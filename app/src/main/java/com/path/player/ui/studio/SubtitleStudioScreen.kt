@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
@@ -65,6 +66,9 @@ import com.path.player.studio.TranscriptSource
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.asr.AsrEngineId
 import com.path.player.studio.asr.AsrLanguagePolicy
+import com.path.player.studio.asr.PersianEvaluationReport
+import com.path.player.studio.asr.PersianWerCorpus
+import com.path.player.studio.asr.PersianWerEvaluator
 import com.path.player.studio.formatTimestamp
 import com.path.player.studio.parseTimestampInput
 import com.path.player.subtitles.SubtitleCue
@@ -106,6 +110,9 @@ internal fun SubtitleStudioScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var pendingExport by remember { mutableStateOf<String?>(null) }
+    var evaluationReport by remember { mutableStateOf<PersianEvaluationReport?>(null) }
+    var evaluationName by remember { mutableStateOf<String?>(null) }
+    var evaluationError by remember { mutableStateOf<String?>(null) }
     val chapters = remember(cues) { TranscriptInsights.chapters(cues) }
     val silences = remember(cues) { TranscriptInsights.silences(cues) }
     val speechDuration = remember(cues) { TranscriptInsights.speechDurationMs(cues) }
@@ -182,6 +189,29 @@ internal fun SubtitleStudioScreen(
                 } catch (failure: Exception) {
                     error = failure.message ?: "ذخیرهٔ VTT ناموفق بود."
                 }
+            }
+        }
+    }
+
+    val evaluationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        evaluationError = null
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    readBoundedText(context, uri, maxBytes = 2 * 1024 * 1024)
+                }
+                val samples = withContext(Dispatchers.Default) { PersianWerCorpus.parseTsv(text) }
+                require(samples.isNotEmpty()) { "هیچ نمونهٔ معتبری در فایل پیدا نشد." }
+                evaluationReport = withContext(Dispatchers.Default) {
+                    PersianWerEvaluator.evaluateCorpus(samples)
+                }
+                evaluationName = uri.lastPathSegment?.substringAfterLast('/')
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                evaluationReport = null
+                evaluationError = failure.message ?: "خواندن یا ارزیابی فایل ناموفق بود."
             }
         }
     }
@@ -675,6 +705,65 @@ internal fun SubtitleStudioScreen(
                         TextButton(onClick = { onJumpTo(selectedVideo, cue.startMs) }) {
                             Text("پرش", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
                         }
+                    }
+                }
+            }
+            item {
+                StudioCard {
+                    Text(
+                        "ارزیابی دقت فارسی (WER/CER)",
+                        color = OsPalette.textPrimary,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        "یک فایل TSV محلی با ستون‌های «مرجع» و «خروجی مدل» وارد کن. محاسبه کاملاً روی دستگاه انجام می‌شود و هیچ متن یا صوتی ارسال نمی‌شود.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            evaluationError = null
+                            evaluationLauncher.launch(
+                                arrayOf("text/tab-separated-values", "text/plain", "text/*")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.UploadFile, contentDescription = null, tint = OsPalette.accent)
+                        Spacer(Modifier.width(6.dp))
+                        Text("وارد کردن فایل ارزیابی", color = OsPalette.textPrimary)
+                    }
+                    evaluationError?.let {
+                        Text(it, color = OsPalette.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    evaluationReport?.let { report ->
+                        val percent = { value: Double ->
+                            String.format(java.util.Locale.US, "%.2f%%", value * 100.0)
+                        }
+                        Text(
+                            evaluationName ?: "فایل ارزیابی",
+                            color = OsPalette.textSecondary,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            OsBidiText.isolateLtr(
+                                "WER ${percent(report.wer)} • CER ${percent(report.cer)}"
+                            ),
+                            color = OsPalette.accent,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            OsBidiText.isolateLtr(
+                                "utterances=${report.utterances} • refWords=${report.word.referenceWords} • refChars=${report.character.referenceCharacters}"
+                            ),
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            "این اعداد فقط از فایل مرجع انتخابی تو محاسبه شده‌اند و ادعای دقت کلی مدل نیستند.",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                 }
             }

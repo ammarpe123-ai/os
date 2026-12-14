@@ -51,6 +51,14 @@ class PersianWerEvaluatorTest {
     }
 
     @Test
+    fun `rejects an utterance too long for bounded exact alignment`() {
+        val longReference = List(2_001) { "کلمه" }.joinToString(" ")
+        assertThrows(IllegalArgumentException::class.java) {
+            PersianWerEvaluator.score(longReference, "کلمه")
+        }
+    }
+
+    @Test
     fun `aggregate report matches hand computed totals and prints metrics`() {
         val samples = listOf(
             PersianEvaluationSample("a", "اب پت", "اب پت"),

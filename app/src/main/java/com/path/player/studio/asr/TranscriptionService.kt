@@ -56,11 +56,17 @@ sealed interface TranscriptionUiState {
         val languageTag: String = "und",
         val warnings: List<String> = emptyList(),
         val lowConfidenceCues: Int = 0,
-        val normalizationApplied: Boolean = false
+        val normalizationApplied: Boolean = false,
+        /** Distinguishes repeated runs that happen to produce the same cue count. */
+        val completedAtMs: Long = 0L
     ) : TranscriptionUiState
     data class Failed(val mediaUri: String, val modelId: String, val message: String) : TranscriptionUiState
     data class Cancelled(val mediaUri: String, val modelId: String) : TranscriptionUiState
 }
+
+/** Stable dedupe key for player auto-attach; each completed run gets a distinct key. */
+internal fun transcriptionCompletionKey(state: TranscriptionUiState.Completed): String =
+    "${state.mediaUri}|${state.cueCount}|${state.attachmentPath.orEmpty()}|${state.completedAtMs}"
 
 /**
  * Foreground service that keeps a real offline transcription alive while the
@@ -238,7 +244,8 @@ class TranscriptionService : Service() {
                     languageTag = result.languageTag,
                     warnings = result.warnings,
                     lowConfidenceCues = transcript.lowConfidenceCueCount,
-                    normalizationApplied = result.normalizationChanges.isNotEmpty()
+                    normalizationApplied = result.normalizationChanges.isNotEmpty(),
+                    completedAtMs = System.currentTimeMillis()
                 )
                 finalMessage = if (attachment != null) {
                     "زیرنویس آماده و ذخیره شد: ${result.cues.size} دیالوگ"

@@ -1,6 +1,7 @@
 package com.path.player.studio.asr
 
 import com.path.player.studio.InstalledLocalModel
+import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.ModelDefinition
 import java.util.Locale
 
@@ -51,7 +52,9 @@ object AsrLanguagePolicy {
         model: InstalledLocalModel,
         definition: ModelDefinition?
     ): LanguageCompatibility {
-        val modelLanguage = languageOf(model.languageTag)
+        // Older installs may predate the persisted language tag; the catalog is authoritative then.
+        val effectiveModelTag = model.languageTag ?: definition?.languageTag
+        val modelLanguage = languageOf(effectiveModelTag)
         if (modelLanguage == AsrLanguage.UNKNOWN) {
             return LanguageCompatibility.reject(
                 "زبان این مدل مشخص نیست. یک مدل فارسی یا انگلیسی را از فهرست رسمی دوباره نصب کن."
@@ -72,7 +75,22 @@ object AsrLanguagePolicy {
                 )
             }
         }
-        return LanguageCompatibility.ok(model.languageTag)
+        return LanguageCompatibility.ok(effectiveModelTag)
+    }
+
+    /**
+     * Picks the initial model for the one-tap workflow. Persian wins because this
+     * feature is Persian-first; the user can still switch to any installed model.
+     */
+    fun preferredModelId(
+        installed: List<InstalledLocalModel>,
+        catalog: List<ModelDefinition>
+    ): String? {
+        val voskInstalled = installed.filter { it.format == LocalModelFormat.VOSK_DIRECTORY }
+        return voskInstalled.firstOrNull { languageOf(it.languageTag) == AsrLanguage.PERSIAN }?.id
+            ?: voskInstalled.firstOrNull()?.id
+            ?: catalog.firstOrNull { languageOf(it.languageTag) == AsrLanguage.PERSIAN }?.id
+            ?: catalog.firstOrNull()?.id
     }
 
     /**

@@ -89,10 +89,7 @@ internal fun AutoSubtitlePanel(
     }
     var models by remember { mutableStateOf(modelStore.installed()) }
     var selectedModelId by rememberSaveable {
-        mutableStateOf(
-            models.firstOrNull { it.format == LocalModelFormat.VOSK_DIRECTORY }?.id
-                ?: catalog.firstOrNull()?.id.orEmpty()
-        )
+        mutableStateOf(AsrLanguagePolicy.preferredModelId(models, catalog).orEmpty())
     }
     val installStates by installManager.states.collectAsState()
     val installState = installStates[selectedModelId]

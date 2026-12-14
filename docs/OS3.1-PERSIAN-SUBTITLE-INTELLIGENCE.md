@@ -38,9 +38,10 @@ The single source of truth is `studio/asr/AsrEngine.kt` (`AsrEngineRegistry`). T
 
 1. **Before inference** — `TranscriptionService.handleStart` and `AutoSubtitlePanel` call
    `checkModel(requestedLanguageTag, installedModel, definition)`. A Persian request against an
-   English model (or the reverse) is rejected with an explicit reason. An unknown model language
-   is also rejected. The service receives the language tag from `MainActivity`, so the guard does
-   not depend on the UI alone.
+   English model (or the reverse) is rejected with an explicit reason. When neither the installed
+   model nor the catalog declares a language, the model is rejected as unknown. Older installs
+   without a persisted tag fall back to the catalog definition. The service receives the language
+   tag from `MainActivity`, so the guard does not depend on the UI alone.
 2. **After inference** — `detectScriptMismatch` compares the dominant script of the recognized
    text with the model language. A Latin result from a Persian model (or Persian/Arabic from an
    English model) produces a visible warning. This is a warning, not a silent rewrite or a
@@ -158,7 +159,8 @@ evidenced decoder defect was found beyond cue readability/timing, which was fixe
 
 - Engine choice: Vosk (available/unavailable) and Whisper.cpp (experimental explanation).
 - Model/language choice: chips show the language display name (`فارسی`, `انگلیسی (آمریکا)`) and
-  installed state. The model carries its `languageTag`.
+  installed state. The model carries its `languageTag`. The initial selection prefers an
+  installed Persian model, then a Persian catalog model, so the Persian workflow is one tap.
 - Offline transcription with progress, cancel, retry/resume from checkpoint, and a warning when
   the model language and script disagree.
 - Cue inspection and editing: text, start/end, insert, delete, merge/split where supported,
@@ -187,7 +189,8 @@ The generated subtitle is attached to the actual Media3 item, not only listed in
    forceSubtitleVisible = true, attachStoredSubtitle = false)` when the player is on the same
    media. A `LaunchedEffect` observes `TranscriptionService.state` and invokes this on
    `Completed`. Both `AutoSubtitlePanel` and `AiStudioScreen` keep the `Completed` state
-   observable so the player collector can attach the new subtitle.
+   observable so the player collector can attach the new subtitle. The dedupe key includes a
+   completion timestamp, so a retry that produces the same cue count is still attached.
 3. `MainActivity.startPlayback` builds `MediaItem.SubtitleConfiguration` with the real MIME type
    and `languageTag`, and sets it on the `MediaItem`. Queue items also receive their stored
    subtitle configuration.
@@ -216,6 +219,11 @@ references and does not claim accuracy without a corpus.
   - `reference<TAB>hypothesis`
   - `id<TAB>reference<TAB>hypothesis`
   - blank lines and `#` comments are ignored.
+- Subtitle Studio exposes the evaluator directly: "ارزیابی دقت فارسی (WER/CER)" imports a
+  local TSV (2 MB cap), shows WER/CER and reference totals, and states that the numbers apply
+  only to the imported reference. Nothing is uploaded.
+- Exact alignment is capped at 2,000 tokens/characters per utterance so a pathological line
+  fails with a clear message instead of exhausting memory. Split long transcripts into lines.
 - The corpus is user-provided and stays on device. A legally usable hand-authored corpus can be
   checked in as a small fixture; do not check in copyrighted transcripts.
 
@@ -269,12 +277,12 @@ Final command:
   :app:assembleRelease :app:assembleDebugAndroidTest
 ```
 
-Result: **BUILD SUCCESSFUL in 2m 21s** (144 actionable tasks).
+Result: **BUILD SUCCESSFUL in 2m 25s** (144 actionable tasks).
 
 | Check | Result |
 |---|---|
-| `:app:testDebugUnitTest` | PASS — 479 tests, 0 failures, 0 errors, 0 skipped |
-| `:app:testReleaseUnitTest` / `:app:test` | PASS — 479 tests, 0 failures |
+| `:app:testDebugUnitTest` | PASS — 485 tests, 0 failures, 0 errors, 0 skipped |
+| `:app:testReleaseUnitTest` / `:app:test` | PASS — 485 tests, 0 failures |
 | `:core:*` and `:platform:execution` JVM tests | PASS — 35 tests, 0 failures |
 | `:app:lintDebug` | 0 errors, 60 warnings, 7 hints |
 | `:app:assembleDebug` | PASS |
@@ -284,8 +292,8 @@ Result: **BUILD SUCCESSFUL in 2m 21s** (144 actionable tasks).
 Artifacts (SHA-256):
 
 ```text
-81f783cca701c4b0c7acdeacc66b29778ab85630c2b6367f6b6d6c2df5f06463  app/build/outputs/apk/debug/app-debug.apk (44,396,620 bytes)
-773663cd280d61f0667cca6e497cedb073282079ac4f7c383146d72dd9f91a98  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,481 bytes)
+ad7a0b2fd2d9a1866b007903dd8250420a46db8f1daa412dc7b69cf7323d3dd7  app/build/outputs/apk/debug/app-debug.apk (44,404,732 bytes)
+d13b7386a930a8d755ae2b121d1597885b10f1ecd62dc6e8776118d7ea5b7d45  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,481 bytes)
 15520ca0e80ef9cf13737535665fdbd7c126869ffbe86c5d06d303814804bc0c  app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk (1,025,720 bytes)
 ```
 
