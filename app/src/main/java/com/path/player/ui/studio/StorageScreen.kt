@@ -173,7 +173,7 @@ internal fun StorageScreen(
                         }
                     },
                     enabled = !verifying && overview.duplicateCandidates.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                 ) { Text(if (verifying) "در حال بررسی محتوا…" else "تأیید محتوای تکراری") }
                 if (verified.isNotEmpty()) {
                     Text("${verified.size} گروه با محتوای یکسان تأیید شد.", color = OsPalette.success, style = MaterialTheme.typography.bodySmall)

@@ -1,0 +1,47 @@
+# Repository guide
+
+## Project
+
+Offline-first Android video player (`com.path.player`). Kotlin + Jetpack Compose,
+Material 3, Media3, Gradle 8.13, Kotlin 2.2.20, Compose BOM 2025.10.01, media3 1.11.1,
+`minSdk 26`. Modules: `:app`, `:core:common`, `:core:media-model`, `:core:playback-api`,
+`:core:library-api`, `:platform:execution`.
+
+## Build and verify
+
+Requires JDK 17 and an Android SDK (build-tools 35). Example environment:
+
+```bash
+export JAVA_HOME=/workspace/tools/jdk17
+export ANDROID_HOME=/workspace/tools/android-sdk
+export GRADLE_USER_HOME=/workspace/tools/gradle-home
+./gradlew --no-daemon :app:assembleDebug
+./gradlew --no-daemon test testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebugAndroidTest
+```
+
+There is no emulator in the default environment (`/dev/kvm` absent); UI changes are verified
+by compilation, unit tests and lint, and must be flagged for device QA.
+
+## Architecture notes
+
+- `MainActivity.kt` is large and owns playback, library state, persistence and navigation.
+  Keep state hoisted there; screens stay stateless and callback-driven.
+- `designsystem/` holds the OS design system: `OsTheme.kt` (colors, typography, shapes),
+  `OsAppearance.kt` (persisted appearance model + pure store), `OsMotion.kt`,
+  `OsLayoutMetrics.kt`, `OsBidiText.kt`.
+- `OsPalette` is a `@Composable` façade; read colors inside composables only. In light mode
+  `onAccent` is white, in dark mode it is near-black — never use `background` as a content
+  color on accent surfaces.
+- `ui/` holds screens, the shell and pure browse models (`LibraryBrowseModel`,
+  `FolderBrowseModel`) that are unit-tested.
+- `ui/studio/` holds the Studio suite. Shared `StudioCard`/`StudioSubHeader` live in
+  `StudioScreen.kt`; restyling there propagates to the sub-pages.
+- Persian strings are inline and the app is RTL. Use `OsBidiText` for clocks, sizes and
+  technical values so LTR runs stay intact.
+
+## Conventions
+
+- Do not upgrade dependencies casually; follow the versions in `gradle/libs.versions.toml`.
+- Do not add controls that are not wired to real behavior.
+- Preserve `com.path.player`, `minSdk 26`, backup schema and storage behavior.
+- Version lives in `gradle/libs.versions.toml` (`app-version-code`, `app-version-name`).

@@ -155,7 +155,10 @@ import com.path.player.core.model.ActiveMedia
 import com.path.player.app.OsApplication
 import com.path.player.app.OsAppContainer
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsAppearance
+import com.path.player.designsystem.OsAppearanceStore
 import com.path.player.designsystem.OsTheme
+import com.path.player.designsystem.SharedPreferencesOsPreferenceStore
 import com.path.player.domain.library.MediaLibraryRepository
 import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaFolderScanner
@@ -183,6 +186,7 @@ import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Rational
 import androidx.compose.runtime.SideEffect
 import com.path.player.studio.StudioStore
@@ -194,15 +198,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private val Background = OsPalette.background
-private val SurfaceDark = OsPalette.surface
-private val SurfaceRaised = OsPalette.surfaceRaised
-private val Accent = OsPalette.accent
-private val AccentSoft = OsPalette.accentPressed
-private val TextMain = OsPalette.textPrimary
-private val TextMuted = OsPalette.textSecondary
-private val Danger = OsPalette.error
 
 private object PipController {
     var eligible = false
@@ -290,6 +285,26 @@ private fun OsPlayerApp(
     inPipMode: Boolean
 ) {
     val context = LocalContext.current
+    val appearancePreferences = remember {
+        context.getSharedPreferences(OsAppearanceStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    }
+    val appearanceStore = remember(appearancePreferences) {
+        OsAppearanceStore(SharedPreferencesOsPreferenceStore(appearancePreferences))
+    }
+    var appearance by remember { mutableStateOf(appearanceStore.load()) }
+    fun updateAppearance(next: OsAppearance) {
+        appearance = next
+        appearanceStore.save(next)
+    }
+    val systemAnimatorScale = remember {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f)
+    }
     var activeMedia by remember { mutableStateOf<ActiveMedia?>(null) }
     val currentMediaUri = activeMedia?.let { Uri.parse(it.uri) }
     val currentMediaDisplayName = activeMedia?.displayName ?: "Video"
@@ -608,12 +623,12 @@ private fun OsPlayerApp(
 
     val player = mediaController
     if (player == null) {
-        OsTheme {
-            Surface(modifier = Modifier.fillMaxSize(), color = Background) {
+        OsTheme(appearance = appearance, systemAnimatorScale = systemAnimatorScale) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         controllerConnectionError ?: "در حال اتصال به موتور پخش OS Ultimate…",
-                        color = TextMuted
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -1503,7 +1518,7 @@ private fun OsPlayerApp(
             .build()
     }
 
-    OsTheme {
+    OsTheme(appearance = appearance, systemAnimatorScale = systemAnimatorScale) {
         val libraryUiState = LibraryUiState(
             videos = allLibraryVideos,
             history = historyCoordinator.entries,
@@ -1567,6 +1582,8 @@ private fun OsPlayerApp(
             isPlayerOpen = isPlayerOpen,
             showHistory = showHistory,
             selectedDestination = selectedDestination,
+            appearance = appearance,
+            onAppearanceChange = ::updateAppearance,
             onSelectDestination = {
                 selectedDestination = it
                 showHistory = false
@@ -1600,6 +1617,10 @@ private fun OsPlayerApp(
                     )
                 },
                 onToggleFavorite = ::toggleFavorite,
+                onSetFavorite = { uris, favorite ->
+                    favoriteUris = if (favorite) favoriteUris + uris else favoriteUris - uris
+                    favoritesPreferences.edit().putStringSet("uris", favoriteUris).apply()
+                },
                 onAddToPlaylist = { pendingPlaylistVideo = it },
                 onAddVideosToPlaylist = { playlistId, uris ->
                     updatePlaylists { playlistStore.addVideos(playlistId, uris) }

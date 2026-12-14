@@ -2,6 +2,8 @@ package com.path.player.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,26 +21,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,31 +53,57 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.media3.ui.AspectRatioFrameLayout
 import com.path.player.BuildConfig
 import com.path.player.DeviceCodecInventoryPanel
 import com.path.player.PlaybackRecoveryEvent
 import com.path.player.SubtitleAppearance
 import com.path.player.SubtitleTextColor
+import com.path.player.designsystem.LocalOsDensity
+import com.path.player.designsystem.OsAccent
+import com.path.player.designsystem.OsAppearance
+import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsDensity
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsLibraryView
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsThemeMode
+import com.path.player.designsystem.osColors
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.services.OnlineSubtitleSearchPanel
 import com.path.player.services.OsSpeechRecognitionPanel
 import com.path.player.services.OsSubtitleTranslationPanel
 import com.path.player.ui.components.OsErrorCard
-import com.path.player.ui.components.OsScreenHeader
+import com.path.player.ui.components.OsFilterChip
+import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsSectionHeader
+import com.path.player.ui.components.OsSegmentedControl
+import com.path.player.ui.components.OsSettingRow
 import com.path.player.ui.components.OsStatusPill
+import com.path.player.ui.components.OsTopBar
+
+private val playbackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+
+private val resizeModes = listOf(
+    AspectRatioFrameLayout.RESIZE_MODE_FIT to "تناسب",
+    AspectRatioFrameLayout.RESIZE_MODE_FILL to "پرکردن",
+    AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "بزرگ‌نمایی",
+    AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH to "عرض ثابت",
+    AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT to "ارتفاع ثابت"
+)
 
 @Composable
 internal fun SettingsScreen(
     state: LibraryUiState,
     player: PlayerUiState,
+    appearance: OsAppearance,
+    onAppearanceChange: (OsAppearance) -> Unit,
     onSubtitleAppearance: (SubtitleAppearance) -> Unit,
     onOrientation: (PlayerOrientationMode) -> Unit,
+    onResizeMode: (Int) -> Unit,
+    onPlaybackSpeed: (Float) -> Unit,
     onScanDevice: () -> Unit,
     onChooseFolder: () -> Unit,
     onRescanFolder: () -> Unit,
@@ -87,25 +116,105 @@ internal fun SettingsScreen(
 ) {
     var onlineExpanded by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
+    val density = LocalOsDensity.current
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = OsDimens.screenPadding,
-            end = OsDimens.screenPadding,
-            top = 18.dp,
+            start = OsDimens.screenPadding(density),
+            end = OsDimens.screenPadding(density),
+            top = 14.dp,
             bottom = 120.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(OsDimens.cardGap(density))
     ) {
         item {
-            OsScreenHeader(
-                title = "تنظیمات",
-                subtitle = "تجربهٔ پخش، کتابخانه و حریم خصوصی"
-            )
+            OsTopBar(title = "تنظیمات", subtitle = "شخصی‌سازی ظاهر، پخش و حریم خصوصی")
         }
 
-        item { OsSectionHeader("ظاهر زیرنویس", "APPEARANCE") }
+        item { OsSectionHeader("شخصی‌سازی", eyebrow = "APPEARANCE") }
+        item {
+            OsSectionCard(
+                title = "تم و رنگ",
+                subtitle = "تغییرات فوراً روی همهٔ صفحه‌ها اعمال می‌شود",
+                icon = Icons.Outlined.Palette
+            ) {
+                Text("حالت نمایش", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                OsSegmentedControl(
+                    options = OsThemeMode.entries,
+                    selected = appearance.themeMode,
+                    label = { it.label },
+                    onSelect = { onAppearanceChange(appearance.copy(themeMode = it)) }
+                )
+                Spacer(Modifier.size(2.dp))
+                Text("رنگ تأکیدی", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OsAccent.entries.forEach { accent ->
+                        AccentSwatch(
+                            accent = accent,
+                            isDark = OsPalette.isDark,
+                            selected = appearance.accent == accent,
+                            onClick = { onAppearanceChange(appearance.copy(accent = accent)) }
+                        )
+                    }
+                }
+                Spacer(Modifier.size(2.dp))
+                Text("تراکم چیدمان", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                OsSegmentedControl(
+                    options = OsDensity.entries,
+                    selected = appearance.density,
+                    label = { it.label },
+                    onSelect = { onAppearanceChange(appearance.copy(density = it)) }
+                )
+                Text("نمای پیش‌فرض کتابخانه", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                OsSegmentedControl(
+                    options = OsLibraryView.entries,
+                    selected = appearance.libraryView,
+                    label = { it.label },
+                    onSelect = { onAppearanceChange(appearance.copy(libraryView = it)) }
+                )
+            }
+        }
+        item {
+            OsSectionCard(
+                title = "حرکت و پوشه‌ها",
+                subtitle = "کاهش انیمیشن و کنترل پوشه‌های مخفی",
+                icon = Icons.Outlined.Settings
+            ) {
+                OsSettingRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "کاهش حرکت",
+                    subtitle = "انیمیشن‌های تزئینی حذف می‌شوند؛ پخش دست‌نخورده می‌ماند",
+                    trailing = {
+                        Switch(
+                            checked = appearance.reducedMotion,
+                            onCheckedChange = { onAppearanceChange(appearance.copy(reducedMotion = it)) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = OsPalette.onAccent,
+                                checkedTrackColor = OsPalette.accent
+                            )
+                        )
+                    }
+                )
+                OsSettingRow(
+                    icon = Icons.Outlined.FolderOpen,
+                    title = "نمایش پوشه‌های مخفی",
+                    subtitle = "پوشه‌هایی که با نقطه یا زیرخط شروع می‌شوند",
+                    trailing = {
+                        Switch(
+                            checked = appearance.showHiddenFolders,
+                            onCheckedChange = { onAppearanceChange(appearance.copy(showHiddenFolders = it)) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = OsPalette.onAccent,
+                                checkedTrackColor = OsPalette.accent
+                            )
+                        )
+                    }
+                )
+            }
+        }
+
+        item { OsSectionHeader("ظاهر زیرنویس", eyebrow = "SUBTITLES") }
         item {
             SubtitleAppearanceSettings(
                 appearance = player.subtitleAppearance,
@@ -114,86 +223,91 @@ internal fun SettingsScreen(
             )
         }
 
-        item { OsSectionHeader("جهت صفحه در پخش تمام‌صفحه", "PLAYER") }
+        item { OsSectionHeader("پخش", eyebrow = "PLAYER") }
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-                border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+            OsSectionCard(
+                title = "تنظیمات پیش‌فرض پخش",
+                subtitle = "این مقادیر روی ویدیوی بعدی هم اعمال می‌شوند",
+                icon = Icons.Outlined.Speed
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "این تنظیم فقط وقتی وارد پخش تمام‌صفحه می‌شوی اعمال می‌شود.",
-                        color = OsPalette.textSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        PlayerOrientationMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = player.orientationMode == mode,
-                                onClick = { onOrientation(mode) },
-                                label = { Text(mode.label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = OsPalette.accentContainer,
-                                    selectedLabelColor = OsPalette.accent,
-                                    labelColor = OsPalette.textSecondary
-                                )
-                            )
-                        }
+                Text("سرعت پخش", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                    playbackSpeeds.forEach { speed ->
+                        OsFilterChip(
+                            text = OsBidiText.isolateLtr(if (speed == 1f) "1×" else "${speed}×"),
+                            selected = kotlin.math.abs(player.speed - speed) < 0.01f,
+                            onClick = { onPlaybackSpeed(speed) }
+                        )
                     }
                 }
+                Spacer(Modifier.size(2.dp))
+                Text("اندازهٔ تصویر", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                    resizeModes.forEach { (mode, label) ->
+                        OsFilterChip(
+                            text = label,
+                            selected = player.resizeMode == mode,
+                            onClick = { onResizeMode(mode) }
+                        )
+                    }
+                }
+                Spacer(Modifier.size(2.dp))
+                Text("جهت صفحه در تمام‌صفحه", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    PlayerOrientationMode.entries.forEach { mode ->
+                        OsFilterChip(
+                            text = mode.label,
+                            selected = player.orientationMode == mode,
+                            onClick = { onOrientation(mode) }
+                        )
+                    }
+                }
+                Text(
+                    "این تنظیم فقط وقتی وارد پخش تمام‌صفحه می‌شوی اعمال می‌شود.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
 
-        item { OsSectionHeader("کتابخانه و حافظه", "LIBRARY") }
+        item { OsSectionHeader("کتابخانه و حافظه", eyebrow = "LIBRARY") }
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-                border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+            OsSectionCard(
+                title = "اسکن رسانهٔ دستگاه",
+                subtitle = "${state.videos.size} ویدیو در فهرست • ${state.favorites.size} علاقه‌مندی",
+                icon = Icons.Outlined.Refresh,
+                trailing = {
+                    OsStatusPill(
+                        text = if (state.deviceAccessGranted) "فعال" else "بدون اجازه",
+                        positive = state.deviceAccessGranted
+                    )
+                }
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = null, tint = OsPalette.accent)
-                        Spacer(Modifier.width(9.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("اسکن رسانهٔ دستگاه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "${state.videos.size} ویدیو در فهرست • ${state.favorites.size} علاقه‌مندی",
-                                color = OsPalette.textMuted,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        OsStatusPill(
-                            text = if (state.deviceAccessGranted) "فعال" else "بدون اجازه",
-                            positive = state.deviceAccessGranted
-                        )
-                    }
-                    Button(
-                        onClick = onScanDevice,
-                        enabled = !state.isDeviceScanning,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
-                    ) { Text(if (state.isDeviceScanning) "در حال اسکن…" else "اسکن دوبارهٔ دستگاه") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onChooseFolder, modifier = Modifier.weight(1f)) {
-                            Text(if (state.folderSelected) "تغییر پوشه" else "انتخاب پوشه")
-                        }
-                        if (state.folderSelected) {
-                            OutlinedButton(onClick = onRescanFolder, enabled = !state.isFolderScanning) {
-                                Text(if (state.isFolderScanning) "در حال اسکن" else "بازخوانی")
-                            }
-                        }
+                Button(
+                    onClick = onScanDevice,
+                    enabled = !state.isDeviceScanning,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OsPalette.accent,
+                        contentColor = OsPalette.onAccent
+                    )
+                ) { Text(if (state.isDeviceScanning) "در حال اسکن…" else "اسکن دوبارهٔ دستگاه") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onChooseFolder, modifier = Modifier.weight(1f)) {
+                        Text(if (state.folderSelected) "تغییر پوشه" else "انتخاب پوشه")
                     }
                     if (state.folderSelected) {
-                        TextButton(onClick = onClearFolder) { Text("حذف پوشه از OS", color = OsPalette.error) }
+                        OutlinedButton(onClick = onRescanFolder, enabled = !state.isFolderScanning) {
+                            Text(if (state.isFolderScanning) "در حال اسکن" else "بازخوانی")
+                        }
                     }
-                    if (state.deviceErrorMessage != null) OsErrorCard(state.deviceErrorMessage)
-                    if (state.folderErrorMessage != null) OsErrorCard(state.folderErrorMessage)
                 }
+                if (state.folderSelected) {
+                    TextButton(onClick = onClearFolder) { Text("حذف پوشه از OS", color = OsPalette.error) }
+                }
+                if (state.deviceErrorMessage != null) OsErrorCard(state.deviceErrorMessage)
+                if (state.folderErrorMessage != null) OsErrorCard(state.folderErrorMessage)
             }
         }
 
@@ -218,7 +332,7 @@ internal fun SettingsScreen(
             AnimatedVisibility(visible = onlineExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = MaterialTheme.shapes.medium,
                         color = OsPalette.surface,
                         border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
                     ) {
@@ -260,26 +374,21 @@ internal fun SettingsScreen(
             }
         }
 
-        item { OsSectionHeader("دربارهٔ OS", "ABOUT") }
+        item { OsSectionHeader("دربارهٔ OS", eyebrow = "ABOUT") }
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-                border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+            OsSectionCard(
+                title = "OS Media Player",
+                subtitle = "نسخهٔ ${BuildConfig.VERSION_NAME} • بستهٔ ${BuildConfig.APPLICATION_ID}",
+                icon = Icons.Outlined.Info
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("OS Media Player", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium)
-                    Text("نسخهٔ ${BuildConfig.VERSION_NAME} • بستهٔ ${BuildConfig.APPLICATION_ID}", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "پخش‌کنندهٔ آفلاین‌محور اندروید. کتابخانه، تاریخچه، علاقه‌مندی‌ها و فهرست‌های پخش روی همین دستگاه نگه‌داری می‌شوند.",
-                        color = OsPalette.textSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OsStatusPill("Offline first", icon = Icons.Outlined.Info)
-                        OsStatusPill("بدون تبلیغ", icon = Icons.Outlined.AutoAwesome)
-                    }
+                Text(
+                    "پخش‌کنندهٔ آفلاین‌محور اندروید. کتابخانه، تاریخچه، علاقه‌مندی‌ها و فهرست‌های پخش روی همین دستگاه نگه‌داری می‌شوند.",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OsStatusPill("Offline first", icon = Icons.Outlined.Info)
+                    OsStatusPill("بدون تبلیغ", icon = Icons.Outlined.AutoAwesome)
                 }
             }
         }
@@ -295,6 +404,41 @@ internal fun SettingsScreen(
 }
 
 @Composable
+private fun AccentSwatch(
+    accent: OsAccent,
+    isDark: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = osColors(isDark = isDark, accent = accent)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(colors.accent)
+                .border(
+                    width = if (selected) 3.dp else 1.dp,
+                    color = if (selected) OsPalette.textPrimary else OsPalette.border,
+                    shape = CircleShape
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Text("✓", color = colors.onAccent, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        Text(
+            accent.label,
+            color = if (selected) OsPalette.accent else OsPalette.textMuted,
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 private fun ExpandableHeader(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
@@ -303,13 +447,16 @@ private fun ExpandableHeader(
     onToggle: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
         color = OsPalette.card,
         border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -323,7 +470,7 @@ private fun ExpandableHeader(
                 Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 Text(subtitle, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = onToggle) {
+            IconButton(onClick = onToggle) {
                 Icon(
                     if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                     contentDescription = if (expanded) "بستن" else "بازکردن",
@@ -340,87 +487,69 @@ internal fun SubtitleAppearanceSettings(
     onChange: (SubtitleAppearance) -> Unit,
     onReset: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+    OsSectionCard(
+        title = "زیرنویس",
+        subtitle = "اندازه، رنگ و جایگاه متن",
+        icon = Icons.Outlined.Subtitles,
+        trailing = { TextButton(onClick = onReset) { Text("بازنشانی", color = OsPalette.accent) } }
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = OsPalette.accent)
-                Spacer(Modifier.width(8.dp))
-                Text("زیرنویس", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = onReset) { Text("بازنشانی", color = OsPalette.accent) }
+        Text("اندازهٔ نوشته: ${(appearance.fontScale * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = appearance.fontScale,
+            onValueChange = { onChange(appearance.copy(fontScale = it)) },
+            valueRange = 0.75f..1.50f
+        )
+        Text("رنگ نوشته", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            SubtitleTextColor.entries.forEach { color ->
+                OsFilterChip(
+                    text = color.label,
+                    selected = appearance.textColor == color,
+                    onClick = { onChange(appearance.copy(textColor = color)) }
+                )
             }
-            Text("اندازهٔ نوشته: ${(appearance.fontScale * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = appearance.fontScale,
-                onValueChange = { onChange(appearance.copy(fontScale = it)) },
-                valueRange = 0.75f..1.50f
-            )
-            Text("رنگ نوشته", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                SubtitleTextColor.entries.forEach { color ->
-                    FilterChip(
-                        selected = appearance.textColor == color,
-                        onClick = { onChange(appearance.copy(textColor = color)) },
-                        label = { Text(color.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = OsPalette.accentContainer,
-                            selectedLabelColor = OsPalette.accent,
-                            labelColor = OsPalette.textSecondary
-                        )
-                    )
-                }
-            }
-            Text("شفافیت پس‌زمینه: ${(appearance.backgroundOpacity * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = appearance.backgroundOpacity,
-                onValueChange = { onChange(appearance.copy(backgroundOpacity = it)) },
-                valueRange = 0f..0.90f
-            )
-            Text("ارتفاع از پایین: ${(appearance.bottomPaddingFraction * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = appearance.bottomPaddingFraction,
-                onValueChange = { onChange(appearance.copy(bottomPaddingFraction = it)) },
-                valueRange = 0.02f..0.20f
-            )
-            Text(
-                "این تنظیمات روی زیرنویس‌های تعبیه‌شده و فایل‌های SRT/VTT اعمال می‌شود.",
-                color = OsPalette.textMuted,
-                style = MaterialTheme.typography.bodySmall
-            )
         }
+        Text("شفافیت پس‌زمینه: ${(appearance.backgroundOpacity * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = appearance.backgroundOpacity,
+            onValueChange = { onChange(appearance.copy(backgroundOpacity = it)) },
+            valueRange = 0f..0.90f
+        )
+        Text("ارتفاع از پایین: ${(appearance.bottomPaddingFraction * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = appearance.bottomPaddingFraction,
+            onValueChange = { onChange(appearance.copy(bottomPaddingFraction = it)) },
+            valueRange = 0.02f..0.20f
+        )
+        Text(
+            "این تنظیمات روی زیرنویس‌های تعبیه‌شده و فایل‌های SRT/VTT اعمال می‌شود.",
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 
 @Composable
 private fun RecoveryHistoryCard(events: List<PlaybackRecoveryEvent>) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+    OsSectionCard(
+        title = "تاریخچهٔ تلاش‌های بازیابی",
+        icon = Icons.Outlined.TextFields
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("تاریخچهٔ تلاش‌های بازیابی", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-            if (events.isEmpty()) {
-                Text("تلاش بازیابی ثبت نشده است.", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
-            } else {
-                events.takeLast(6).reversed().forEach { event ->
-                    Text(
-                        "خطای ${event.errorCode} • موقعیت ${event.positionMs / 1000} ثانیه",
-                        color = OsPalette.textSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+        if (events.isEmpty()) {
+            Text("تلاش بازیابی ثبت نشده است.", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
+        } else {
+            events.takeLast(6).reversed().forEach { event ->
                 Text(
-                    "این گزارش فقط کد خطا و موقعیت را نگه می‌دارد و مسیر یا URI رسانه را ذخیره نمی‌کند.",
-                    color = OsPalette.textMuted,
+                    "خطای ${OsBidiText.isolateLtr("${event.errorCode}")} • موقعیت ${OsBidiText.isolateLtr("${event.positionMs / 1000}")} ثانیه",
+                    color = OsPalette.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            Text(
+                "این گزارش فقط کد خطا و موقعیت را نگه می‌دارد و مسیر یا URI رسانه را ذخیره نمی‌کند.",
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }

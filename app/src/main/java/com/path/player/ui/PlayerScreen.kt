@@ -1,6 +1,7 @@
 package com.path.player.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,11 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,17 +34,14 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Tab
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,8 +64,10 @@ import com.path.player.AudioStudioPanel
 import com.path.player.AudioStudioSettings
 import com.path.player.MediaPreflightPanel
 import com.path.player.OsGesturePlayerView
-import com.path.player.applySubtitleAppearance
 import com.path.player.SubtitleAppearance
+import com.path.player.applySubtitleAppearance
+import com.path.player.designsystem.LocalOsDensity
+import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.feature.player.PlaybackOverlayActions
@@ -82,9 +81,9 @@ import com.path.player.feature.player.formatPlaybackTime
 import com.path.player.subtitles.SubtitleDelayPolicy
 import com.path.player.ui.components.MediaTechnicalInfoCard
 import com.path.player.ui.components.OsErrorCard
-import com.path.player.ui.components.OsProgressBar
+import com.path.player.ui.components.OsFilterChip
 import com.path.player.ui.components.OsSectionHeader
-import com.path.player.ui.components.progressFraction
+import com.path.player.ui.components.OsTopBar
 
 private enum class PlayerTab(val label: String) {
     PLAYBACK("پخش"),
@@ -124,8 +123,8 @@ internal fun PlayerScreen(
     onAddToPlaylist: () -> Unit,
     onSeekGesture: (String) -> Unit,
     onPictureInPicture: () -> Unit,
-    pipMode: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pipMode: Boolean = false
 ) {
     if (pipMode) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
@@ -154,54 +153,54 @@ internal fun PlayerScreen(
 
     var tab by remember { mutableIntStateOf(PlayerTab.PLAYBACK.ordinal) }
     var menuOpen by remember { mutableStateOf(false) }
+    val density = LocalOsDensity.current
 
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "بازگشت", tint = OsPalette.textPrimary)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    ui.displayName,
-                    color = OsPalette.textPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(ui.sourceDescription, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-            }
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
-                    tint = if (isFavorite) OsPalette.accent else OsPalette.textMuted
-                )
-            }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Outlined.MoreVert, contentDescription = "گزینه‌های بیشتر", tint = OsPalette.textMuted)
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text("افزودن به فهرست پخش") },
-                        leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onAddToPlaylist()
-                        }
+        OsTopBar(
+            title = ui.displayName,
+            subtitle = ui.sourceDescription,
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
+                        tint = if (isFavorite) OsPalette.accent else OsPalette.textMuted
                     )
                 }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "گزینه‌های بیشتر", tint = OsPalette.textMuted)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("افزودن به فهرست پخش") },
+                            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onAddToPlaylist()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("پنجرهٔ شناور") },
+                            leadingIcon = { Icon(Icons.Outlined.PictureInPictureAlt, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onPictureInPicture()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("تمام صفحه") },
+                            leadingIcon = { Icon(Icons.Filled.Fullscreen, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onToggleFullscreen()
+                            }
+                        )
+                    }
+                }
             }
-            IconButton(onClick = onPictureInPicture) {
-                Icon(Icons.Outlined.PictureInPictureAlt, contentDescription = "پنجرهٔ شناور", tint = OsPalette.textMuted)
-            }
-            IconButton(onClick = onToggleFullscreen) {
-                Icon(Icons.Filled.Fullscreen, contentDescription = "تمام صفحه", tint = OsPalette.accent)
-            }
-        }
+        )
 
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
@@ -219,29 +218,27 @@ internal fun PlayerScreen(
                         .background(OsPalette.scrim)
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Text(ui.seekFeedback, color = OsPalette.textPrimary, fontWeight = FontWeight.Bold)
+                    Text(ui.seekFeedback, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        ScrollableTabRow(
-            selectedTabIndex = tab,
-            edgePadding = 8.dp,
-            containerColor = OsPalette.background,
-            contentColor = OsPalette.accent,
-            divider = {}
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             PlayerTab.entries.forEach { entry ->
-                Tab(
+                OsFilterChip(
+                    text = when (entry) {
+                        PlayerTab.PLAYBACK -> "${entry.label} • ${OsBidiText.isolateLtr("${ui.speed}×")}"
+                        PlayerTab.SUBTITLES -> if (ui.subtitleUri != null) "${entry.label} • ✓" else entry.label
+                        else -> entry.label
+                    },
                     selected = tab == entry.ordinal,
-                    onClick = { tab = entry.ordinal },
-                    text = {
-                        Text(
-                            entry.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (tab == entry.ordinal) OsPalette.accent else OsPalette.textMuted
-                        )
-                    }
+                    onClick = { tab = entry.ordinal }
                 )
             }
         }
@@ -249,9 +246,9 @@ internal fun PlayerScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = OsDimens.screenPadding,
-                end = OsDimens.screenPadding,
-                top = 14.dp,
+                start = OsDimens.screenPadding(density),
+                end = OsDimens.screenPadding(density),
+                top = 6.dp,
                 bottom = 40.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -271,71 +268,82 @@ internal fun PlayerScreen(
             when (PlayerTab.entries[tab]) {
                 PlayerTab.PLAYBACK -> {
                     item {
-                        PlaybackProgressPanel(
-                            positionMs = ui.playback.positionMs,
-                            durationMs = ui.playback.durationMs,
-                            isPlaying = ui.playback.isPlaying,
-                            isBuffering = ui.playback.isBuffering,
-                            onSeek = onSeek,
-                            onTogglePlayback = onTogglePlay
-                        )
-                    }
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = OsPalette.card,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
                         ) {
-                            TextButton(onClick = { onSeekBy(-33) }, enabled = !ui.playback.isPlaying) {
-                                Text("−۱ فریم", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
-                            }
-                            IconButton(onClick = { onSeekBy(-10_000) }) {
-                                Icon(Icons.Outlined.FastRewind, contentDescription = "ده ثانیه عقب", tint = OsPalette.textPrimary)
-                            }
-                            TextButton(onClick = onTogglePlay) {
-                                Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = OsPalette.accent)
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (ui.playback.isPlaying) "توقف" else "پخش", color = OsPalette.accent)
-                            }
-                            IconButton(onClick = { onSeekBy(10_000) }) {
-                                Icon(Icons.Outlined.FastForward, contentDescription = "ده ثانیه جلو", tint = OsPalette.textPrimary)
-                            }
-                            TextButton(onClick = { onSeekBy(33) }, enabled = !ui.playback.isPlaying) {
-                                Text("+۱ فریم", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
-                            }
-                            if (ui.queueSize > 1) {
-                                IconButton(onClick = onPrevious, enabled = ui.queueIndex > 0) {
-                                    Icon(Icons.Outlined.SkipPrevious, contentDescription = "قبلی", tint = OsPalette.textMuted)
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PlaybackProgressPanel(
+                                    positionMs = ui.playback.positionMs,
+                                    durationMs = ui.playback.durationMs,
+                                    isPlaying = ui.playback.isPlaying,
+                                    isBuffering = ui.playback.isBuffering,
+                                    onSeek = onSeek,
+                                    onTogglePlayback = onTogglePlay
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = { onSeekBy(-10_000) }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Outlined.FastRewind, contentDescription = "ده ثانیه عقب", tint = OsPalette.textPrimary)
+                                    }
+                                    IconButton(onClick = { onSeekBy(-33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(48.dp)) {
+                                        Text("−۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
+                                    }
+                                    Button(
+                                        onClick = onTogglePlay,
+                                        shape = MaterialTheme.shapes.small,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = OsPalette.accent,
+                                            contentColor = OsPalette.onAccent
+                                        )
+                                    ) {
+                                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(if (ui.playback.isPlaying) "توقف" else "پخش")
+                                    }
+                                    IconButton(onClick = { onSeekBy(33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(48.dp)) {
+                                        Text("+۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
+                                    }
+                                    IconButton(onClick = { onSeekBy(10_000) }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Outlined.FastForward, contentDescription = "ده ثانیه جلو", tint = OsPalette.textPrimary)
+                                    }
                                 }
-                                IconButton(onClick = onNext, enabled = ui.queueIndex < ui.queueSize - 1) {
-                                    Icon(Icons.Outlined.SkipNext, contentDescription = "بعدی", tint = OsPalette.textMuted)
+                                if (ui.queueSize > 1) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(onClick = onPrevious, enabled = ui.queueIndex > 0) {
+                                            Icon(Icons.Outlined.SkipPrevious, contentDescription = "قبلی", tint = OsPalette.textMuted)
+                                        }
+                                        Text(
+                                            "صف پخش: ${OsBidiText.isolateLtr("${ui.queueIndex + 1}")} از ${OsBidiText.isolateLtr("${ui.queueSize}")}",
+                                            color = OsPalette.accent,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        IconButton(onClick = onNext, enabled = ui.queueIndex < ui.queueSize - 1) {
+                                            Icon(Icons.Outlined.SkipNext, contentDescription = "بعدی", tint = OsPalette.textMuted)
+                                        }
+                                    }
                                 }
+                                if (ui.queueLimitNotice) {
+                                    Text(
+                                        "صف پخش برای حفظ عملکرد به ۱۰۰ ویدیو محدود شد.",
+                                        color = OsPalette.warning,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Text(
+                                    "گام فریم تقریبی ۳۳ میلی‌ثانیه است؛ موتور Media3 گام فریم دقیق ارائه نمی‌دهد.",
+                                    color = OsPalette.textMuted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
-                        }
-                    }
-                    item {
-                        Text(
-                            "گام فریم تقریبی ۳۳ میلی‌ثانیه است؛ موتور Media3 گام فریم دقیق ارائه نمی‌دهد.",
-                            color = OsPalette.textMuted,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                    if (ui.queueSize > 1) {
-                        item {
-                            Text(
-                                "صف پخش: ${ui.queueIndex + 1} از ${ui.queueSize}",
-                                color = OsPalette.accent,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                    if (ui.queueLimitNotice) {
-                        item {
-                            Text(
-                                "صف پخش برای حفظ عملکرد به ۱۰۰ ویدیو محدود شد.",
-                                color = OsPalette.warning,
-                                style = MaterialTheme.typography.bodySmall
-                            )
                         }
                     }
                     item {
@@ -358,10 +366,10 @@ internal fun PlayerScreen(
 
                 PlayerTab.SUBTITLES -> {
                     item {
-                        Card(
+                        Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = OsPalette.card),
+                            shape = MaterialTheme.shapes.large,
+                            color = OsPalette.card,
                             border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -390,8 +398,11 @@ internal fun PlayerScreen(
                                     onClick = onPickSubtitle,
                                     enabled = !ui.isValidatingSubtitle,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                                    shape = MaterialTheme.shapes.small,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = OsPalette.accent,
+                                        contentColor = OsPalette.onAccent
+                                    )
                                 ) {
                                     Text(
                                         when {
@@ -531,7 +542,7 @@ private fun FullscreenPlayer(
                     .background(OsPalette.scrim)
                     .padding(horizontal = 22.dp, vertical = 14.dp)
             ) {
-                Text(ui.seekFeedback, color = OsPalette.textPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(ui.seekFeedback, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
         }
         PlaybackOverlayActions(
@@ -555,17 +566,22 @@ private fun SubtitleTimingCard(
     onChange: (Int) -> Unit,
     onApply: () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = OsPalette.card),
+        shape = MaterialTheme.shapes.large,
+        color = OsPalette.card,
         border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("هماهنگی زمان زیرنویس", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Text(
-                    (if (offsetMs > 0) "+" else "") + "$offsetMs ms",
+                    "هماهنگی زمان زیرنویس",
+                    color = OsPalette.textPrimary,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    OsBidiText.isolateLtr((if (offsetMs > 0) "+" else "") + "$offsetMs ms"),
                     color = OsPalette.accent,
                     style = MaterialTheme.typography.titleSmall
                 )
@@ -589,7 +605,10 @@ private fun SubtitleTimingCard(
                 Button(
                     onClick = onApply,
                     enabled = !isApplying,
-                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OsPalette.accent,
+                        contentColor = OsPalette.onAccent
+                    )
                 ) {
                     Text(if (isApplying) "در حال اعمال…" else "اعمال")
                 }

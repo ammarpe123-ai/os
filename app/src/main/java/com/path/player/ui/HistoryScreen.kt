@@ -1,35 +1,73 @@
 package com.path.player.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.core.model.MediaLibraryEntry
+import com.path.player.designsystem.LocalOsDensity
+import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
-import com.path.player.feature.player.formatPlaybackTime
 import com.path.player.library.LibraryVideo
 import com.path.player.ui.components.OsEmptyState
-import com.path.player.ui.components.OsHistoryRow
-import com.path.player.ui.components.OsScreenHeader
+import com.path.player.ui.components.OsProgressBar
+import com.path.player.ui.components.OsTopBar
+import com.path.player.ui.components.OsThumbnail
 import com.path.player.ui.components.progressFraction
+import java.util.Calendar
+
+private enum class HistoryBucket(val label: String) {
+    TODAY("امروز"),
+    YESTERDAY("دیروز"),
+    EARLIER("پیش‌تر")
+}
+
+private fun bucketOf(lastPlayedAt: Long, now: Long): HistoryBucket {
+    val startOfToday = Calendar.getInstance().apply {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val startOfYesterday = startOfToday - 24L * 60L * 60L * 1_000L
+    return when {
+        lastPlayedAt >= startOfToday -> HistoryBucket.TODAY
+        lastPlayedAt >= startOfYesterday -> HistoryBucket.YESTERDAY
+        else -> HistoryBucket.EARLIER
+    }
+}
 
 @Composable
 internal fun HistoryScreen(
@@ -41,28 +79,29 @@ internal fun HistoryScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalOsDensity.current
     val videoByUri = remember(videos) { videos.associateBy { it.uri } }
+    val grouped = remember(history) {
+        val now = System.currentTimeMillis()
+        history.groupBy { bucketOf(it.lastPlayedAt, now) }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = OsDimens.screenPadding,
-            end = OsDimens.screenPadding,
-            top = 12.dp,
+            start = OsDimens.screenPadding(density),
+            end = OsDimens.screenPadding(density),
+            top = 14.dp,
             bottom = 120.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "بازگشت", tint = OsPalette.textPrimary)
-                }
-                OsScreenHeader(
-                    title = "تاریخچهٔ تماشا",
-                    subtitle = if (history.isEmpty()) "هنوز چیزی تماشا نکرده‌ای" else "${history.size} ویدیوی اخیر",
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            OsTopBar(
+                title = "تاریخچهٔ تماشا",
+                subtitle = if (history.isEmpty()) "هنوز چیزی تماشا نکرده‌ای" else "${history.size} ویدیوی اخیر",
+                onBack = onBack
+            )
         }
         if (history.isEmpty()) {
             item {
@@ -73,26 +112,23 @@ internal fun HistoryScreen(
                 )
             }
         } else {
-            items(history, key = { it.uri }) { entry ->
-                val video = videoByUri[entry.uri]
-                androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OsHistoryRow(
-                        title = entry.displayName,
-                        subtitle = if (entry.durationMs > 0L) {
-                            "ادامه از ${formatPlaybackTime(entry.lastPositionMs)} از ${formatPlaybackTime(entry.durationMs)}"
-                        } else {
-                            "ویدیوی اخیر"
-                        },
-                        progressFraction = progressFraction(entry.lastPositionMs, entry.durationMs),
-                        onResume = { onResume(entry) },
-                        onRemove = { onRemove(entry.uri) }
-                    )
-                    if (video == null) {
+            HistoryBucket.entries.forEach { bucket ->
+                val entries = grouped[bucket].orEmpty()
+                if (entries.isNotEmpty()) {
+                    item(key = "bucket-${bucket.name}") {
                         Text(
-                            "این فایل در کتابخانهٔ فعلی پیدا نشد؛ ممکن است پوشه یا دسترسی تغییر کرده باشد.",
-                            color = OsPalette.textMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(start = 4.dp)
+                            bucket.label,
+                            color = OsPalette.accent,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    items(entries, key = { "history-${it.uri}" }) { entry ->
+                        HistoryEntryRow(
+                            entry = entry,
+                            video = videoByUri[entry.uri],
+                            onResume = { onResume(entry) },
+                            onRemove = { onRemove(entry.uri) }
                         )
                     }
                 }
@@ -100,6 +136,79 @@ internal fun HistoryScreen(
             item {
                 TextButton(onClick = onClear, modifier = Modifier.fillMaxWidth()) {
                     Text("پاک‌کردن همهٔ تاریخچه", color = OsPalette.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryEntryRow(
+    entry: MediaLibraryEntry,
+    video: LibraryVideo?,
+    onResume: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onResume),
+        shape = MaterialTheme.shapes.medium,
+        color = OsPalette.card,
+        border = BorderStroke(1.dp, OsPalette.border)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            if (video != null) {
+                OsThumbnail(video = video, modifier = Modifier.width(108.dp).height(62.dp))
+            } else {
+                Surface(
+                    modifier = Modifier.width(108.dp).height(62.dp),
+                    shape = MaterialTheme.shapes.small,
+                    color = OsPalette.surfaceRaised
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.textMuted)
+                    }
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    entry.displayName,
+                    color = OsPalette.textPrimary,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (entry.durationMs > 0L) {
+                        "ادامه از ${OsBidiText.clock(entry.lastPositionMs)} از ${OsBidiText.clock(entry.durationMs)}"
+                    } else {
+                        "ویدیوی اخیر"
+                    },
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1
+                )
+                OsProgressBar(progressFraction(entry.lastPositionMs, entry.durationMs))
+                if (video == null) {
+                    Text(
+                        "این فایل در کتابخانهٔ فعلی پیدا نشد؛ ممکن است پوشه یا دسترسی تغییر کرده باشد.",
+                        color = OsPalette.warning,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(38.dp).clip(CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.PlayArrow, contentDescription = "ادامهٔ پخش", tint = OsPalette.accent)
+                }
+                IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "حذف از تاریخچه", tint = OsPalette.textMuted)
                 }
             }
         }
