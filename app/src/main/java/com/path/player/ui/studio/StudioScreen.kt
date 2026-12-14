@@ -30,10 +30,11 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.ManageSearch
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Queue
 import androidx.compose.material.icons.outlined.SdStorage
-import androidx.compose.material.icons.outlined.Segment
+import androidx.compose.material.icons.automirrored.outlined.Segment
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
@@ -81,6 +82,7 @@ internal enum class StudioPage {
     HOME,
     AI,
     SUBTITLES,
+    QUEUE,
     SEARCH,
     CHAPTERS,
     METADATA,
@@ -153,6 +155,10 @@ internal fun StudioScreen(
                 onJumpTo = actions.onJumpTo,
                 onAttachSubtitle = actions.onAttachSubtitle,
                 onBack = { page = StudioPage.HOME }
+            )
+            StudioPage.QUEUE -> ProcessingQueueScreen(
+                onBack = { page = StudioPage.HOME },
+                onOpenModelCenter = { page = StudioPage.AI }
             )
             StudioPage.SEARCH -> TranscriptSearchScreen(
                 videos = state.videos,
@@ -240,34 +246,31 @@ private fun StudioHub(
         contentPadding = PaddingValues(
             start = OsDimens.screenPadding,
             end = OsDimens.screenPadding,
-            top = 18.dp,
+            top = 12.dp,
             bottom = 120.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             OsScreenHeader(
-                title = "استودیو OS 2.0",
-                subtitle = "زیرنویس، جست‌وجو، فراداده و ابزارهای آفلاین روی همین دستگاه"
+                title = "استودیو OS 2.2",
+                subtitle = "ابزارهای آفلاین روی همین دستگاه"
             )
         }
         item {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = OsPalette.accentContainer,
                 border = BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.35f))
             ) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
                     Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("هوش محلی، بدون حساب و بدون هزینه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "همهٔ داده‌های استودیو در حافظهٔ خصوصی برنامه می‌مانند. قابلیت‌هایی که موتور یا مدل ندارند، صادقانه غیرفعال نشان داده می‌شوند.",
-                            color = OsPalette.textSecondary,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                    Text(
+                        "هوش محلی، بدون حساب و هزینه. قابلیت بدون موتور یا مدل، صادقانه غیرفعال نشان داده می‌شود.",
+                        color = OsPalette.textSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
         }
@@ -276,32 +279,30 @@ private fun StudioHub(
                 StudioCard {
                     Text("هنوز ویدیویی در کتابخانه نیست", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "برای استفاده از زیرنویس، جست‌وجو و فراداده، ابتدا از بخش کتابخانه ویدیوها را اسکن کن یا یک پوشه انتخاب کن.",
+                        "برای استفاده از زیرنویس، جست‌وجو و فراداده، ابتدا از کتابخانه ویدیوها را اسکن کن یا یک پوشه انتخاب کن.",
                         color = OsPalette.textSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
         }
-        item {
-            OsSectionHeader("ابزارهای اصلی", eyebrow = "PHASE 1")
-        }
+        item { OsSectionHeader("ابزارهای اصلی", eyebrow = "TOOLS") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "AI Studio",
-                    subtitle = "مدیر مدل، وضعیت گفتار و ترجمه",
-                    badge = "مدل‌محور",
-                    onClick = { onOpen(StudioPage.AI) },
+                    icon = Icons.Outlined.Subtitles,
+                    title = "Subtitle Studio",
+                    subtitle = "ساخت خودکار، ویرایش و خروجی",
+                    badge = "فعال",
+                    onClick = { onOpen(StudioPage.SUBTITLES) },
                     modifier = Modifier.weight(1f)
                 )
                 StudioFeatureCard(
-                    icon = Icons.Outlined.Subtitles,
-                    title = "Subtitle Studio",
-                    subtitle = "ویرایش، زمان‌بندی و خروجی SRT/VTT",
-                    badge = "فعال",
-                    onClick = { onOpen(StudioPage.SUBTITLES) },
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "AI Model Center",
+                    subtitle = "نصب یک‌ضربه‌ای مدل Vosk",
+                    badge = "مدل‌محور",
+                    onClick = { onOpen(StudioPage.AI) },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -309,82 +310,93 @@ private fun StudioHub(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
-                    icon = Icons.Outlined.ManageSearch,
-                    title = "جست‌وجو در ویدیو",
-                    subtitle = "متن زیرنویس و پرش به زمان",
+                    icon = Icons.AutoMirrored.Outlined.ManageSearch,
+                    title = "Transcript Editor",
+                    subtitle = "جست‌وجو در متن و پرش به زمان",
                     badge = "فعال",
                     onClick = { onOpen(StudioPage.SEARCH) },
                     modifier = Modifier.weight(1f)
                 )
                 StudioFeatureCard(
-                    icon = Icons.Outlined.Segment,
+                    icon = Icons.Outlined.Queue,
+                    title = "Processing Queue",
+                    subtitle = "وضعیت زندهٔ رونویسی",
+                    badge = "زنده",
+                    onClick = { onOpen(StudioPage.QUEUE) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        item { OsSectionHeader("ابزارهای بیشتر", eyebrow = "MORE") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                StudioFeatureCard(
+                    icon = Icons.AutoMirrored.Outlined.Segment,
                     title = "فصل‌بندی",
-                    subtitle = "بازه‌های مبتنی بر فاصلهٔ زمانی",
+                    subtitle = "بازه‌های زمانی",
                     badge = "پایه",
                     onClick = { onOpen(StudioPage.CHAPTERS) },
                     modifier = Modifier.weight(1f)
                 )
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
                     icon = Icons.Outlined.Movie,
                     title = "فراداده",
-                    subtitle = "عنوان، سال، ژانر و مجموعه",
+                    subtitle = "عنوان، سال و ژانر",
                     badge = "کاربر",
                     onClick = { onOpen(StudioPage.METADATA) },
                     modifier = Modifier.weight(1f)
                 )
-                StudioFeatureCard(
-                    icon = Icons.Outlined.Bookmarks,
-                    title = "مجموعه‌های هوشمند",
-                    subtitle = "ناتمام، آموزشی، حجیم و…",
-                    badge = "قانون‌محور",
-                    onClick = { onOpen(StudioPage.COLLECTIONS) },
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
+                    icon = Icons.Outlined.Bookmarks,
+                    title = "مجموعه‌ها",
+                    subtitle = "قانون‌محور",
+                    badge = "هوشمند",
+                    onClick = { onOpen(StudioPage.COLLECTIONS) },
+                    modifier = Modifier.weight(1f)
+                )
+                StudioFeatureCard(
                     icon = Icons.Outlined.SdStorage,
                     title = "ابزار حافظه",
-                    subtitle = "پوشه‌ها، فایل‌های حجیم و تکراری",
+                    subtitle = "حجیم و تکراری",
                     badge = "فقط خواندن",
                     onClick = { onOpen(StudioPage.STORAGE) },
                     modifier = Modifier.weight(1f)
                 )
-                StudioFeatureCard(
-                    icon = Icons.Outlined.Analytics,
-                    title = "آمار تماشا",
-                    subtitle = "امروز، هفت روز و سی روز",
-                    badge = "محلی",
-                    onClick = { onOpen(StudioPage.ANALYTICS) },
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
-                    icon = Icons.Outlined.Backup,
-                    title = "پشتیبان و بازیابی",
-                    subtitle = "تنظیمات، تاریخچه و فراداده",
-                    badge = "JSON",
-                    onClick = { onOpen(StudioPage.BACKUP) },
+                    icon = Icons.Outlined.Analytics,
+                    title = "آمار تماشا",
+                    subtitle = "امروز و ۳۰ روز",
+                    badge = "محلی",
+                    onClick = { onOpen(StudioPage.ANALYTICS) },
                     modifier = Modifier.weight(1f)
                 )
                 StudioFeatureCard(
-                    icon = Icons.Outlined.HealthAndSafety,
-                    title = "سلامت دستگاه",
-                    subtitle = "حافظه، کش و بررسی فایل",
-                    badge = "تشخیص",
-                    onClick = { onOpen(StudioPage.HEALTH) },
+                    icon = Icons.Outlined.Backup,
+                    title = "پشتیبان",
+                    subtitle = "JSON و بازیابی",
+                    badge = "محلی",
+                    onClick = { onOpen(StudioPage.BACKUP) },
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+        item {
+            StudioFeatureCard(
+                icon = Icons.Outlined.HealthAndSafety,
+                title = "سلامت دستگاه",
+                subtitle = "حافظه، کش و بررسی فایل",
+                badge = "تشخیص",
+                onClick = { onOpen(StudioPage.HEALTH) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         item { OsSectionHeader("قابلیت‌های به‌تعویق‌افتاده", eyebrow = "DEFERRED") }
         item {
@@ -409,7 +421,7 @@ private fun StudioHub(
         }
         item {
             Text(
-                "وضعیت فعلی پخش: ${if (playerUi.hasMedia) playerUi.displayName else "ویدیویی انتخاب نشده"} • ${state.videos.size} ویدیو در کتابخانه",
+                "وضعیت پخش: ${if (playerUi.hasMedia) playerUi.displayName else "ویدیویی انتخاب نشده"} • ${state.videos.size} ویدیو",
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )

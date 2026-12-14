@@ -4,6 +4,9 @@ package com.path.player.designsystem
 object OsLayoutMetrics {
     const val MIN_TOUCH_TARGET_DP = 48
 
+    /** Wide screens centre content inside this width instead of stretching like a web page. */
+    const val CONTENT_MAX_WIDTH_DP = 1200
+
     fun contentPaddingDp(density: OsDensity): Int = scaled(20, density)
 
     fun sectionGapDp(density: OsDensity): Int = scaled(22, density)
@@ -23,6 +26,10 @@ object OsLayoutMetrics {
     }
 
     fun isExpandedWidth(availableWidthDp: Int): Boolean = availableWidthDp >= 600
+
+    /** Content width for a centred frame; never exceeds [CONTENT_MAX_WIDTH_DP]. */
+    fun contentWidthDp(availableWidthDp: Int): Int =
+        availableWidthDp.coerceIn(0, CONTENT_MAX_WIDTH_DP)
 
     private fun scaled(base: Int, density: OsDensity): Int = (base * density.scale).toInt().coerceAtLeast(1)
 }

@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -286,7 +289,8 @@ private fun OsDestinationContent(
             onBack = libraryActions.onCloseHistory
         )
 
-        else -> when (selectedDestination) {
+        else -> OsContentFrame {
+            when (selectedDestination) {
             OsMainDestination.HOME -> HomeScreen(
                 state = state,
                 player = playerUi,
@@ -373,6 +377,25 @@ private fun OsDestinationContent(
                 onSaveTranslatedSubtitle = libraryActions.onSaveTranslatedSubtitle,
                 onSaveTranscript = libraryActions.onSaveTranscript
             )
+            }
+        }
+    }
+}
+
+/** Centres destination content on wide screens so it does not stretch like a web page. */
+@Composable
+private fun OsContentFrame(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = OsLayoutMetrics.CONTENT_MAX_WIDTH_DP.dp)
+                .fillMaxWidth()
+        ) {
+            content()
         }
     }
 }

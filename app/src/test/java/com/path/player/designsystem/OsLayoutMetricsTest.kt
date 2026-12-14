@@ -39,6 +39,16 @@ class OsLayoutMetricsTest {
     }
 
     @Test
+    fun `content width is capped for wide screens`() {
+        assertEquals(360, OsLayoutMetrics.contentWidthDp(360))
+        assertEquals(
+            OsLayoutMetrics.CONTENT_MAX_WIDTH_DP,
+            OsLayoutMetrics.contentWidthDp(OsLayoutMetrics.CONTENT_MAX_WIDTH_DP + 400)
+        )
+        assertEquals(0, OsLayoutMetrics.contentWidthDp(-10))
+    }
+
+    @Test
     fun `density scales content padding and touch target stays accessible`() {
         assertTrue(
             OsLayoutMetrics.contentPaddingDp(OsDensity.SPACIOUS) >

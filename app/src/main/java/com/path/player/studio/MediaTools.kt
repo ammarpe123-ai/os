@@ -82,7 +82,7 @@ object MediaIntegrityChecker {
     }
 }
 
-class LocalModelPackageStore(context: Context) {
+class LocalModelPackageStore(context: Context) : ModelInstallSink {
     private val directory = File(context.applicationContext.filesDir, "studio/models")
     private val manifestFile = File(directory, "manifest.json")
 
@@ -185,27 +185,60 @@ class LocalModelPackageStore(context: Context) {
         require(definition.format == LocalModelFormat.VOSK_DIRECTORY) {
             "This catalog entry is not a Vosk model archive."
         }
-        directory.mkdirs()
         val expectedTotal = sizeBytes(context, uri)
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("فایل مدل قابل خواندن نیست.")
+        return input.use { stream ->
+            installVoskStream(stream, expectedTotal, definition, onProgress, shouldCancel)
+        }
+    }
+
+    /**
+     * Installs a Vosk model from an already-downloaded archive file (used by the in-app
+     * download manager). The file is never modified; it is extracted into private storage
+     * and validated by [VoskModelArchive].
+     */
+    @Synchronized
+    fun importVoskModelArchive(
+        archiveFile: File,
+        definition: ModelDefinition,
+        onProgress: (copiedBytes: Long, totalBytes: Long?) -> Unit = { _, _ -> },
+        shouldCancel: () -> Boolean = { false }
+    ): InstalledLocalModel {
+        require(definition.format == LocalModelFormat.VOSK_DIRECTORY) {
+            "This catalog entry is not a Vosk model archive."
+        }
+        require(archiveFile.isFile && archiveFile.length() > 0L) { "آرشیو دانلودشده وجود ندارد." }
+        return archiveFile.inputStream().use { stream ->
+            installVoskStream(stream, archiveFile.length(), definition, onProgress, shouldCancel)
+        }
+    }
+
+    private fun installVoskStream(
+        input: java.io.InputStream,
+        expectedTotal: Long?,
+        definition: ModelDefinition,
+        onProgress: (copiedBytes: Long, totalBytes: Long?) -> Unit,
+        shouldCancel: () -> Boolean
+    ): InstalledLocalModel {
+        directory.mkdirs()
         if (expectedTotal != null && expectedTotal > MAX_MODEL_BYTES) {
             throw IllegalStateException("حجم آرشیو مدل از سقف ۲ گیگابایت بیشتر است.")
         }
-        if (directory.usableSpace < definition.approximateInstalledBytes + 16L * 1024L * 1024L) {
+        if (directory.usableSpace < definition.approximateInstalledBytes + STORAGE_MARGIN_BYTES) {
             throw IllegalStateException("فضای آزاد کافی برای استخراج مدل وجود ندارد.")
         }
         val stamp = System.currentTimeMillis()
         val temporary = File(directory, ".import-${definition.id}-$stamp")
         val finalDirectory = File(directory, "${definition.id}-$stamp")
         try {
-            val extracted = context.contentResolver.openInputStream(uri)?.use { input ->
-                VoskModelArchive.extract(
-                    input = input,
-                    destination = temporary,
-                    archiveSizeBytes = expectedTotal,
-                    onProgress = onProgress,
-                    shouldCancel = shouldCancel
-                )
-            } ?: throw IllegalStateException("فایل مدل قابل خواندن نیست.")
+            val extracted = VoskModelArchive.extract(
+                input = input,
+                destination = temporary,
+                archiveSizeBytes = expectedTotal,
+                onProgress = onProgress,
+                shouldCancel = shouldCancel
+            )
             if (!temporary.renameTo(finalDirectory)) {
                 throw IllegalStateException("انتقال مدل استخراج‌شده به حافظهٔ خصوصی ناموفق بود.")
             }
@@ -252,6 +285,24 @@ class LocalModelPackageStore(context: Context) {
     }
 
     fun totalBytes(): Long = installed().sumOf { it.sizeBytes }
+
+    fun isInstalled(id: String): Boolean = installed().any { it.id == id }
+
+    /** Free bytes on the private volume that holds models. */
+    override fun availableSpaceBytes(): Long {
+        directory.mkdirs()
+        return directory.usableSpace
+    }
+
+    /** Absolute path of the private model directory (for downloads/installation). */
+    override fun modelDirectoryRoot(): File = directory
+
+    override fun importArchive(
+        archiveFile: File,
+        definition: ModelDefinition,
+        onProgress: (copiedBytes: Long, totalBytes: Long?) -> Unit,
+        shouldCancel: () -> Boolean
+    ): InstalledLocalModel = importVoskModelArchive(archiveFile, definition, onProgress, shouldCancel)
 
     private fun deleteModelFiles(model: InstalledLocalModel) {
         val file = File(directory, model.fileName)
@@ -317,5 +368,6 @@ class LocalModelPackageStore(context: Context) {
     private companion object {
         const val MAX_MODEL_BYTES = 2L * 1024L * 1024L * 1024L
         const val PROGRESS_STEP_BYTES = 512L * 1024L
+        const val STORAGE_MARGIN_BYTES = 16L * 1024L * 1024L
     }
 }

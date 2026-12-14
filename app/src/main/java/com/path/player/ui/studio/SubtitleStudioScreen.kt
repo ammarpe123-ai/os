@@ -238,6 +238,15 @@ internal fun SubtitleStudioScreen(
                 }
             }
         }
+        item {
+            AutoSubtitlePanel(
+                selectedVideo = selectedVideo,
+                onChanged = onChanged,
+                onTranscriptGenerated = {
+                    cues = selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList()
+                }
+            )
+        }
         if (selectedVideo == null) {
             item { StudioEmpty("ابتدا یک ویدیو انتخاب کن.") }
         } else {

@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.View
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import kotlin.math.abs
@@ -24,6 +25,17 @@ internal class OsGesturePlayerView(
 ) : PlayerView(context) {
 
     var isInteractionLocked: Boolean = false
+
+    /** Mirrors Media3's transient controller visibility so Compose overlays hide with it. */
+    var onControllerVisibilityChanged: ((Boolean) -> Unit)? = null
+
+    init {
+        setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                onControllerVisibilityChanged?.invoke(visibility == View.VISIBLE)
+            }
+        )
+    }
 
     private enum class VerticalGesture { BRIGHTNESS, VOLUME }
     private var activeVerticalGesture: VerticalGesture? = null

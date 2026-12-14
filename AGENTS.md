@@ -36,6 +36,12 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `FolderBrowseModel`) that are unit-tested.
 - `ui/studio/` holds the Studio suite. Shared `StudioCard`/`StudioSubHeader` live in
   `StudioScreen.kt`; restyling there propagates to the sub-pages.
+- Model center: `studio/ModelCatalog.kt` (definitions) → `studio/ModelInstaller.kt`
+  (download/validate/install orchestration) → `studio/MediaTools.kt`
+  `LocalModelPackageStore` (private storage). `studio/ModelDownload.kt` is the pure install
+  state machine. Vosk models are **not** bundled; the app downloads official HTTPS ZIPs
+  opt-in and validates structure via `studio/asr/VoskModelArchive.kt`. Vosk is ASR only —
+  never claim translation. UI entry point: `ui/studio/AutoSubtitlePanel.kt`.
 - Persian strings are inline and the app is RTL. Use `OsBidiText` for clocks, sizes and
   technical values so LTR runs stay intact.
 
