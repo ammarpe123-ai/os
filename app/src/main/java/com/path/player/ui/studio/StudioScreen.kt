@@ -58,6 +58,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +75,7 @@ import com.path.player.ui.PlayerUiState
 import com.path.player.ui.components.OsScreenHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
+import com.path.player.ui.components.OsTopBar
 
 internal enum class StudioPage {
     HOME,
@@ -282,7 +284,7 @@ private fun StudioHub(
             }
         }
         item {
-            OsSectionHeader("ابزارهای اصلی", "PHASE 1")
+            OsSectionHeader("ابزارهای اصلی", eyebrow = "PHASE 1")
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -384,7 +386,7 @@ private fun StudioHub(
                 )
             }
         }
-        item { OsSectionHeader("قابلیت‌های به‌تعویق‌افتاده", "DEFERRED") }
+        item { OsSectionHeader("قابلیت‌های به‌تعویق‌افتاده", eyebrow = "DEFERRED") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
@@ -424,10 +426,10 @@ internal fun StudioFeatureCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = OsPalette.card),
+    Surface(
+        modifier = modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        color = OsPalette.card,
         border = BorderStroke(1.dp, OsPalette.border)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -465,10 +467,10 @@ internal fun StudioCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = OsPalette.card),
+        shape = MaterialTheme.shapes.large,
+        color = OsPalette.card,
         border = BorderStroke(1.dp, OsPalette.border)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -484,19 +486,12 @@ internal fun StudioSubHeader(
     onBack: () -> Unit,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "بازگشت", tint = OsPalette.textPrimary)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
-            Text(subtitle, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
-        }
-        trailing?.invoke()
-    }
+    OsTopBar(
+        title = title,
+        subtitle = subtitle,
+        onBack = onBack,
+        actions = { trailing?.invoke() }
+    )
 }
 
 @Composable

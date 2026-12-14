@@ -59,7 +59,7 @@ import com.path.player.feature.library.PlaylistQueuePolicy
 import com.path.player.library.LibraryVideo
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsErrorCard
-import com.path.player.ui.components.OsScreenHeader
+import com.path.player.ui.components.OsTopBar
 import com.path.player.ui.components.OsSectionHeader
 
 @Composable
@@ -95,7 +95,7 @@ internal fun PlaylistsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            OsScreenHeader(
+            OsTopBar(
                 title = "فهرست‌های پخش",
                 subtitle = "چند ویدیو را پشت سر هم بچین و بدون توقف تماشا کن"
             )
@@ -125,7 +125,7 @@ internal fun PlaylistsScreen(
                                 newName = ""
                             },
                             enabled = newName.isNotBlank() && state.playlists.size < LocalPlaylistPolicy.MAX_PLAYLISTS,
-                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                         ) { Text("ساخت") }
                     }
                 }
@@ -145,7 +145,7 @@ internal fun PlaylistsScreen(
                 )
             }
         } else {
-            item { OsSectionHeader("فهرست‌های من", "PLAYLISTS") }
+            item { OsSectionHeader("فهرست‌های من", eyebrow = "PLAYLISTS") }
             items(state.playlists, key = { it.id }) { playlist ->
                 val active = playlist.id == state.selectedPlaylistId
                 Surface(
@@ -170,7 +170,7 @@ internal fun PlaylistsScreen(
                             Icon(
                                 Icons.AutoMirrored.Outlined.PlaylistPlay,
                                 contentDescription = null,
-                                tint = if (active) OsPalette.background else OsPalette.accent
+                                tint = if (active) OsPalette.onAccent else OsPalette.accent
                             )
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -226,7 +226,7 @@ internal fun PlaylistsScreen(
                             enabled = playable.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                         ) {
                             Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))

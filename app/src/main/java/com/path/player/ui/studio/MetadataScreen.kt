@@ -220,7 +220,7 @@ internal fun MetadataScreen(
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                         ) { Text("ذخیرهٔ فراداده") }
                         OutlinedButton(
                             onClick = {

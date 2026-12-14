@@ -22,14 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private val ProgressText = Color(0xFFF4F2FA)
-private val ProgressMuted = Color(0xFF929BAE)
-private val ProgressAccent = Color(0xFFB9A5FF)
+import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsPalette
 
 @Composable
 internal fun PlaybackProgressPanel(
@@ -70,17 +67,21 @@ internal fun PlaybackProgressPanel(
                 Icon(
                     if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = if (isPlaying) "توقف موقت" else "پخش",
-                    tint = ProgressAccent
+                    tint = OsPalette.accent
                 )
             }
-            Text(formatPlaybackTime(if (dragging && safeDuration > 0L) (dragFraction * safeDuration).toLong() else safePosition),
-                color = ProgressText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Text(" / ", color = ProgressMuted, fontSize = 11.sp)
-            Text(formatPlaybackTime(safeDuration), color = ProgressMuted, fontSize = 11.sp)
+            Text(
+                OsBidiText.clock(if (dragging && safeDuration > 0L) (dragFraction * safeDuration).toLong() else safePosition),
+                color = OsPalette.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(" / ", color = OsPalette.textMuted, fontSize = 12.sp)
+            Text(OsBidiText.clock(safeDuration), color = OsPalette.textMuted, fontSize = 12.sp)
             if (isBuffering) {
                 CircularProgressIndicator(
                     modifier = Modifier.padding(start = 10.dp).size(14.dp),
-                    color = ProgressAccent,
+                    color = OsPalette.accent,
                     strokeWidth = 2.dp
                 )
             }

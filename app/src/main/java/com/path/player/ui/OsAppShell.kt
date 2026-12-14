@@ -1,16 +1,27 @@
 package com.path.player.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -19,6 +30,8 @@ import androidx.media3.common.Player
 import com.path.player.AudioStudioSettings
 import com.path.player.SubtitleAppearance
 import com.path.player.core.model.MediaLibraryEntry
+import com.path.player.designsystem.OsAppearance
+import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.player.PlayerOrientationMode
@@ -61,6 +74,7 @@ internal data class LibraryActions(
     val onPlayQueue: (List<LibraryVideo>) -> Unit,
     val onResume: (MediaLibraryEntry) -> Unit,
     val onToggleFavorite: (String) -> Unit,
+    val onSetFavorite: (Set<String>, Boolean) -> Unit,
     val onAddToPlaylist: (LibraryVideo) -> Unit,
     val onAddVideosToPlaylist: (String, List<String>) -> Unit,
     val onRemoveHistory: (String) -> Unit,
@@ -92,155 +106,273 @@ internal fun OsAppShell(
     isPlayerOpen: Boolean,
     showHistory: Boolean,
     selectedDestination: OsMainDestination,
+    appearance: OsAppearance,
     onSelectDestination: (OsMainDestination) -> Unit,
+    onAppearanceChange: (OsAppearance) -> Unit,
     libraryActions: LibraryActions,
     playerActions: PlayerActions,
     studioActions: StudioActions,
-    isInPictureInPicture: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isInPictureInPicture: Boolean = false
 ) {
-    val showBottomBar = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !isInPictureInPicture
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        bottomBar = {
-            if (showBottomBar) {
-                OsBottomNavigationBar(
-                    selected = selectedDestination,
-                    onSelect = onSelectDestination
+    var moreOpen by remember { mutableStateOf(false) }
+    val showChrome = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !isInPictureInPicture
+    BackHandler(enabled = moreOpen) { moreOpen = false }
+
+    val background = Modifier
+        .fillMaxSize()
+        .background(
+            Brush.verticalGradient(
+                listOf(OsPalette.backgroundGlow, OsPalette.background, OsPalette.background)
+            )
+        )
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val expanded = OsLayoutMetrics.isExpandedWidth(maxWidth.value.toInt())
+        if (!showChrome) {
+            Box(modifier = background) {
+                OsDestinationContent(
+                    state = state,
+                    playerUi = playerUi,
+                    player = player,
+                    isPlayerOpen = isPlayerOpen,
+                    showHistory = showHistory,
+                    selectedDestination = selectedDestination,
+                    appearance = appearance,
+                    onSelectDestination = onSelectDestination,
+                    onAppearanceChange = onAppearanceChange,
+                    libraryActions = libraryActions,
+                    playerActions = playerActions,
+                    studioActions = studioActions,
+                    isInPictureInPicture = isInPictureInPicture
                 )
             }
+            return@BoxWithConstraints
         }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(OsPalette.backgroundGlow, OsPalette.background, OsPalette.background)
-                    )
-                )
-                .padding(innerPadding)
-        ) {
-            when {
-                isPlayerOpen && player != null -> PlayerScreen(
-                    player = player,
-                    ui = playerUi,
-                    isFavorite = playerUi.mediaUri?.toString()?.let { it in state.favorites } == true,
-                    onBack = playerActions.onBack,
-                    onTogglePlay = playerActions.onTogglePlay,
-                    onSeek = playerActions.onSeek,
-                    onSeekBy = playerActions.onSeekBy,
-                    onSpeed = playerActions.onSpeed,
-                    onSelectAudio = playerActions.onSelectAudio,
-                    onSelectSubtitle = playerActions.onSelectSubtitle,
-                    onDisableSubtitles = playerActions.onDisableSubtitles,
-                    onResetTracks = playerActions.onResetTracks,
-                    onPickSubtitle = playerActions.onPickSubtitle,
-                    onApplySubtitleOffset = playerActions.onApplySubtitleOffset,
-                    onSubtitleOffsetChange = playerActions.onSubtitleOffsetChange,
-                    onSubtitleAppearance = playerActions.onSubtitleAppearance,
-                    onAudioStudio = playerActions.onAudioStudio,
-                    onToggleFullscreen = playerActions.onToggleFullscreen,
-                    onToggleLock = playerActions.onToggleLock,
-                    onResize = playerActions.onResize,
-                    onOrientation = playerActions.onOrientation,
-                    onRetry = playerActions.onRetry,
-                    onNext = playerActions.onNext,
-                    onPrevious = playerActions.onPrevious,
-                    onToggleFavorite = playerActions.onToggleFavorite,
-                    onAddToPlaylist = playerActions.onAddToPlaylist,
-                    onSeekGesture = playerActions.onSeekGesture,
-                    onPictureInPicture = playerActions.onPictureInPicture,
-                    pipMode = isInPictureInPicture
-                )
 
-                showHistory -> HistoryScreen(
-                    history = state.history,
-                    videos = state.videos,
-                    onResume = libraryActions.onResume,
-                    onRemove = libraryActions.onRemoveHistory,
-                    onClear = libraryActions.onClearHistory,
-                    onBack = libraryActions.onCloseHistory
+        if (expanded) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                OsNavigationRail(
+                    selected = selectedDestination,
+                    onSelect = { destination ->
+                        moreOpen = false
+                        onSelectDestination(destination)
+                    },
+                    onOpenMore = { moreOpen = true }
                 )
-
-                else -> when (selectedDestination) {
-                    OsMainDestination.HOME -> HomeScreen(
-                        state = state,
-                        player = playerUi,
-                        onOpenDestination = onSelectDestination,
-                        onChooseVideo = libraryActions.onChooseVideo,
-                        onOpenPlayer = libraryActions.onOpenPlayer,
-                        onOpenHistory = libraryActions.onOpenHistory,
-                        onTogglePlay = playerActions.onTogglePlay,
-                        onResume = libraryActions.onResume,
-                        onPlay = libraryActions.onPlay,
-                        onScanDevice = libraryActions.onScanDevice,
-                        onChooseFolder = libraryActions.onChooseFolder,
-                        onToggleFavorite = libraryActions.onToggleFavorite,
-                        onAddToPlaylist = libraryActions.onAddToPlaylist,
-                        onRemoveHistory = libraryActions.onRemoveHistory,
-                        onClearHistory = libraryActions.onClearHistory
-                    )
-
-                    OsMainDestination.STUDIO -> StudioScreen(
+                Box(modifier = background.weight(1f)) {
+                    OsDestinationContent(
                         state = state,
                         playerUi = playerUi,
-                        actions = studioActions
-                    )
-
-                    OsMainDestination.LIBRARY -> LibraryScreen(
-                        state = state,
-                        onPlay = libraryActions.onPlay,
-                        onToggleFavorite = libraryActions.onToggleFavorite,
-                        onAddToPlaylist = libraryActions.onAddToPlaylist,
-                        onScanDevice = libraryActions.onScanDevice,
-                        onChooseFolder = libraryActions.onChooseFolder,
-                        onRescanFolder = libraryActions.onRescanFolder,
-                        onClearFolder = libraryActions.onClearFolder,
-                        onOpenFolders = { onSelectDestination(OsMainDestination.FOLDERS) }
-                    )
-
-                    OsMainDestination.FOLDERS -> FoldersScreen(
-                        state = state,
-                        onScanDevice = libraryActions.onScanDevice,
-                        onChooseFolder = libraryActions.onChooseFolder,
-                        onRescanFolder = libraryActions.onRescanFolder,
-                        onClearFolder = libraryActions.onClearFolder,
-                        onPlay = libraryActions.onPlay,
-                        onToggleFavorite = libraryActions.onToggleFavorite,
-                        onAddToPlaylist = libraryActions.onAddToPlaylist
-                    )
-
-                    OsMainDestination.PLAYLISTS -> PlaylistsScreen(
-                        state = state,
-                        onSelectPlaylist = libraryActions.onSelectPlaylist,
-                        onCreatePlaylist = libraryActions.onCreatePlaylist,
-                        onRenamePlaylist = libraryActions.onRenamePlaylist,
-                        onDeletePlaylist = libraryActions.onDeletePlaylist,
-                        onAddVideos = libraryActions.onAddVideosToPlaylist,
-                        onRemoveVideo = libraryActions.onRemoveFromPlaylist,
-                        onMoveVideo = libraryActions.onMovePlaylist,
-                        onPlay = libraryActions.onPlay,
-                        onPlayQueue = libraryActions.onPlayQueue
-                    )
-
-                    OsMainDestination.SETTINGS -> SettingsScreen(
-                        state = state,
-                        player = playerUi,
-                        onSubtitleAppearance = playerActions.onSubtitleAppearance,
-                        onOrientation = playerActions.onOrientation,
-                        onScanDevice = libraryActions.onScanDevice,
-                        onChooseFolder = libraryActions.onChooseFolder,
-                        onRescanFolder = libraryActions.onRescanFolder,
-                        onClearFolder = libraryActions.onClearFolder,
-                        onOpenHistory = libraryActions.onOpenHistory,
-                        onDownloadSubtitle = libraryActions.onDownloadSubtitle,
-                        onSaveTranslatedSubtitle = libraryActions.onSaveTranslatedSubtitle,
-                        onSaveTranscript = libraryActions.onSaveTranscript
+                        player = player,
+                        isPlayerOpen = isPlayerOpen,
+                        showHistory = showHistory,
+                        selectedDestination = selectedDestination,
+                        appearance = appearance,
+                        onSelectDestination = onSelectDestination,
+                        onAppearanceChange = onAppearanceChange,
+                        libraryActions = libraryActions,
+                        playerActions = playerActions,
+                        studioActions = studioActions,
+                        isInPictureInPicture = isInPictureInPicture
                     )
                 }
             }
+        } else {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color.Transparent,
+                bottomBar = {
+                    OsBottomNavigationBar(
+                        selected = selectedDestination,
+                        onSelect = { destination ->
+                            moreOpen = false
+                            onSelectDestination(destination)
+                        },
+                        onOpenMore = { moreOpen = true }
+                    )
+                }
+            ) { innerPadding ->
+                Box(modifier = background.padding(innerPadding)) {
+                    OsDestinationContent(
+                        state = state,
+                        playerUi = playerUi,
+                        player = player,
+                        isPlayerOpen = isPlayerOpen,
+                        showHistory = showHistory,
+                        selectedDestination = selectedDestination,
+                        appearance = appearance,
+                        onSelectDestination = onSelectDestination,
+                        onAppearanceChange = onAppearanceChange,
+                        libraryActions = libraryActions,
+                        playerActions = playerActions,
+                        studioActions = studioActions,
+                        isInPictureInPicture = isInPictureInPicture
+                    )
+                }
+            }
+        }
+
+        OsMoreSheet(
+            visible = moreOpen,
+            onDismiss = { moreOpen = false },
+            onSelect = { destination ->
+                moreOpen = false
+                onSelectDestination(destination)
+            },
+            onOpenHistory = {
+                moreOpen = false
+                libraryActions.onOpenHistory()
+            }
+        )
+    }
+}
+
+@Composable
+private fun OsDestinationContent(
+    state: LibraryUiState,
+    playerUi: PlayerUiState,
+    player: Player?,
+    isPlayerOpen: Boolean,
+    showHistory: Boolean,
+    selectedDestination: OsMainDestination,
+    appearance: OsAppearance,
+    onSelectDestination: (OsMainDestination) -> Unit,
+    onAppearanceChange: (OsAppearance) -> Unit,
+    libraryActions: LibraryActions,
+    playerActions: PlayerActions,
+    studioActions: StudioActions,
+    isInPictureInPicture: Boolean
+) {
+    when {
+        isPlayerOpen && player != null -> PlayerScreen(
+            player = player,
+            ui = playerUi,
+            isFavorite = playerUi.mediaUri?.toString()?.let { it in state.favorites } == true,
+            onBack = playerActions.onBack,
+            onTogglePlay = playerActions.onTogglePlay,
+            onSeek = playerActions.onSeek,
+            onSeekBy = playerActions.onSeekBy,
+            onSpeed = playerActions.onSpeed,
+            onSelectAudio = playerActions.onSelectAudio,
+            onSelectSubtitle = playerActions.onSelectSubtitle,
+            onDisableSubtitles = playerActions.onDisableSubtitles,
+            onResetTracks = playerActions.onResetTracks,
+            onPickSubtitle = playerActions.onPickSubtitle,
+            onApplySubtitleOffset = playerActions.onApplySubtitleOffset,
+            onSubtitleOffsetChange = playerActions.onSubtitleOffsetChange,
+            onSubtitleAppearance = playerActions.onSubtitleAppearance,
+            onAudioStudio = playerActions.onAudioStudio,
+            onToggleFullscreen = playerActions.onToggleFullscreen,
+            onToggleLock = playerActions.onToggleLock,
+            onResize = playerActions.onResize,
+            onOrientation = playerActions.onOrientation,
+            onRetry = playerActions.onRetry,
+            onNext = playerActions.onNext,
+            onPrevious = playerActions.onPrevious,
+            onToggleFavorite = playerActions.onToggleFavorite,
+            onAddToPlaylist = playerActions.onAddToPlaylist,
+            onSeekGesture = playerActions.onSeekGesture,
+            onPictureInPicture = playerActions.onPictureInPicture,
+            pipMode = isInPictureInPicture
+        )
+
+        showHistory -> HistoryScreen(
+            history = state.history,
+            videos = state.videos,
+            onResume = libraryActions.onResume,
+            onRemove = libraryActions.onRemoveHistory,
+            onClear = libraryActions.onClearHistory,
+            onBack = libraryActions.onCloseHistory
+        )
+
+        else -> when (selectedDestination) {
+            OsMainDestination.HOME -> HomeScreen(
+                state = state,
+                player = playerUi,
+                onOpenDestination = onSelectDestination,
+                onChooseVideo = libraryActions.onChooseVideo,
+                onOpenPlayer = libraryActions.onOpenPlayer,
+                onOpenHistory = libraryActions.onOpenHistory,
+                onTogglePlay = playerActions.onTogglePlay,
+                onResume = libraryActions.onResume,
+                onPlay = libraryActions.onPlay,
+                onScanDevice = libraryActions.onScanDevice,
+                onChooseFolder = libraryActions.onChooseFolder,
+                onToggleFavorite = libraryActions.onToggleFavorite,
+                onAddToPlaylist = libraryActions.onAddToPlaylist,
+                onRemoveHistory = libraryActions.onRemoveHistory,
+                onClearHistory = libraryActions.onClearHistory
+            )
+
+            OsMainDestination.STUDIO -> StudioScreen(
+                state = state,
+                playerUi = playerUi,
+                actions = studioActions
+            )
+
+            OsMainDestination.LIBRARY -> LibraryScreen(
+                state = state,
+                appearance = appearance,
+                onAppearanceChange = onAppearanceChange,
+                onPlay = libraryActions.onPlay,
+                onToggleFavorite = libraryActions.onToggleFavorite,
+                onSetFavorite = libraryActions.onSetFavorite,
+                onAddToPlaylist = libraryActions.onAddToPlaylist,
+                onAddVideosToPlaylist = libraryActions.onAddVideosToPlaylist,
+                onScanDevice = libraryActions.onScanDevice,
+                onChooseFolder = libraryActions.onChooseFolder,
+                onRescanFolder = libraryActions.onRescanFolder,
+                onClearFolder = libraryActions.onClearFolder,
+                onOpenFolders = { onSelectDestination(OsMainDestination.FOLDERS) }
+            )
+
+            OsMainDestination.FOLDERS -> FoldersScreen(
+                state = state,
+                appearance = appearance,
+                onAppearanceChange = onAppearanceChange,
+                onScanDevice = libraryActions.onScanDevice,
+                onChooseFolder = libraryActions.onChooseFolder,
+                onRescanFolder = libraryActions.onRescanFolder,
+                onClearFolder = libraryActions.onClearFolder,
+                onPlay = libraryActions.onPlay,
+                onToggleFavorite = libraryActions.onToggleFavorite,
+                onSetFavorite = libraryActions.onSetFavorite,
+                onAddToPlaylist = libraryActions.onAddToPlaylist,
+                onAddVideosToPlaylist = libraryActions.onAddVideosToPlaylist
+            )
+
+            OsMainDestination.PLAYLISTS -> PlaylistsScreen(
+                state = state,
+                onSelectPlaylist = libraryActions.onSelectPlaylist,
+                onCreatePlaylist = libraryActions.onCreatePlaylist,
+                onRenamePlaylist = libraryActions.onRenamePlaylist,
+                onDeletePlaylist = libraryActions.onDeletePlaylist,
+                onAddVideos = libraryActions.onAddVideosToPlaylist,
+                onRemoveVideo = libraryActions.onRemoveFromPlaylist,
+                onMoveVideo = libraryActions.onMovePlaylist,
+                onPlay = libraryActions.onPlay,
+                onPlayQueue = libraryActions.onPlayQueue
+            )
+
+            OsMainDestination.SETTINGS -> SettingsScreen(
+                state = state,
+                player = playerUi,
+                appearance = appearance,
+                onAppearanceChange = onAppearanceChange,
+                onSubtitleAppearance = playerActions.onSubtitleAppearance,
+                onOrientation = playerActions.onOrientation,
+                onResizeMode = playerActions.onResize,
+                onPlaybackSpeed = playerActions.onSpeed,
+                onScanDevice = libraryActions.onScanDevice,
+                onChooseFolder = libraryActions.onChooseFolder,
+                onRescanFolder = libraryActions.onRescanFolder,
+                onClearFolder = libraryActions.onClearFolder,
+                onOpenHistory = libraryActions.onOpenHistory,
+                onDownloadSubtitle = libraryActions.onDownloadSubtitle,
+                onSaveTranslatedSubtitle = libraryActions.onSaveTranslatedSubtitle,
+                onSaveTranscript = libraryActions.onSaveTranscript
+            )
         }
     }
 }
@@ -252,19 +384,42 @@ internal fun AddToPlaylistDialog(
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit
 ) {
+    OsPlaylistPickerDialog(
+        title = "افزودن به فهرست پخش",
+        subtitle = video.displayName,
+        playlists = playlists,
+        onDismiss = onDismiss,
+        onSelect = onSelect
+    )
+}
+
+@Composable
+internal fun OsPlaylistPickerDialog(
+    title: String,
+    subtitle: String?,
+    playlists: List<LocalPlaylist>,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("افزودن به فهرست پخش") },
+        containerColor = OsPalette.surfaceElevated,
+        titleContentColor = OsPalette.textPrimary,
+        textContentColor = OsPalette.textSecondary,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
-            androidx.compose.foundation.layout.Column(
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    video.displayName,
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2
-                )
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2
+                    )
+                }
                 if (playlists.isEmpty()) {
                     Text(
                         "هنوز فهرستی نساخته‌ای. از بخش «فهرست‌ها» یکی بساز.",
@@ -288,7 +443,7 @@ internal fun AddToPlaylistDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("بستن") }
+            TextButton(onClick = onDismiss) { Text("بستن", color = OsPalette.textSecondary) }
         }
     )
 }

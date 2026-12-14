@@ -228,7 +228,7 @@ internal fun BackupScreen(
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                 ) { Text("ساخت فایل پشتیبان") }
                 Text(
                     "این فایل شامل مسیر/URI رسانه‌هاست، اما خود فایل‌های ویدیویی را کپی نمی‌کند.",
@@ -275,7 +275,7 @@ internal fun BackupScreen(
                         Button(
                             onClick = { applyBackup(backup, replace = false) },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                         ) { Text("ادغام") }
                         OutlinedButton(
                             onClick = { confirmReplace = true },

@@ -270,7 +270,7 @@ internal fun SubtitleStudioScreen(
                                 }
                             },
                             enabled = cues.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                         ) { Text("اعمال") }
                     }
                     Text(
@@ -326,7 +326,7 @@ internal fun SubtitleStudioScreen(
                                             }.onFailure { error = it.message }
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                                 ) {
                                     Icon(Icons.Outlined.Save, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
@@ -463,7 +463,7 @@ internal fun SubtitleStudioScreen(
                             },
                             enabled = validation.isValid && cues.isNotEmpty(),
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                         ) { Text("ذخیره SRT") }
                         OutlinedButton(
                             onClick = {

@@ -43,8 +43,12 @@ class BoundedOsTaskDispatcherTest {
             val handle = (result as OsResult.Success).value
             assertTrue(finished.await(2, TimeUnit.SECONDS))
             assertTrue(ranOn.get() !== caller)
-            assertEquals(OsTaskState.SUCCEEDED, handle.state)
+            // The latch is released inside the task, before the dispatcher publishes the
+            // terminal state, so poll the handle instead of asserting immediately.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (!handle.isDone && System.nanoTime() < deadline) Thread.sleep(5)
             assertTrue(handle.isDone)
+            assertEquals(OsTaskState.SUCCEEDED, handle.state)
         } finally {
             dispatcher.close()
         }
