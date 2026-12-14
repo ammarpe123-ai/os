@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Language
@@ -62,6 +63,10 @@ import com.path.player.studio.LocalModelCatalog
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelKind
 import com.path.player.studio.LocalModelPackageStore
+import com.path.player.studio.ModelDefinition
+import com.path.player.studio.ModelInstallPhase
+import com.path.player.studio.ModelInstallState
+import com.path.player.studio.ModelInstaller
 import com.path.player.studio.StudioStore
 import com.path.player.studio.TranscriptImport
 import com.path.player.studio.asr.TranscriptionCheckpointStore
@@ -103,6 +108,13 @@ internal fun AiStudioScreen(
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var transcriptRevision by remember { mutableStateOf(0) }
 
+    val installer = remember(modelStore) { ModelInstaller(modelStore) }
+    var installState by remember { mutableStateOf<ModelInstallState?>(null) }
+    var installDefinitionId by remember { mutableStateOf<String?>(null) }
+    var installCancelRequested by remember { mutableStateOf(false) }
+    var installJob by remember { mutableStateOf<Job?>(null) }
+    val busyInstalling = installState?.isBusy == true
+
     val checkpointStore = remember { TranscriptionCheckpointStore(context) }
     val transcriptionState by TranscriptionService.state.collectAsState()
     val notificationPermission = rememberLauncherForActivityResult(
@@ -110,7 +122,11 @@ internal fun AiStudioScreen(
     ) { }
 
     DisposableEffect(Unit) {
-        onDispose { importCancelRequested = true }
+        onDispose {
+            importCancelRequested = true
+            installCancelRequested = true
+            installJob?.cancel()
+        }
     }
 
     val voskModels = remember(models) {
@@ -193,6 +209,32 @@ internal fun AiStudioScreen(
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 TranscriptionService.start(context, video.uri, model.id, resume)
+            }
+        }
+    }
+
+    val startInstall: (ModelDefinition) -> Unit = { definition ->
+        error = null
+        notice = null
+        installCancelRequested = false
+        installDefinitionId = definition.id
+        installJob = scope.launch {
+            try {
+                installer.install(
+                    definition = definition,
+                    onState = { installState = it },
+                    shouldCancel = { installCancelRequested }
+                )
+                selectedModelId = definition.id
+                notice = "مدل «${definition.displayName}» نصب شد."
+                onChanged()
+            } catch (cancelled: CancellationException) {
+                notice = "نصب مدل لغو شد؛ دانلود نیمه‌کاره برای ادامه نگه داشته شد."
+            } catch (failure: Exception) {
+                error = failure.message ?: "نصب مدل ناموفق بود."
+            } finally {
+                installJob = null
+                installDefinitionId = null
             }
         }
     }
@@ -297,7 +339,7 @@ internal fun AiStudioScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("AI Studio", "رونویسی آفلاین روی گوشی، مدیر مدل و زیرنویس", onBack) }
+        item { StudioSubHeader("AI Model Center", "مدل‌های گفتار به متن، نصب یک‌ضربه‌ای و رونویسی آفلاین", onBack) }
         item {
             StudioCard {
                 Text("انتخاب ویدیوی کاری", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
@@ -545,18 +587,26 @@ internal fun AiStudioScreen(
         }
         item {
             StudioCard {
-                Text("بسته‌های پیشنهادی (دانلود دستی)", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text("AI Model Center — مدل‌های رسمی Vosk", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "OS خودش دانلود نمی‌کند. دکمهٔ «منبع» صفحهٔ رسمی را در مرورگر باز می‌کند؛ آرشیو ZIP را روی گوشی ذخیره کن و سپس آن را وارد کن. حجم آرشیو و حجم نصب‌شده نمایش داده می‌شود.",
+                    "دانلود اختیاری و یک‌ضربه‌ای است و فقط با لمس دکمه آغاز می‌شود. فایل‌ها از منبع رسمی HTTPS (alphacephei.com/vosk/models) در حافظهٔ خصوصی برنامه ذخیره، بررسی و استخراج می‌شوند. Vosk برای این آرشیوها checksum رسمی منتشر نمی‌کند؛ بنابراین سلامت با HTTPS، بازکردن ZIP و بررسی ساختار مدل (am/final.mdl، conf/model.conf، graph/*.fst) تأیید می‌شود.",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
                 LocalModelCatalog.definitions.forEach { definition ->
+                    val isInstalled = models.any { it.id == definition.id }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(definition.displayName, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(definition.displayName, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                                if (isInstalled) {
+                                    Spacer(Modifier.width(6.dp))
+                                    OsStatusPill("نصب‌شده", positive = true)
+                                }
+                            }
                             Text(
-                                "آرشیو ${LocalModelCatalog.formatSize(definition.approximateSizeBytes)} • " +
+                                (definition.languageDisplayName ?: definition.languageTag ?: "زبان نامشخص") + " • " +
+                                    "آرشیو ${LocalModelCatalog.formatSize(definition.approximateSizeBytes)} • " +
                                     "نصب ${LocalModelCatalog.formatSize(definition.approximateInstalledBytes)} • " +
                                     definition.license,
                                 color = OsPalette.textMuted,
@@ -577,18 +627,65 @@ internal fun AiStudioScreen(
                             Text("منبع", color = OsPalette.accent)
                         }
                     }
+                    if (definition.canDownloadInApp) {
+                        val thisBusy = busyInstalling && installDefinitionId == definition.id
+                        if (thisBusy) {
+                            val state = installState
+                            val label = when (state?.phase) {
+                                ModelInstallPhase.PREPARING -> "آماده‌سازی…"
+                                ModelInstallPhase.DOWNLOADING -> "دانلود مدل…"
+                                ModelInstallPhase.VERIFYING -> "بررسی آرشیو…"
+                                ModelInstallPhase.EXTRACTING -> "استخراج مدل…"
+                                else -> "در حال نصب…"
+                            }
+                            Text(label, color = OsPalette.accent, style = MaterialTheme.typography.bodySmall)
+                            val fraction = if (state?.phase == ModelInstallPhase.EXTRACTING) {
+                                state.extractedTotalBytes?.takeIf { it > 0L }?.let {
+                                    (state.extractedBytes.toFloat() / it.toFloat()).coerceIn(0f, 1f)
+                                } ?: 0f
+                            } else {
+                                state?.fraction ?: 0f
+                            }
+                            OsProgressBar(fraction = fraction)
+                            TextButton(onClick = {
+                                installCancelRequested = true
+                                installJob?.cancel()
+                            }) { Text("لغو نصب", color = OsPalette.error) }
+                        } else {
+                            Button(
+                                onClick = { startInstall(definition) },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !isAnyTranscribing && busy == null && !busyInstalling,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = OsPalette.accent,
+                                    contentColor = OsPalette.onAccent
+                                )
+                            ) {
+                                Icon(Icons.Outlined.CloudDownload, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    when {
+                                        isInstalled -> "نصب دوباره"
+                                        installer.hasPartialDownload(definition.id) -> "ادامهٔ دانلود و نصب"
+                                        else -> "دانلود و نصب (یک ضربه)"
+                                    }
+                                )
+                            }
+                        }
+                    }
                     OutlinedButton(
                         onClick = {
                             pendingDefinitionId = definition.id
                             modelPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !isAnyTranscribing && busy == null,
+                        enabled = !isAnyTranscribing && busy == null && !busyInstalling,
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Outlined.UploadFile, contentDescription = null, tint = OsPalette.accent)
                         Spacer(Modifier.width(6.dp))
-                        Text("ورود آرشیو مدل (.zip)", color = OsPalette.textPrimary)
+                        Text("ورود دستی آرشیو مدل (.zip)", color = OsPalette.textPrimary)
                     }
                 }
             }

@@ -76,7 +76,7 @@ internal fun SubtitleStudioScreen(
     store: StudioStore,
     onChanged: () -> Unit,
     onJumpTo: (LibraryVideo, Long) -> Unit,
-    onAttachSubtitle: (String, ByteArray) -> Unit,
+    onAttachSubtitle: (mediaUri: String, fileName: String, bytes: ByteArray) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -237,6 +237,15 @@ internal fun SubtitleStudioScreen(
                     }
                 }
             }
+        }
+        item {
+            AutoSubtitlePanel(
+                selectedVideo = selectedVideo,
+                onChanged = onChanged,
+                onTranscriptGenerated = {
+                    cues = selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList()
+                }
+            )
         }
         if (selectedVideo == null) {
             item { StudioEmpty("ابتدا یک ویدیو انتخاب کن.") }
@@ -482,8 +491,12 @@ internal fun SubtitleStudioScreen(
                         onClick = {
                             runCatching { SubtitleStudioEditor.exportSrt(cues) }
                                 .onSuccess { text ->
-                                    onAttachSubtitle("os-studio-subtitle.srt", text.toByteArray(Charsets.UTF_8))
-                                    notice = "زیرنویس به ویدیوی فعلی متصل شد."
+                                    onAttachSubtitle(
+                                        selectedVideo.uri,
+                                        "os-studio-subtitle.srt",
+                                        text.toByteArray(Charsets.UTF_8)
+                                    )
+                                    notice = "زیرنویس برای همین ویدیو ذخیره شد و هنگام پخش خودکار نمایش داده می‌شود."
                                 }
                                 .onFailure { error = it.message }
                         },
@@ -492,10 +505,10 @@ internal fun SubtitleStudioScreen(
                     ) {
                         Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = OsPalette.accent)
                         Spacer(Modifier.width(6.dp))
-                        Text("اتصال به ویدیوی فعلی", color = OsPalette.textPrimary)
+                        Text("ذخیره و اتصال به همین ویدیو", color = OsPalette.textPrimary)
                     }
                     Text(
-                        "اتصال، فایل را در حافظهٔ موقت برنامه می‌سازد و پخش را از همان موقعیت ادامه می‌دهد. فایل اصلی رسانه تغییر نمی‌کند.",
+                        "زیرنویس در حافظهٔ خصوصی برنامه ذخیره می‌شود و به همان هویت رسانه (URI) گره می‌خورد؛ پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )

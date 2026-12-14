@@ -65,7 +65,7 @@ jobs:
             sha256sum app/build/outputs/apk/release/app-release-unsigned.apk | tee app-release-unsigned.apk.sha256
           fi
           {
-            echo "### OS 2.1 APKs"
+            echo "### OS 2.2 APKs"
             echo '```'
             cat app-debug.apk.sha256
             [ -f app-release-unsigned.apk.sha256 ] && cat app-release-unsigned.apk.sha256
@@ -75,7 +75,7 @@ jobs:
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: os-player-2.1.0-apks
+          name: os-player-2.2.0-apks
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app-debug.apk.sha256

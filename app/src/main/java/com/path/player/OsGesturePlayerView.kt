@@ -7,29 +7,49 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import com.path.player.feature.player.HorizontalSeekTracker
+import com.path.player.feature.player.SeekGesturePolicy
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Adds double-tap seeking and vertical brightness/volume gestures while
- * forwarding normal touches to PlayerView's native controls.
+ * Adds horizontal swipe-to-seek, double-tap seeking and vertical
+ * brightness/volume gestures while forwarding normal touches to PlayerView's
+ * native controls.
  */
 @SuppressLint("ViewConstructor")
 internal class OsGesturePlayerView(
     context: Context,
     private val targetPlayer: Player,
-    private val onSeekGesture: (String) -> Unit
+    private val onSeekGesture: (String) -> Unit,
+    private val onSeekPreview: (String) -> Unit = onSeekGesture,
+    private val onSeekCommit: (Long) -> Unit = { targetPlayer.seekTo(it) }
 ) : PlayerView(context) {
 
     var isInteractionLocked: Boolean = false
+
+    /** Mirrors Media3's transient controller visibility so Compose overlays hide with it. */
+    var onControllerVisibilityChanged: ((Boolean) -> Unit)? = null
+
+    init {
+        setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                onControllerVisibilityChanged?.invoke(visibility == View.VISIBLE)
+            }
+        )
+    }
 
     private enum class VerticalGesture { BRIGHTNESS, VOLUME }
     private var activeVerticalGesture: VerticalGesture? = null
     private var brightnessLevel = Float.NaN
     private var volumeLevel = Float.NaN
     private var originalScreenBrightness: Float? = null
+    private val horizontalSeek = HorizontalSeekTracker()
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val hostActivity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
         .filterIsInstance<Activity>()
@@ -38,7 +58,8 @@ internal class OsGesturePlayerView(
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (isInteractionLocked) return true
         if (event.actionMasked == MotionEvent.ACTION_UP ||
-            event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
             activeVerticalGesture = null
         }
         return super.dispatchTouchEvent(event)
@@ -136,12 +157,60 @@ internal class OsGesturePlayerView(
             }
         }
         originalScreenBrightness = null
+        horizontalSeek.cancel()
         super.onDetachedFromWindow()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                horizontalSeek.onDown(
+                    x = event.x,
+                    y = event.y,
+                    positionMs = targetPlayer.currentPosition,
+                    durationMs = targetPlayer.duration,
+                    seekable = targetPlayer.isCommandAvailable(
+                        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM
+                    )
+                )
+                gestureDetector.onTouchEvent(event)
+                return super.onTouchEvent(event)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val preview = horizontalSeek.onMove(
+                    x = event.x,
+                    y = event.y,
+                    widthPx = width,
+                    slopPx = touchSlop
+                )
+                if (preview != null) {
+                    onSeekPreview(SeekGesturePolicy.feedback(preview.targetMs, preview.deltaMs))
+                    return true
+                }
+                gestureDetector.onTouchEvent(event)
+                return super.onTouchEvent(event)
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val committed = horizontalSeek.onUp()
+                if (committed != null) {
+                    onSeekPreview(SeekGesturePolicy.feedback(committed.targetMs, committed.deltaMs))
+                    onSeekCommit(committed.targetMs)
+                    return true
+                }
+                gestureDetector.onTouchEvent(event)
+                performClick()
+                return super.onTouchEvent(event)
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                horizontalSeek.cancel()
+                gestureDetector.onTouchEvent(event)
+                return super.onTouchEvent(event)
+            }
+        }
         gestureDetector.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
         return super.onTouchEvent(event)
     }
 

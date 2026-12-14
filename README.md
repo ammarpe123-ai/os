@@ -50,6 +50,16 @@
 - Translated SRT/VTT export through Android Storage Access Framework
 - GitHub Actions debug APK build workflow
 
+## OS 2.2 — premium UX and AI Model Center
+
+- **App version `2.2.0` (code `4`).** Package `com.path.player`, `minSdk 26`, backup schema and storage layout are unchanged.
+- Shared design tokens (`designsystem/OsTokens.kt`) and adaptive layout metrics; wide screens use a centred max-width content frame instead of stretching like a web page.
+- **Compact Home dashboard**: continue watching, quick actions, active processing and recent media. Smart collections and stat tiles moved out of Home to keep it short.
+- **Video-first Player**: transient Media3 controller with a mirrored compact Compose overlay, ±10 s, speed, tracks and subtitle quick actions. Speed/tracks/subtitle/audio/technical panels open in bottom sheets instead of a permanent card stack.
+- **Focused Studio hub**: Subtitle Studio, AI Model Center, Transcript Editor and Processing Queue are visible without scrolling. No Translation Studio is shown because no real local translation engine exists.
+- **AI Model Center**: official Persian and English Vosk small models can be downloaded, resumed, validated and installed in-app (opt-in, HTTPS, app-private storage, no API keys). See [docs/OS2.2-PREMIUM-UX-AI-MODEL-CENTER.md](docs/OS2.2-PREMIUM-UX-AI-MODEL-CENTER.md).
+- **Automatic subtitles in one path**: Studio → Subtitle Studio → choose language → download/install if needed → transcription starts for the same video. Vosk is speech-to-text only; the UI never claims translation.
+
 ## Build
 Requirements: JDK 17, Android SDK platform 36, build-tools 36.0.0, Gradle 8.13.
 

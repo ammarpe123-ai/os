@@ -16,8 +16,16 @@ data class ModelDefinition(
     val expectedFileName: String,
     val format: LocalModelFormat = LocalModelFormat.SINGLE_FILE,
     val languageTag: String? = null,
+    val languageDisplayName: String? = null,
     val downloadUrl: String? = null,
-    val approximateInstalledBytes: Long = approximateSizeBytes
+    val approximateInstalledBytes: Long = approximateSizeBytes,
+    /** Human-readable capability summary; must not claim translation for ASR models. */
+    val capabilities: String = "گفتار به متن آفلاین",
+    /**
+     * Official Vosk archives publish no checksums. When false, integrity relies on HTTPS,
+     * ZIP/CRC extraction and the Vosk model-structure check; the UI must state this.
+     */
+    val authoritativeChecksum: Boolean = false
 ) {
     init {
         require(id.isNotBlank() && displayName.isNotBlank())
@@ -26,6 +34,9 @@ data class ModelDefinition(
         require(projectUrl.startsWith("https://"))
         require(downloadUrl == null || downloadUrl.startsWith("https://"))
     }
+
+    val canDownloadInApp: Boolean
+        get() = downloadUrl != null && format == LocalModelFormat.VOSK_DIRECTORY
 }
 
 data class InstalledLocalModel(
@@ -61,14 +72,13 @@ data class LocalAiReadiness(
 }
 
 /**
- * Catalog of free, open-source model packages a user may import manually.
- * OS does not bundle or auto-download these files, and no online account,
- * payment or credential is required to use an imported package.
+ * Catalog of free, open-source model packages. Entries with an official HTTPS archive can be
+ * downloaded and installed from inside the app (opt-in); manual ZIP import stays available as
+ * a fallback. No online account, payment or credential is required.
  *
- * The bundled on-device runtime is Vosk (Apache-2.0). Its models are ZIP
- * archives that unpack to a directory; a single whisper.cpp GGML file cannot
- * be executed by this runtime and is reported as unsupported instead of being
- * silently treated as ready.
+ * The bundled on-device runtime is Vosk (Apache-2.0). Its models are ZIP archives that unpack
+ * to a directory; a single whisper.cpp GGML file cannot be executed by this runtime and is
+ * reported as unsupported instead of being silently treated as ready.
  */
 object LocalModelCatalog {
     val definitions: List<ModelDefinition> = listOf(
@@ -84,7 +94,9 @@ object LocalModelCatalog {
             downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip",
             expectedFileName = "vosk-model-small-en-us-0.15.zip",
             format = LocalModelFormat.VOSK_DIRECTORY,
-            languageTag = "en-US"
+            languageTag = "en-US",
+            languageDisplayName = "انگلیسی (آمریکا)",
+            capabilities = "گفتار به متن انگلیسی • کاملاً آفلاین • بدون ترجمه"
         ),
         ModelDefinition(
             id = "vosk-small-fa-0.42",
@@ -98,11 +110,21 @@ object LocalModelCatalog {
             downloadUrl = "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.42.zip",
             expectedFileName = "vosk-model-small-fa-0.42.zip",
             format = LocalModelFormat.VOSK_DIRECTORY,
-            languageTag = "fa-IR"
+            languageTag = "fa-IR",
+            languageDisplayName = "فارسی",
+            capabilities = "گفتار به متن فارسی • کاملاً آفلاین • بدون ترجمه"
         )
     )
 
+    /** Only models a user can install from inside the app (official HTTPS archives). */
+    val downloadable: List<ModelDefinition> get() = definitions.filter { it.canDownloadInApp }
+
     fun definition(id: String): ModelDefinition? = definitions.firstOrNull { it.id == id }
+
+    fun installedDefinition(
+        id: String,
+        installed: List<InstalledLocalModel>
+    ): InstalledLocalModel? = installed.firstOrNull { it.id == id }
 
     fun storageEstimateBytes(definition: ModelDefinition, copies: Int = 1): Long {
         require(copies in 1..8) { "Copy count is outside the supported range." }

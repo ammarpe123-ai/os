@@ -6,6 +6,7 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 data class ExtractedVoskModel(
@@ -26,6 +27,53 @@ data class ExtractedVoskModel(
 object VoskModelArchive {
     const val MAX_EXTRACTED_BYTES = 2L * 1024L * 1024L * 1024L
     const val MAX_ENTRIES = 300_000
+
+    /**
+     * Pre-flight check on a downloaded archive before extraction. Confirms the ZIP opens,
+     * rejects unsafe entry names, bounds entry count and declared size, and requires the
+     * Vosk model layout. Throws [IllegalArgumentException] for an invalid archive so the
+     * caller can delete a corrupt partial download instead of resuming from it.
+     */
+    fun validateArchive(archive: File) {
+        require(archive.isFile && archive.length() > 0L) { "آرشیو مدل خالی یا ناموجود است." }
+        var entries = 0
+        var declaredBytes = 0L
+        var hasAcousticModel = false
+        var hasConfig = false
+        var hasGraph = false
+        try {
+            ZipFile(archive).use { zip ->
+                val iterator = zip.entries()
+                while (iterator.hasMoreElements()) {
+                    val entry = iterator.nextElement()
+                    entries++
+                    if (entries > MAX_ENTRIES) {
+                        throw IllegalArgumentException("آرشیو مدل تعداد فایل بیش از حد مجاز دارد.")
+                    }
+                    val normalized = normalizeEntryName(entry.name)
+                    if (!entry.isDirectory) {
+                        declaredBytes += entry.size.coerceAtLeast(0L)
+                        if (declaredBytes > MAX_EXTRACTED_BYTES) {
+                            throw IllegalArgumentException("حجم مدل استخراج‌شده بیش از سقف ۲ گیگابایت است.")
+                        }
+                    }
+                    when {
+                        normalized.endsWith("am/final.mdl") -> hasAcousticModel = true
+                        normalized.endsWith("conf/model.conf") -> hasConfig = true
+                        normalized.endsWith("graph/Gr.fst") ||
+                            normalized.endsWith("graph/HCLG.fst") -> hasGraph = true
+                    }
+                }
+            }
+        } catch (failure: IllegalArgumentException) {
+            throw failure
+        } catch (failure: Exception) {
+            throw IllegalArgumentException("آرشیو مدل معتبر نیست یا کامل دانلود نشده است.", failure)
+        }
+        require(hasAcousticModel && hasConfig && hasGraph) {
+            "این آرشیو ساختار مدل Vosk را ندارد (am/final.mdl، conf/model.conf، graph/*.fst)."
+        }
+    }
 
     fun extract(
         input: InputStream,

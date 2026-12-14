@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Movie
@@ -41,12 +42,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,38 +62,15 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.feature.player.formatPlaybackTime
 import com.path.player.library.LibraryVideo
-import com.path.player.studio.SmartCollectionRule
-import com.path.player.studio.SmartCollections
-import com.path.player.studio.StudioStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.path.player.studio.asr.TranscriptionService
+import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.ui.components.OsEmptyState
-import com.path.player.ui.components.OsFilterChip
 import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsProgressBar
 import com.path.player.ui.components.OsSectionHeader
-import com.path.player.ui.components.OsStatTile
 import com.path.player.ui.components.OsThumbnail
 import com.path.player.ui.components.formatFileSize
 import com.path.player.ui.components.progressFraction
-
-private val homeCollections = listOf(
-    SmartCollectionRule.UNFINISHED,
-    SmartCollectionRule.SERIES,
-    SmartCollectionRule.MOVIES,
-    SmartCollectionRule.EDUCATIONAL,
-    SmartCollectionRule.LARGE_FILES
-)
-
-private fun ruleTitle(rule: SmartCollectionRule): String = when (rule) {
-    SmartCollectionRule.UNFINISHED -> "ادامهٔ ناتمام"
-    SmartCollectionRule.FAVORITES -> "علاقه‌مندی‌ها"
-    SmartCollectionRule.RECENTLY_ADDED -> "تازه اضافه‌شده"
-    SmartCollectionRule.EDUCATIONAL -> "آموزشی و مستند"
-    SmartCollectionRule.SERIES -> "سریال‌ها"
-    SmartCollectionRule.MOVIES -> "فیلم‌ها"
-    SmartCollectionRule.LARGE_FILES -> "فایل‌های حجیم"
-}
 
 @Composable
 internal fun HomeScreen(
@@ -136,26 +111,7 @@ internal fun HomeScreen(
             .take(4)
     }
 
-    val store = remember(context) { StudioStore(context) }
-    val metadata by produceState(initialValue = emptyMap(), store, state.videos.size) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { store.metadata() }.getOrDefault(emptyMap())
-        }
-    }
-    val collections = remember(state.videos, state.history, state.favorites, metadata) {
-        homeCollections.map { rule ->
-            rule to SmartCollections.evaluate(
-                rule = rule,
-                videos = state.videos,
-                history = state.history,
-                favorites = state.favorites,
-                metadata = metadata,
-                limit = 24
-            )
-        }.filter { it.second.isNotEmpty() }
-    }
-    var selectedRule by rememberSaveable { mutableStateOf(SmartCollectionRule.UNFINISHED.name) }
-    val activeCollection = collections.firstOrNull { it.first.name == selectedRule } ?: collections.firstOrNull()
+    val transcriptionState by TranscriptionService.state.collectAsState()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -198,9 +154,9 @@ internal fun HomeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 QuickAction(
-                    icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-                    label = "فهرست‌ها",
-                    onClick = { onOpenDestination(OsMainDestination.PLAYLISTS) },
+                    icon = Icons.Outlined.AutoAwesome,
+                    label = "استودیو",
+                    onClick = { onOpenDestination(OsMainDestination.STUDIO) },
                     modifier = Modifier.weight(1f)
                 )
                 QuickAction(
@@ -212,11 +168,14 @@ internal fun HomeScreen(
             }
         }
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
-                OsStatTile("${state.videos.size}", "ویدیو", Modifier.weight(1f))
-                OsStatTile("${state.favorites.size}", "علاقه‌مندی", Modifier.weight(1f))
-                OsStatTile("${state.playlists.size}", "فهرست", Modifier.weight(1f))
+        val activeTranscription = transcriptionState as? TranscriptionUiState.Running
+        if (activeTranscription != null) {
+            item {
+                ActiveProcessingCard(
+                    percent = (activeTranscription.progress * 100f).toInt().coerceIn(0, 100),
+                    words = activeTranscription.words,
+                    onOpenStudio = { onOpenDestination(OsMainDestination.STUDIO) }
+                )
             }
         }
 
@@ -258,41 +217,6 @@ internal fun HomeScreen(
                             onResume = { onResume(entry) },
                             onRemove = { onRemoveHistory(entry.uri) }
                         )
-                    }
-                }
-            }
-        }
-
-        if (collections.isNotEmpty()) {
-            item {
-                OsSectionHeader(title = "مجموعه‌های هوشمند", eyebrow = "SMART")
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(collections, key = { "rule-${it.first.name}" }) { (rule, videos) ->
-                        OsFilterChip(
-                            text = "${ruleTitle(rule)} ${OsBidiText.isolateLtr("${videos.size}")}",
-                            selected = activeCollection?.first == rule,
-                            onClick = { selectedRule = rule.name }
-                        )
-                    }
-                }
-            }
-            if (activeCollection != null) {
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        items(activeCollection.second, key = { "smart-${activeCollection.first.name}-${it.uri}" }) { video ->
-                            OsMediaGridCard(
-                                video = video,
-                                progressFraction = progressByUri[video.uri]
-                                    ?.let { progressFraction(it.lastPositionMs, it.durationMs) } ?: 0f,
-                                isFavorite = video.uri in state.favorites,
-                                onClick = { onPlay(video) },
-                                onToggleFavorite = { onToggleFavorite(video.uri) },
-                                onAddToPlaylist = { onAddToPlaylist(video) },
-                                modifier = Modifier.width(196.dp)
-                            )
-                        }
                     }
                 }
             }
@@ -511,7 +435,7 @@ private fun HeroCard(
         border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(
+            modifier = Modifier.fillMaxWidth().height(150.dp).background(
                 if (OsPalette.isDark) {
                     Brush.linearGradient(listOf(Color(0xFF2B2345), Color(0xFF111722), Color(0xFF080A10)))
                 } else {
@@ -668,7 +592,7 @@ private fun HistoryCard(
                     OsThumbnail(video = video, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), cornerRadius = 0.dp)
                 } else {
                     Box(
-                        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(OsPalette.surfaceRaised),
+                        modifier = Modifier.fillMaxWidth().height(150.dp).background(OsPalette.surfaceRaised),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.textMuted)
@@ -763,6 +687,34 @@ private fun QuickAction(
         ) {
             Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(20.dp))
             Text(label, color = OsPalette.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ActiveProcessingCard(
+    percent: Int,
+    words: Int,
+    onOpenStudio: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onOpenStudio),
+        shape = MaterialTheme.shapes.medium,
+        color = OsPalette.accentContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("رونویسی آفلاین در حال اجرا", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text("$percent٪ • $words کلمه", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                OsProgressBar(fraction = percent / 100f, height = 4)
+            }
+            Text("استودیو", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
