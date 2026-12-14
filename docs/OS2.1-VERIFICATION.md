@@ -75,5 +75,21 @@ Instrumentation **execution** was not possible: no emulator/KVM, and the APK shi
 
 ## CI
 
-GitHub Actions run and artifact URL are recorded on draft PR #3. The CI APK is a separate
-artifact from the local build above; its checksum is reported in the PR after download.
+- Run: https://github.com/ammarpe123-ai/os/actions/runs/49192890599 — **completed / success**
+- Job: https://github.com/ammarpe123-ai/os/actions/runs/49192890599/job/151331990715
+- Head SHA: `1d917f6e9ab5d71bfffe27b466e8b080b12024c9`
+- Artifact: `os-player-2.1.0-apks`, ID `16709401992`, 51,585,710 B zip, not expired,
+  created 2026-12-14T01:44:01Z
+  (`https://api.github.com/repos/ammarpe123-ai/os/actions/artifacts/16709401992/zip`)
+
+The artifact was downloaded and its contents checked against the uploaded `.sha256` files:
+
+| CI APK | Size | SHA-256 |
+|---|---|---|
+| `app-debug.apk` | 43,134,322 B | `881bce70a2b5e95b9f24421beb06606a3f0fbb58f3632f7275135288722bd0e2` |
+| `app-release-unsigned.apk` | 35,422,097 B | `2f45501f31cfc98f286e622eea15a4cececa35f6bb055dbf25b47b8134ec183a` |
+
+CI debug APK verifies with the runner's debug key (`CN=Android Debug`, cert SHA-256
+`451977553ea782f8bdc7e6936179dad90cfd828602bd4edeadba23364b553221`); the hash differs from
+the local debug build only because the debug signing key/timestamp differs. CI release APK
+is unsigned. CI `aapt2`: same package/version/minSdk/targetSdk and ABIs as the local build.
