@@ -89,6 +89,8 @@ internal fun HomeScreen(
     onAddToPlaylist: (LibraryVideo) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
+    onboardingVisible: Boolean,
+    onDismissOnboarding: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalOsDensity.current
@@ -125,6 +127,18 @@ internal fun HomeScreen(
                 onSearch = { onOpenDestination(OsMainDestination.LIBRARY) },
                 onSettings = { onOpenDestination(OsMainDestination.SETTINGS) }
             )
+        }
+
+        if (onboardingVisible) {
+            item {
+                OnboardingCard(
+                    onDismiss = onDismissOnboarding,
+                    onStart = {
+                        onDismissOnboarding()
+                        onOpenDestination(OsMainDestination.LIBRARY)
+                    }
+                )
+            }
         }
 
         item {
@@ -715,6 +729,78 @@ private fun ActiveProcessingCard(
                 OsProgressBar(fraction = percent / 100f, height = 4)
             }
             Text("استودیو", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun OnboardingCard(
+    onDismiss: () -> Unit,
+    onStart: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = OsPalette.card,
+        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = OsPalette.accent
+                )
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(
+                        "شروع سریع OS 3.0",
+                        color = OsPalette.textPrimary,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        "سه نکته برای تجربهٔ بی‌اصطکاک",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, contentDescription = "بستن راهنمای شروع", tint = OsPalette.textMuted)
+                }
+            }
+            com.path.player.feature.onboarding.OnboardingModel.steps.take(3).forEach { step ->
+                Row(verticalAlignment = Alignment.Top) {
+                    Text("•", color = OsPalette.accent, style = MaterialTheme.typography.titleSmall)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Text(step.title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            step.body,
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) {
+                    Text("بعداً", color = OsPalette.textMuted)
+                }
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = onStart,
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OsPalette.accent,
+                        contentColor = OsPalette.onAccent
+                    )
+                ) {
+                    Text("شروع")
+                }
+            }
         }
     }
 }

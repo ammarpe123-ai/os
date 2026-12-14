@@ -53,4 +53,31 @@ class PlaybackResumePolicyTest {
     fun negativeCurrentPositionIsClamped() {
         assertEquals(0L, PlaybackResumePolicy.initialPosition(null, -5L, isSameMedia = true))
     }
+
+    @Test
+    fun smartResumeRestartsWhenSavedPositionIsInTheTail() {
+        // 9:50 of a 10:00 video: resuming here would drop the viewer on the credits.
+        assertEquals(0L, PlaybackResumePolicy.smartResumePosition(590_000L, 600_000L))
+    }
+
+    @Test
+    fun smartResumeRestartsWithinTheLastFivePercent() {
+        // 4:48 of a 5:00 video is past 95%, even though it is more than 15 s from the end.
+        assertEquals(0L, PlaybackResumePolicy.smartResumePosition(288_000L, 300_000L))
+    }
+
+    @Test
+    fun smartResumeKeepsAnOrdinaryMidVideoPosition() {
+        assertEquals(120_000L, PlaybackResumePolicy.smartResumePosition(120_000L, 600_000L))
+    }
+
+    @Test
+    fun smartResumeKeepsPositionWhenDurationIsUnknown() {
+        assertEquals(42_000L, PlaybackResumePolicy.smartResumePosition(42_000L, 0L))
+    }
+
+    @Test
+    fun smartResumeClampsNegativePosition() {
+        assertEquals(0L, PlaybackResumePolicy.smartResumePosition(-1L, 600_000L))
+    }
 }

@@ -68,6 +68,20 @@ class LibraryBrowseModelTest {
     }
 
     @Test
+    fun `duplicates filter only keeps uris flagged by duplicate detection`() {
+        val result = LibraryBrowseModel.apply(
+            listOf(movie, series, other),
+            "",
+            LibraryFilter.DUPLICATES,
+            LibrarySort.NAME,
+            SortDirection.ASCENDING,
+            emptySet(),
+            duplicateUris = setOf("uri-movie", "uri-other")
+        )
+        assertEquals(listOf("uri-other", "uri-movie"), result.map { it.video.uri })
+    }
+
+    @Test
     fun `search matches title or display name and ignores case`() {
         val byTitle = LibraryBrowseModel.apply(
             listOf(movie, series, other), "zebra", LibraryFilter.ALL, LibrarySort.NAME, SortDirection.ASCENDING, emptySet()

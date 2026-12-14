@@ -8,7 +8,8 @@ internal enum class LibraryFilter(val label: String) {
     ALL("همه"),
     MOVIES("فیلم‌ها"),
     SERIES("سریال‌ها"),
-    FAVORITES("علاقه‌مندی‌ها")
+    FAVORITES("علاقه‌مندی‌ها"),
+    DUPLICATES("تکراری‌ها")
 }
 
 internal enum class LibrarySort(val label: String) {
@@ -33,12 +34,14 @@ internal object LibraryBrowseModel {
         filter: LibraryFilter,
         sort: LibrarySort,
         direction: SortDirection,
-        favorites: Set<String>
+        favorites: Set<String>,
+        duplicateUris: Set<String> = emptySet()
     ): List<ClassifiedLibraryVideo> {
         val normalizedQuery = normalizeLibrarySearchText(query)
         val matching = entries.filter { entry ->
             val text = normalizeLibrarySearchText("${entry.video.displayName} ${entry.parsed.title}")
-            (normalizedQuery.isBlank() || text.contains(normalizedQuery)) && matchesFilter(entry, filter, favorites)
+            (normalizedQuery.isBlank() || text.contains(normalizedQuery)) &&
+                matchesFilter(entry, filter, favorites, duplicateUris)
         }
         val sorted = when (sort) {
             LibrarySort.NAME -> matching.sortedBy { it.parsed.title.lowercase(java.util.Locale.ROOT) }
@@ -51,12 +54,14 @@ internal object LibraryBrowseModel {
     fun matchesFilter(
         entry: ClassifiedLibraryVideo,
         filter: LibraryFilter,
-        favorites: Set<String>
+        favorites: Set<String>,
+        duplicateUris: Set<String> = emptySet()
     ): Boolean = when (filter) {
         LibraryFilter.ALL -> true
         LibraryFilter.MOVIES -> entry.parsed.kind == MediaKind.MOVIE
         LibraryFilter.SERIES -> entry.parsed.kind == MediaKind.SERIES_EPISODE
         LibraryFilter.FAVORITES -> entry.video.uri in favorites
+        LibraryFilter.DUPLICATES -> entry.video.uri in duplicateUris
     }
 
     fun toggleSelection(selected: Set<String>, uri: String): Set<String> =

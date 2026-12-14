@@ -66,6 +66,7 @@ import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsLibraryView
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.ClassifiedLibraryVideo
+import com.path.player.library.DuplicateDetector
 import com.path.player.library.LibraryResultPaging
 import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaKind
@@ -82,6 +83,7 @@ import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsMediaListRow
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsSelectionBar
+import com.path.player.ui.components.formatFileSize
 import com.path.player.ui.components.progressFraction
 
 @Composable
@@ -118,14 +120,21 @@ internal fun LibraryScreen(
     val classified = remember(state.videos) {
         state.videos.map { ClassifiedLibraryVideo(it, MediaTitleParser.parse(it.displayName)) }
     }
-    val filtered = remember(classified, query, filter, sort, direction, state.favorites) {
+    val duplicateGroups = remember(state.videos, filter) {
+        if (filter == LibraryFilter.DUPLICATES) DuplicateDetector.findGroups(state.videos) else emptyList()
+    }
+    val duplicateUris = remember(duplicateGroups) {
+        duplicateGroups.flatMap { group -> group.videos.map { it.uri } }.toSet()
+    }
+    val filtered = remember(classified, query, filter, sort, direction, state.favorites, duplicateUris) {
         LibraryBrowseModel.apply(
             entries = classified,
             query = query,
             filter = filter,
             sort = sort,
             direction = direction,
-            favorites = state.favorites
+            favorites = state.favorites,
+            duplicateUris = duplicateUris
         )
     }
     val seriesGroups = remember(filtered, filter) {
@@ -252,6 +261,19 @@ internal fun LibraryScreen(
                                 onClick = { filter = entry; selectedUris = emptySet() }
                             )
                         }
+                    }
+                    if (filter == LibraryFilter.DUPLICATES) {
+                        Text(
+                            if (duplicateGroups.isEmpty()) {
+                                "فایل تکراری پیدا نشد."
+                            } else {
+                                val reclaimable = duplicateGroups.sumOf { it.reclaimableBytes }
+                                "${duplicateGroups.size} گروه تکراری • حدود ${formatFileSize(reclaimable)} قابل آزادسازی با حذف نسخه‌های اضافه"
+                            },
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
                 }
                 fullWidth {

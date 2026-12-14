@@ -30,6 +30,10 @@ internal class OsGesturePlayerView(
     private val onSeekCommit: (Long) -> Unit = { targetPlayer.seekTo(it) }
 ) : PlayerView(context) {
 
+    var allowSwipeSeek: Boolean = true
+    var allowVerticalGestures: Boolean = true
+    var allowDoubleTapSeek: Boolean = true
+
     var isInteractionLocked: Boolean = false
 
     /** Mirrors Media3's transient controller visibility so Compose overlays hide with it. */
@@ -76,6 +80,7 @@ internal class OsGesturePlayerView(
             }
 
             override fun onDoubleTap(event: MotionEvent): Boolean {
+                if (!allowDoubleTapSeek) return false
                 if (!targetPlayer.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
                     return false
                 }
@@ -97,6 +102,7 @@ internal class OsGesturePlayerView(
                 distanceX: Float,
                 distanceY: Float
             ): Boolean {
+                if (!allowVerticalGestures) return false
                 val start = first ?: return false
                 if (height <= 0 || abs(current.y - start.y) < 18f ||
                     abs(current.y - start.y) <= abs(current.x - start.x)) {
@@ -164,26 +170,32 @@ internal class OsGesturePlayerView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                horizontalSeek.onDown(
-                    x = event.x,
-                    y = event.y,
-                    positionMs = targetPlayer.currentPosition,
-                    durationMs = targetPlayer.duration,
-                    seekable = targetPlayer.isCommandAvailable(
-                        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM
+                if (allowSwipeSeek) {
+                    horizontalSeek.onDown(
+                        x = event.x,
+                        y = event.y,
+                        positionMs = targetPlayer.currentPosition,
+                        durationMs = targetPlayer.duration,
+                        seekable = targetPlayer.isCommandAvailable(
+                            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM
+                        )
                     )
-                )
+                }
                 gestureDetector.onTouchEvent(event)
                 return super.onTouchEvent(event)
             }
 
             MotionEvent.ACTION_MOVE -> {
-                val preview = horizontalSeek.onMove(
-                    x = event.x,
-                    y = event.y,
-                    widthPx = width,
-                    slopPx = touchSlop
-                )
+                val preview = if (allowSwipeSeek) {
+                    horizontalSeek.onMove(
+                        x = event.x,
+                        y = event.y,
+                        widthPx = width,
+                        slopPx = touchSlop
+                    )
+                } else {
+                    null
+                }
                 if (preview != null) {
                     onSeekPreview(SeekGesturePolicy.feedback(preview.targetMs, preview.deltaMs))
                     return true

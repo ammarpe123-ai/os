@@ -129,6 +129,8 @@ import com.path.player.subtitles.AttachedSubtitle
 import com.path.player.subtitles.toUri
 import com.path.player.subtitles.descriptor
 import com.path.player.ui.LibraryActions
+import com.path.player.ui.OsPersonalizationActions
+import com.path.player.ui.OsPersonalizationState
 import com.path.player.ui.LibraryUiState
 import com.path.player.ui.OsAppShell
 import com.path.player.ui.OsMainDestination
@@ -180,6 +182,14 @@ import com.path.player.library.MediaStorageLifecycleReceiver
 import com.path.player.library.MediaPreviewExtractor
 import com.path.player.library.MediaPreviewFormatter
 import com.path.player.feature.player.PlaybackResumePolicy
+import com.path.player.feature.player.PlaybackProfile
+import com.path.player.feature.player.PlaybackProfilePolicy
+import com.path.player.feature.player.PlayerBehaviorPreferences
+import com.path.player.feature.player.PlayerBehaviorStore
+import com.path.player.feature.player.SleepTimerOption
+import com.path.player.feature.player.SleepTimerPolicy
+import com.path.player.feature.player.SleepTimerState
+import com.path.player.feature.onboarding.OnboardingStore
 import com.path.player.services.OnlineSubtitleSearchPanel
 import com.path.player.services.OsSubtitleTranslationPanel
 import com.path.player.services.OsSpeechRecognitionPanel
@@ -468,6 +478,29 @@ private fun OsPlayerApp(
             PlayerOrientationMode.fromStoredValue(orientationPreferences.getString("mode", null))
         )
     }
+    val behaviorPreferences = remember {
+        context.getSharedPreferences(PlayerBehaviorStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    }
+    val behaviorStore = remember(behaviorPreferences) {
+        PlayerBehaviorStore(SharedPreferencesOsPreferenceStore(behaviorPreferences))
+    }
+    var playerBehavior by remember { mutableStateOf(behaviorStore.load()) }
+    fun updatePlayerBehavior(next: PlayerBehaviorPreferences) {
+        playerBehavior = next
+        behaviorStore.save(next)
+    }
+    val onboardingPreferences = remember {
+        context.getSharedPreferences(OnboardingStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    }
+    val onboardingStore = remember(onboardingPreferences) {
+        OnboardingStore(SharedPreferencesOsPreferenceStore(onboardingPreferences))
+    }
+    var onboardingCompleted by remember { mutableStateOf(onboardingStore.isCompleted()) }
+    var playbackProfile by remember {
+        mutableStateOf(PlaybackProfile.fromStorage(playerPreferences.getString("playback_profile", null)))
+    }
+    var sleepTimer by remember { mutableStateOf(SleepTimerState.INACTIVE) }
+    var sleepTimerClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
     SideEffect {
         PipController.eligible = isPlayerOpen && playbackUiState.isPlaying && currentMediaUri != null
@@ -792,6 +825,47 @@ private fun OsPlayerApp(
                 is OsResult.Success -> playbackUiState = PlaybackUiState.from(player)
                 is OsResult.Failure -> playbackError = "فرمان پخش اجرا نشد: ${result.error}"
             }
+        }
+    }
+
+    fun selectPlaybackProfile(profile: PlaybackProfile) {
+        playbackProfile = profile
+        playerPreferences.edit().putString("playback_profile", profile.storageValue).apply()
+        val speed = PlaybackProfilePolicy.speedOnSelect(profile, playbackSpeed)
+        if (speed != playbackSpeed) {
+            playbackSpeed = speed
+            playerPreferences.edit().putFloat("speed", speed).apply()
+            dispatchPlaybackCommand(PlaybackCommand.SetPlaybackSpeed(speed))
+        }
+    }
+
+    fun selectSleepTimer(option: SleepTimerOption?) {
+        sleepTimer = option?.let {
+            SleepTimerPolicy.start(it, System.currentTimeMillis())
+        } ?: SleepTimerState.INACTIVE
+        sleepTimerClockMs = System.currentTimeMillis()
+    }
+
+    // Drives the countdown label and pauses playback when a fixed timer expires.
+    LaunchedEffect(sleepTimer, isPlayerOpen) {
+        while (sleepTimer.isActive) {
+            val now = System.currentTimeMillis()
+            sleepTimerClockMs = now
+            if (SleepTimerPolicy.shouldPause(sleepTimer, now)) {
+                dispatchPlaybackCommand(PlaybackCommand.Pause)
+                sleepTimer = SleepTimerState.INACTIVE
+                seekFeedback = "تایمر خواب: پخش متوقف شد"
+                seekFeedbackVersion++
+                break
+            }
+            delay(1_000L)
+        }
+    }
+
+    // An end-of-video timer clears itself once the media actually ends.
+    LaunchedEffect(playbackUiState.hasEnded) {
+        if (playbackUiState.hasEnded && sleepTimer.isEndOfVideo) {
+            sleepTimer = SleepTimerState.INACTIVE
         }
     }
 
@@ -1128,6 +1202,12 @@ private fun OsPlayerApp(
             sourceDescription = "$description • صف پخش ${boundedQueue.size + 1} ویدیو"
         }
         val startQueuedPlayback = {
+            val speedForOpen = PlaybackProfilePolicy.speedOnOpen(playbackProfile, playbackSpeed)
+            if (speedForOpen != playbackSpeed) {
+                playbackSpeed = speedForOpen
+                playerPreferences.edit().putFloat("speed", speedForOpen).apply()
+            }
+            player.setPlaybackSpeed(speedForOpen)
             player.setMediaItems(mediaItems, 0, resumePosition)
             player.prepare()
             player.playWhenReady = startPlaying
@@ -2017,7 +2097,16 @@ private fun OsPlayerApp(
             seekFeedback = seekFeedback,
             queueSize = player.mediaItemCount,
             queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
-            queueLimitNotice = queueLimitNoticeVisible
+            queueLimitNotice = queueLimitNoticeVisible,
+            playbackProfile = playbackProfile,
+            seekStepMs = PlaybackProfilePolicy.seekStepMs(playbackProfile),
+            sleepTimerLabel = SleepTimerPolicy.statusLabel(sleepTimer, sleepTimerClockMs),
+            sleepTimerOption = sleepTimer.option,
+            controlScale = playerBehavior.controlScale,
+            gestureMode = playerBehavior.gestureMode,
+            oneHandMode = playerBehavior.oneHandMode,
+            autoHideControls = playerBehavior.autoHideControls,
+            keepScreenOn = playerBehavior.keepScreenOn
         )
         OsAppShell(
             state = libraryUiState,
@@ -2033,22 +2122,55 @@ private fun OsPlayerApp(
                 showHistory = false
             },
             isInPictureInPicture = inPipMode,
+            personalization = OsPersonalizationState(
+                playerBehavior = playerBehavior,
+                playbackProfile = playbackProfile,
+                onboardingCompleted = onboardingCompleted
+            ),
+            personalizationActions = OsPersonalizationActions(
+                onPlayerBehaviorChange = ::updatePlayerBehavior,
+                onProfileChange = ::selectPlaybackProfile,
+                onDismissOnboarding = {
+                    onboardingStore.markCompleted()
+                    onboardingCompleted = true
+                },
+                onResetOnboarding = {
+                    onboardingStore.reset()
+                    onboardingCompleted = false
+                }
+            ),
             libraryActions = LibraryActions(
                 onChooseVideo = { videoPicker.launch(arrayOf("video/*")) },
                 onPlay = { video ->
+                    val saved = historyCoordinator.entries.firstOrNull {
+                        MediaIdentity.same(it.uri, video.uri)
+                    }
                     isPlayerOpen = true
                     isFullscreen = true
-                    startPlayback(Uri.parse(video.uri), null, "کتابخانهٔ OS")
+                    startPlayback(
+                        Uri.parse(video.uri),
+                        null,
+                        "کتابخانهٔ OS",
+                        saved?.let {
+                            PlaybackResumePolicy.smartResumePosition(it.lastPositionMs, it.durationMs)
+                        }
+                    )
                 },
                 onPlayQueue = { videos ->
                     val first = videos.firstOrNull()
                     if (first != null) {
+                        val saved = historyCoordinator.entries.firstOrNull {
+                            MediaIdentity.same(it.uri, first.uri)
+                        }
                         isPlayerOpen = true
                         isFullscreen = true
                         startPlayback(
                             Uri.parse(first.uri),
                             null,
                             "پخش از فهرست",
+                            resumeAtMs = saved?.let {
+                                PlaybackResumePolicy.smartResumePosition(it.lastPositionMs, it.durationMs)
+                            },
                             queuedMediaUris = videos.drop(1).map { Uri.parse(it.uri) }
                         )
                     }
@@ -2060,7 +2182,10 @@ private fun OsPlayerApp(
                         Uri.parse(entry.uri),
                         null,
                         "ادامه از تاریخچه",
-                        entry.lastPositionMs
+                        PlaybackResumePolicy.smartResumePosition(
+                            entry.lastPositionMs,
+                            entry.durationMs
+                        )
                     )
                 },
                 onToggleFavorite = ::toggleFavorite,
@@ -2155,12 +2280,19 @@ private fun OsPlayerApp(
                 onSeekBy = { delta ->
                     val target = (player.currentPosition + delta).coerceAtLeast(0L)
                     dispatchPlaybackCommand(PlaybackCommand.SeekTo(target))
-                    seekFeedback = if (delta < 0) "− ۱۰ ثانیه" else "+ ۱۰ ثانیه"
+                    val seconds = (kotlin.math.abs(delta) / 1000L).toString()
+                    seekFeedback = if (delta < 0) "− $seconds ثانیه" else "+ $seconds ثانیه"
                     seekFeedbackVersion++
                 },
                 onSpeed = { speed ->
                     playbackSpeed = speed
-                    playerPreferences.edit().putFloat("speed", speed).apply()
+                    // A manual speed is a custom profile; otherwise the next video
+                    // would silently snap back to a preset speed.
+                    playbackProfile = PlaybackProfile.CUSTOM
+                    playerPreferences.edit()
+                        .putFloat("speed", speed)
+                        .putString("playback_profile", PlaybackProfile.CUSTOM.storageValue)
+                        .apply()
                     dispatchPlaybackCommand(PlaybackCommand.SetPlaybackSpeed(speed))
                 },
                 onSelectAudio = ::selectAudioTrack,
@@ -2220,7 +2352,9 @@ private fun OsPlayerApp(
                     seekFeedbackVersion++
                 },
                 onPictureInPicture = { (context as? Activity)?.let(PipController::enter) },
-                onCreateSubtitles = ::createSubtitlesForActiveMedia
+                onCreateSubtitles = ::createSubtitlesForActiveMedia,
+                onSleepTimer = ::selectSleepTimer,
+                onProfile = ::selectPlaybackProfile
             ),
             studioActions = StudioActions(
                 onPlay = { video ->

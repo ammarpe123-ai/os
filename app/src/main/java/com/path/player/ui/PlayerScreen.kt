@@ -6,6 +6,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FastForward
@@ -87,6 +89,7 @@ import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.PlaybackSpeedPanel
 import com.path.player.feature.player.PlayerOrientationMode
+import com.path.player.feature.player.SleepTimerOption
 import com.path.player.feature.player.TrackOption
 import com.path.player.feature.player.TrackSelectionPanel
 import com.path.player.library.LibraryVideo
@@ -94,8 +97,9 @@ import com.path.player.ui.studio.AutoSubtitlePanel
 import com.path.player.subtitles.SubtitleDelayPolicy
 import com.path.player.ui.components.MediaTechnicalInfoCard
 import com.path.player.ui.components.OsErrorCard
+import com.path.player.ui.components.OsFilterChip
 
-private enum class PlayerSheetKind { NONE, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS }
+private enum class PlayerSheetKind { NONE, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP }
 
 /**
  * Video-first player. The video owns the screen; Media3's transient controller handles
@@ -134,6 +138,8 @@ internal fun PlayerScreen(
     onSeekGesture: (String) -> Unit,
     onPictureInPicture: () -> Unit,
     onCreateSubtitles: () -> Unit,
+    onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
+    onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit,
     modifier: Modifier = Modifier,
     pipMode: Boolean = false
 ) {
@@ -152,6 +158,7 @@ internal fun PlayerScreen(
             onOrientation = onOrientation,
             onExitFullscreen = onToggleFullscreen,
             onSeekGesture = onSeekGesture,
+            onSleepTimer = onSleepTimer,
             modifier = modifier
         )
         return
@@ -208,7 +215,9 @@ internal fun PlayerScreen(
                         onPictureInPicture = onPictureInPicture,
                         onToggleFullscreen = onToggleFullscreen,
                         onAddToPlaylist = onAddToPlaylist,
-                        onOpenPlayback = { sheet = PlayerSheetKind.PLAYBACK }
+                        onOpenPlayback = { sheet = PlayerSheetKind.PLAYBACK },
+                        sleepTimerLabel = ui.sleepTimerLabel,
+                        onOpenSleepTimer = { sheet = PlayerSheetKind.SLEEP }
                     )
                 }
                 androidx.compose.animation.AnimatedVisibility(
@@ -220,9 +229,15 @@ internal fun PlayerScreen(
                     PlayerControlRow(
                         isPlaying = ui.playback.isPlaying,
                         speed = ui.speed,
+                        seekStepMs = ui.seekStepMs,
+                        controlScale = if (ui.oneHandMode) {
+                            com.path.player.feature.player.OsPlayerControlScale.LARGE
+                        } else {
+                            ui.controlScale
+                        },
                         onTogglePlay = onTogglePlay,
-                        onRewind = { onSeekBy(-10_000) },
-                        onForward = { onSeekBy(10_000) },
+                        onRewind = { onSeekBy(-ui.seekStepMs) },
+                        onForward = { onSeekBy(ui.seekStepMs) },
                         onOpenSpeed = { sheet = PlayerSheetKind.SPEED },
                         onOpenTracks = { sheet = PlayerSheetKind.TRACKS },
                         onOpenSubtitles = { sheet = PlayerSheetKind.SUBTITLES },
@@ -271,8 +286,8 @@ internal fun PlayerScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { onSeekBy(-10_000) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                        Icon(Icons.Outlined.FastRewind, contentDescription = "ده ثانیه عقب", tint = OsPalette.textPrimary)
+                    IconButton(onClick = { onSeekBy(-ui.seekStepMs) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+                        Icon(Icons.Outlined.FastRewind, contentDescription = "عقب", tint = OsPalette.textPrimary)
                     }
                     IconButton(onClick = { onSeekBy(-33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
                         Text("−۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
@@ -280,8 +295,8 @@ internal fun PlayerScreen(
                     IconButton(onClick = { onSeekBy(33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
                         Text("+۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
                     }
-                    IconButton(onClick = { onSeekBy(10_000) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                        Icon(Icons.Outlined.FastForward, contentDescription = "ده ثانیه جلو", tint = OsPalette.textPrimary)
+                    IconButton(onClick = { onSeekBy(ui.seekStepMs) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+                        Icon(Icons.Outlined.FastForward, contentDescription = "جلو", tint = OsPalette.textPrimary)
                     }
                 }
                 if (ui.queueSize > 1) {
@@ -314,6 +329,28 @@ internal fun PlayerScreen(
                 )
             }
             PlayerSheetKind.SPEED -> PlayerSheet("سرعت پخش", { sheet = PlayerSheetKind.NONE }) {
+                Text(
+                    "پروفایل پخش",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    com.path.player.feature.player.PlaybackProfile.entries.forEach { profile ->
+                        OsFilterChip(
+                            text = profile.label,
+                            selected = profile == ui.playbackProfile,
+                            onClick = { onProfile(profile) }
+                        )
+                    }
+                }
+                Text(
+                    ui.playbackProfile.description,
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
                 PlaybackSpeedPanel(selectedSpeed = ui.speed, onSpeedSelected = onSpeed)
             }
             PlayerSheetKind.TRACKS -> PlayerSheet("ترک‌های صدا و زیرنویس", { sheet = PlayerSheetKind.NONE }) {
@@ -366,6 +403,20 @@ internal fun PlayerScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            PlayerSheetKind.SLEEP -> PlayerSheet("تایمر خواب", { sheet = PlayerSheetKind.NONE }) {
+                SleepTimerPanel(
+                    activeOption = ui.sleepTimerOption,
+                    activeLabel = ui.sleepTimerLabel,
+                    onSelect = {
+                        onSleepTimer(it)
+                        sheet = PlayerSheetKind.NONE
+                    },
+                    onCancel = {
+                        onSleepTimer(null)
+                        sheet = PlayerSheetKind.NONE
+                    }
+                )
+            }
             PlayerSheetKind.NONE -> Unit
         }
     }
@@ -383,7 +434,9 @@ private fun PlayerTopOverlay(
     onPictureInPicture: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onOpenPlayback: () -> Unit
+    onOpenPlayback: () -> Unit,
+    sleepTimerLabel: String?,
+    onOpenSleepTimer: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -403,6 +456,18 @@ private fun PlayerTopOverlay(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
         )
+        if (sleepTimerLabel != null) {
+            Text(
+                "خواب",
+                color = OsPalette.accent,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xAA11111A))
+                    .clickable(onClick = onOpenSleepTimer)
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            )
+        }
         IconButton(onClick = onToggleFavorite, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
             Icon(
                 if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
@@ -419,6 +484,11 @@ private fun PlayerTopOverlay(
                     text = { Text("پنل پخش") },
                     leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
                     onClick = { onMenuDismiss(); onOpenPlayback() }
+                )
+                DropdownMenuItem(
+                    text = { Text(if (sleepTimerLabel != null) "تایمر خواب • $sleepTimerLabel" else "تایمر خواب") },
+                    leadingIcon = { Icon(Icons.Outlined.Bedtime, contentDescription = null) },
+                    onClick = { onMenuDismiss(); onOpenSleepTimer() }
                 )
                 DropdownMenuItem(
                     text = { Text("افزودن به فهرست پخش") },
@@ -444,6 +514,8 @@ private fun PlayerTopOverlay(
 private fun PlayerControlRow(
     isPlaying: Boolean,
     speed: Float,
+    seekStepMs: Long,
+    controlScale: com.path.player.feature.player.OsPlayerControlScale,
     onTogglePlay: () -> Unit,
     onRewind: () -> Unit,
     onForward: () -> Unit,
@@ -452,6 +524,8 @@ private fun PlayerControlRow(
     onOpenSubtitles: () -> Unit,
     onCreateSubtitles: () -> Unit
 ) {
+    val targetSize = (OsLayoutMetrics.MIN_TOUCH_TARGET_DP * controlScale.factor).dp
+    val seekLabel = OsBidiText.isolateLtr((seekStepMs / 1000L).toString())
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -460,33 +534,33 @@ private fun PlayerControlRow(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onTogglePlay, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+        IconButton(onClick = onTogglePlay, modifier = Modifier.weight(1f).height(targetSize)) {
             Icon(
                 if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (isPlaying) "توقف" else "پخش",
                 tint = Color.White
             )
         }
-        IconButton(onClick = onRewind, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-            Icon(Icons.Outlined.FastRewind, contentDescription = "ده ثانیه عقب", tint = Color.White)
+        IconButton(onClick = onRewind, modifier = Modifier.weight(1f).height(targetSize)) {
+            Icon(Icons.Outlined.FastRewind, contentDescription = "عقب رفتن $seekLabel ثانیه", tint = Color.White)
         }
-        IconButton(onClick = onForward, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-            Icon(Icons.Outlined.FastForward, contentDescription = "ده ثانیه جلو", tint = Color.White)
+        IconButton(onClick = onForward, modifier = Modifier.weight(1f).height(targetSize)) {
+            Icon(Icons.Outlined.FastForward, contentDescription = "جلو رفتن $seekLabel ثانیه", tint = Color.White)
         }
-        IconButton(onClick = onOpenSpeed, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+        IconButton(onClick = onOpenSpeed, modifier = Modifier.weight(1f).height(targetSize)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Speed, contentDescription = "سرعت پخش", tint = Color.White)
                 Spacer(Modifier.width(2.dp))
                 Text(OsBidiText.isolateLtr("${speed}×"), color = Color.White, style = MaterialTheme.typography.labelSmall)
             }
         }
-        IconButton(onClick = onOpenTracks, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+        IconButton(onClick = onOpenTracks, modifier = Modifier.weight(1f).height(targetSize)) {
             Icon(Icons.Outlined.Audiotrack, contentDescription = "ترک‌ها", tint = Color.White)
         }
-        IconButton(onClick = onOpenSubtitles, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+        IconButton(onClick = onOpenSubtitles, modifier = Modifier.weight(1f).height(targetSize)) {
             Icon(Icons.Outlined.Subtitles, contentDescription = "زیرنویس", tint = Color.White)
         }
-        IconButton(onClick = onCreateSubtitles, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+        IconButton(onClick = onCreateSubtitles, modifier = Modifier.weight(1f).height(targetSize)) {
             Icon(Icons.Outlined.Mic, contentDescription = "ساخت زیرنویس خودکار", tint = Color.White)
         }
     }
@@ -535,6 +609,21 @@ private fun CompactNowPlaying(
             Spacer(Modifier.width(6.dp))
             Text("ساخت زیرنویس خودکار برای همین ویدیو", color = OsPalette.textPrimary)
         }
+        if (ui.sleepTimerLabel != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                    .clickable { onOpenSheet(PlayerSheetKind.SLEEP) },
+                shape = MaterialTheme.shapes.small,
+                color = OsPalette.accentContainer
+            ) {
+                Text(
+                    ui.sleepTimerLabel,
+                    color = OsPalette.textPrimary,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -543,6 +632,7 @@ private fun CompactNowPlaying(
             ToolTile(Icons.Outlined.Audiotrack, "ترک‌ها", { onOpenSheet(PlayerSheetKind.TRACKS) }, Modifier.weight(1f))
             ToolTile(Icons.Outlined.Subtitles, "زیرنویس", { onOpenSheet(PlayerSheetKind.SUBTITLES) }, Modifier.weight(1f))
             ToolTile(Icons.AutoMirrored.Outlined.VolumeUp, "صدا", { onOpenSheet(PlayerSheetKind.AUDIO) }, Modifier.weight(1f))
+            ToolTile(Icons.Outlined.Bedtime, "خواب", { onOpenSheet(PlayerSheetKind.SLEEP) }, Modifier.weight(1f))
             ToolTile(Icons.Outlined.Info, "جزئیات", { onOpenSheet(PlayerSheetKind.DETAILS) }, Modifier.weight(1f))
         }
     }
@@ -721,6 +811,11 @@ private fun VideoSurface(
                 useController = !ui.controlsLocked
                 resizeMode = ui.resizeMode
                 isInteractionLocked = ui.controlsLocked
+                allowSwipeSeek = ui.gestureMode.allowsSwipeSeek
+                allowVerticalGestures = ui.gestureMode.allowsVerticalGestures
+                allowDoubleTapSeek = ui.gestureMode.allowsDoubleTapSeek
+                keepScreenOn = ui.keepScreenOn
+                controllerShowTimeoutMs = if (ui.autoHideControls) 4_000 else 0
                 applySubtitleAppearance(ui.subtitleAppearance)
                 this.onControllerVisibilityChanged = onControllerVisibilityChanged
             }
@@ -730,6 +825,11 @@ private fun VideoSurface(
             view.useController = !ui.controlsLocked
             view.resizeMode = ui.resizeMode
             view.isInteractionLocked = ui.controlsLocked
+            view.allowSwipeSeek = ui.gestureMode.allowsSwipeSeek
+            view.allowVerticalGestures = ui.gestureMode.allowsVerticalGestures
+            view.allowDoubleTapSeek = ui.gestureMode.allowsDoubleTapSeek
+            view.keepScreenOn = ui.keepScreenOn
+            view.controllerShowTimeoutMs = if (ui.autoHideControls) 4_000 else 0
             view.applySubtitleAppearance(ui.subtitleAppearance)
             view.onControllerVisibilityChanged = onControllerVisibilityChanged
         }
@@ -745,8 +845,10 @@ private fun FullscreenPlayer(
     onOrientation: (PlayerOrientationMode) -> Unit,
     onExitFullscreen: () -> Unit,
     onSeekGesture: (String) -> Unit,
+    onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var sleepOpen by remember { mutableStateOf(false) }
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         VideoSurface(
             player = player,
@@ -775,6 +877,46 @@ private fun FullscreenPlayer(
             onExitFullscreen = onExitFullscreen,
             modifier = Modifier.align(Alignment.TopEnd)
         )
+        if (!ui.controlsLocked) {
+            Row(
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { sleepOpen = true },
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Icon(Icons.Outlined.Bedtime, contentDescription = "تایمر خواب", tint = Color.White)
+                }
+                if (ui.sleepTimerLabel != null) {
+                    Text(
+                        ui.sleepTimerLabel,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xAA11111A))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+        if (sleepOpen) {
+            PlayerSheet("تایمر خواب", { sleepOpen = false }) {
+                SleepTimerPanel(
+                    activeOption = ui.sleepTimerOption,
+                    activeLabel = ui.sleepTimerLabel,
+                    onSelect = {
+                        onSleepTimer(it)
+                        sleepOpen = false
+                    },
+                    onCancel = {
+                        onSleepTimer(null)
+                        sleepOpen = false
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -837,6 +979,50 @@ private fun SubtitleTimingCard(
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )
+        }
+    }
+}
+
+
+@Composable
+private fun SleepTimerPanel(
+    activeOption: SleepTimerOption?,
+    activeLabel: String?,
+    onSelect: (SleepTimerOption) -> Unit,
+    onCancel: () -> Unit
+) {
+    Text(
+        "پخش بعد از زمان انتخاب‌شده به‌آرامی متوقف می‌شود تا باتری و خواب تو حفظ شود.",
+        color = OsPalette.textMuted,
+        style = MaterialTheme.typography.bodySmall
+    )
+    SleepTimerOption.entries.chunked(2).forEach { rowOptions ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            rowOptions.forEach { option ->
+                Box(Modifier.weight(1f)) {
+                    OsFilterChip(
+                        text = option.label,
+                        selected = option == activeOption,
+                        onClick = { onSelect(option) }
+                    )
+                }
+            }
+            if (rowOptions.size == 1) {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+    if (activeOption != null) {
+        Text(
+            activeLabel ?: "تایمر خواب فعال است",
+            color = OsPalette.accent,
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+            Text("لغو تایمر خواب")
         }
     }
 }

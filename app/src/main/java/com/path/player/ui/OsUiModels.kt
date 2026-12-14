@@ -74,7 +74,19 @@ internal data class PlayerUiState(
     val seekFeedback: String?,
     val queueSize: Int,
     val queueIndex: Int,
-    val queueLimitNotice: Boolean = false
+    val queueLimitNotice: Boolean = false,
+    val playbackProfile: com.path.player.feature.player.PlaybackProfile =
+        com.path.player.feature.player.PlaybackProfile.MOVIE,
+    val seekStepMs: Long = 10_000L,
+    val sleepTimerLabel: String? = null,
+    val sleepTimerOption: com.path.player.feature.player.SleepTimerOption? = null,
+    val controlScale: com.path.player.feature.player.OsPlayerControlScale =
+        com.path.player.feature.player.OsPlayerControlScale.STANDARD,
+    val gestureMode: com.path.player.feature.player.OsGestureMode =
+        com.path.player.feature.player.OsGestureMode.ALL,
+    val oneHandMode: Boolean = false,
+    val autoHideControls: Boolean = true,
+    val keepScreenOn: Boolean = true
 ) {
     val hasMedia: Boolean get() = mediaUri != null
     val supportsTimingOffset: Boolean get() = subtitleSource?.supportsTimingOffset == true

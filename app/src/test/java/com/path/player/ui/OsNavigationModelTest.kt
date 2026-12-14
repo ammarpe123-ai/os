@@ -8,19 +8,22 @@ import org.junit.Test
 
 class OsNavigationModelTest {
     @Test
-    fun `phone navigation exposes four primary tabs plus overflow`() {
-        assertEquals(4, OsNavigationModel.primaryDestinations.size)
+    fun `phone navigation exposes three primary tabs plus overflow`() {
+        assertEquals(3, OsNavigationModel.primaryDestinations.size)
         assertEquals(
             listOf(
                 OsMainDestination.HOME,
                 OsMainDestination.LIBRARY,
-                OsMainDestination.FOLDERS,
                 OsMainDestination.STUDIO
             ),
             OsNavigationModel.primaryDestinations
         )
         assertEquals(
-            listOf(OsMainDestination.PLAYLISTS, OsMainDestination.SETTINGS),
+            listOf(
+                OsMainDestination.FOLDERS,
+                OsMainDestination.PLAYLISTS,
+                OsMainDestination.SETTINGS
+            ),
             OsNavigationModel.overflowDestinations
         )
     }

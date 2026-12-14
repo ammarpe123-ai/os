@@ -44,6 +44,17 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   never claim translation. UI entry point: `ui/studio/AutoSubtitlePanel.kt`.
 - Persian strings are inline and the app is RTL. Use `OsBidiText` for clocks, sizes and
   technical values so LTR runs stay intact.
+- OS 3.0 personalization lives in `feature/player/PlayerBehaviorPreferences.kt` (control
+  scale, gesture mode, one-hand, auto-hide, keep-screen-on; SharedPreferences
+  `os_player_behavior`), `PlaybackProfile.kt` (movie/series/learning/custom) and
+  `SleepTimer.kt` (pure policy + wall-clock countdown in `MainActivity`). First-run guidance
+  is `feature/onboarding/OnboardingModel.kt` (`os_onboarding`). Every toggle is applied to
+  real `PlayerView`/`OsGesturePlayerView` behavior in `ui/PlayerScreen.kt`.
+- Library duplicate detection is `library/DuplicateDetector.kt`; the library filter and
+  reclaimable-size summary consume it in `ui/LibraryScreen.kt`.
+- `studio/TranscriptInsights.kt` derives chapters and silence spans only from existing cue
+  timing. Do not add generated summaries or language detection unless a real offline engine
+  backs them.
 
 ## Conventions
 

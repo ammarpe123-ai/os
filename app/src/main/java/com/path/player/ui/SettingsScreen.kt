@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -72,6 +74,10 @@ import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsThemeMode
 import com.path.player.designsystem.osColors
 import com.path.player.feature.player.PlayerOrientationMode
+import com.path.player.feature.player.OsGestureMode
+import com.path.player.feature.player.OsPlayerControlScale
+import com.path.player.feature.player.PlaybackProfile
+import com.path.player.feature.player.PlayerBehaviorPreferences
 import com.path.player.services.OnlineSubtitleSearchPanel
 import com.path.player.services.OsSpeechRecognitionPanel
 import com.path.player.services.OsSubtitleTranslationPanel
@@ -112,6 +118,8 @@ internal fun SettingsScreen(
     onDownloadSubtitle: (String, ByteArray) -> Unit,
     onSaveTranslatedSubtitle: (String, ByteArray) -> Unit,
     onSaveTranscript: (String, ByteArray) -> Unit,
+    personalization: OsPersonalizationState,
+    personalizationActions: OsPersonalizationActions,
     modifier: Modifier = Modifier
 ) {
     var onlineExpanded by remember { mutableStateOf(false) }
@@ -267,6 +275,35 @@ internal fun SettingsScreen(
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+
+        item {
+            PlayerBehaviorCard(
+                behavior = personalization.playerBehavior,
+                profile = personalization.playbackProfile,
+                onBehaviorChange = personalizationActions.onPlayerBehaviorChange,
+                onProfileChange = personalizationActions.onProfileChange
+            )
+        }
+
+        item {
+            OsSectionCard(
+                title = "راهنمای شروع سریع",
+                subtitle = "نکته‌های کتابخانه، پخش و زیرنویس را دوباره ببین",
+                icon = Icons.Outlined.Info
+            ) {
+                Text(
+                    "اگر راهنما را بستی، از اینجا می‌توانی کارت شروع سریع را در خانه دوباره فعال کنی.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(
+                    onClick = personalizationActions.onResetOnboarding,
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Text("نمایش دوبارهٔ راهنما")
+                }
             }
         }
 
@@ -551,5 +588,110 @@ private fun RecoveryHistoryCard(events: List<PlaybackRecoveryEvent>) {
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+}
+
+@Composable
+private fun PlayerBehaviorCard(
+    behavior: PlayerBehaviorPreferences,
+    profile: PlaybackProfile,
+    onBehaviorChange: (PlayerBehaviorPreferences) -> Unit,
+    onProfileChange: (PlaybackProfile) -> Unit
+) {
+    OsSectionCard(
+        title = "تجربهٔ پخش",
+        subtitle = "پروفایل، اندازهٔ کنترل‌ها و حرکت‌های صفحه",
+        icon = Icons.Outlined.Speed
+    ) {
+        Text("پروفایل پخش", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        ) {
+            PlaybackProfile.entries.forEach { option ->
+                OsFilterChip(
+                    text = option.label,
+                    selected = option == profile,
+                    onClick = { onProfileChange(option) }
+                )
+            }
+        }
+        Text(
+            profile.description,
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+
+        Text("اندازهٔ کنترل‌ها", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            OsPlayerControlScale.entries.forEach { scale ->
+                OsFilterChip(
+                    text = scale.label,
+                    selected = scale == behavior.controlScale,
+                    onClick = { onBehaviorChange(behavior.copy(controlScale = scale)) }
+                )
+            }
+        }
+
+        Text("حرکت‌های لمسی پخش", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        ) {
+            OsGestureMode.entries.forEach { mode ->
+                OsFilterChip(
+                    text = mode.label,
+                    selected = mode == behavior.gestureMode,
+                    onClick = { onBehaviorChange(behavior.copy(gestureMode = mode)) }
+                )
+            }
+        }
+        Text(
+            behavior.gestureMode.description,
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+
+        OsSettingRow(
+            icon = Icons.Outlined.Settings,
+            title = "حالت یک‌دستی",
+            subtitle = "کنترل‌های اصلی بزرگ‌تر می‌شوند تا با یک دست راحت‌تر لمس شوند",
+            trailing = {
+                Switch(
+                    checked = behavior.oneHandMode,
+                    onCheckedChange = { onBehaviorChange(behavior.copy(oneHandMode = it)) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = OsPalette.accent)
+                )
+            }
+        )
+        OsSettingRow(
+            icon = Icons.Outlined.Settings,
+            title = "پنهان‌شدن خودکار کنترل‌ها",
+            subtitle = "کنترل‌ها بعد از چند ثانیه محو می‌شوند تا تصویر باز بماند",
+            trailing = {
+                Switch(
+                    checked = behavior.autoHideControls,
+                    onCheckedChange = { onBehaviorChange(behavior.copy(autoHideControls = it)) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = OsPalette.accent)
+                )
+            }
+        )
+        OsSettingRow(
+            icon = Icons.Outlined.Settings,
+            title = "روشن ماندن صفحه هنگام پخش",
+            subtitle = "در حین پخش، صفحهٔ گوشی خاموش نمی‌شود",
+            trailing = {
+                Switch(
+                    checked = behavior.keepScreenOn,
+                    onCheckedChange = { onBehaviorChange(behavior.copy(keepScreenOn = it)) },
+                    colors = SwitchDefaults.colors(checkedTrackColor = OsPalette.accent)
+                )
+            }
+        )
+        Text(
+            "اگر حرکت‌ها با دسترس‌پذیری یا عادت تو سازگار نیست، «بدون حرکت» را انتخاب کن؛ همهٔ کنترل‌ها با دکمه در دسترس می‌مانند.",
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }

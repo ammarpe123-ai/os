@@ -69,7 +69,23 @@ internal data class PlayerActions(
     val onAddToPlaylist: () -> Unit,
     val onSeekGesture: (String) -> Unit,
     val onPictureInPicture: () -> Unit,
-    val onCreateSubtitles: () -> Unit
+    val onCreateSubtitles: () -> Unit,
+    val onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
+    val onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit
+)
+
+/** Persisted personalization that the Home and Settings screens read. */
+internal data class OsPersonalizationState(
+    val playerBehavior: com.path.player.feature.player.PlayerBehaviorPreferences,
+    val playbackProfile: com.path.player.feature.player.PlaybackProfile,
+    val onboardingCompleted: Boolean
+)
+
+internal data class OsPersonalizationActions(
+    val onPlayerBehaviorChange: (com.path.player.feature.player.PlayerBehaviorPreferences) -> Unit,
+    val onProfileChange: (com.path.player.feature.player.PlaybackProfile) -> Unit,
+    val onDismissOnboarding: () -> Unit,
+    val onResetOnboarding: () -> Unit
 )
 
 internal data class LibraryActions(
@@ -116,6 +132,8 @@ internal fun OsAppShell(
     libraryActions: LibraryActions,
     playerActions: PlayerActions,
     studioActions: StudioActions,
+    personalization: OsPersonalizationState,
+    personalizationActions: OsPersonalizationActions,
     modifier: Modifier = Modifier,
     isInPictureInPicture: Boolean = false
 ) {
@@ -148,6 +166,8 @@ internal fun OsAppShell(
                     libraryActions = libraryActions,
                     playerActions = playerActions,
                     studioActions = studioActions,
+                    personalization = personalization,
+                    personalizationActions = personalizationActions,
                     isInPictureInPicture = isInPictureInPicture
                 )
             }
@@ -178,6 +198,8 @@ internal fun OsAppShell(
                         libraryActions = libraryActions,
                         playerActions = playerActions,
                         studioActions = studioActions,
+                        personalization = personalization,
+                        personalizationActions = personalizationActions,
                         isInPictureInPicture = isInPictureInPicture
                     )
                 }
@@ -211,6 +233,8 @@ internal fun OsAppShell(
                         libraryActions = libraryActions,
                         playerActions = playerActions,
                         studioActions = studioActions,
+                        personalization = personalization,
+                        personalizationActions = personalizationActions,
                         isInPictureInPicture = isInPictureInPicture
                     )
                 }
@@ -246,6 +270,8 @@ private fun OsDestinationContent(
     libraryActions: LibraryActions,
     playerActions: PlayerActions,
     studioActions: StudioActions,
+    personalization: OsPersonalizationState,
+    personalizationActions: OsPersonalizationActions,
     isInPictureInPicture: Boolean
 ) {
     when {
@@ -279,6 +305,8 @@ private fun OsDestinationContent(
             onSeekGesture = playerActions.onSeekGesture,
             onPictureInPicture = playerActions.onPictureInPicture,
             onCreateSubtitles = playerActions.onCreateSubtitles,
+            onSleepTimer = playerActions.onSleepTimer,
+            onProfile = playerActions.onProfile,
             pipMode = isInPictureInPicture
         )
 
@@ -308,7 +336,9 @@ private fun OsDestinationContent(
                 onToggleFavorite = libraryActions.onToggleFavorite,
                 onAddToPlaylist = libraryActions.onAddToPlaylist,
                 onRemoveHistory = libraryActions.onRemoveHistory,
-                onClearHistory = libraryActions.onClearHistory
+                onClearHistory = libraryActions.onClearHistory,
+                onboardingVisible = !personalization.onboardingCompleted,
+                onDismissOnboarding = personalizationActions.onDismissOnboarding
             )
 
             OsMainDestination.STUDIO -> StudioScreen(
@@ -377,7 +407,9 @@ private fun OsDestinationContent(
                 onOpenHistory = libraryActions.onOpenHistory,
                 onDownloadSubtitle = libraryActions.onDownloadSubtitle,
                 onSaveTranslatedSubtitle = libraryActions.onSaveTranslatedSubtitle,
-                onSaveTranscript = libraryActions.onSaveTranscript
+                onSaveTranscript = libraryActions.onSaveTranscript,
+                personalization = personalization,
+                personalizationActions = personalizationActions
             )
             }
         }

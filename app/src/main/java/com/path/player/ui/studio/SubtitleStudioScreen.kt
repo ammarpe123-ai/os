@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -56,6 +58,7 @@ import com.path.player.library.LibraryVideo
 import com.path.player.studio.SubtitleStudioEditor
 import com.path.player.studio.StudioStore
 import com.path.player.studio.TranscriptImport
+import com.path.player.studio.TranscriptInsights
 import com.path.player.studio.TranscriptSource
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
@@ -94,6 +97,9 @@ internal fun SubtitleStudioScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var pendingExport by remember { mutableStateOf<String?>(null) }
+    val chapters = remember(cues) { TranscriptInsights.chapters(cues) }
+    val silences = remember(cues) { TranscriptInsights.silences(cues) }
+    val speechDuration = remember(cues) { TranscriptInsights.speechDurationMs(cues) }
 
     fun persist(updated: List<SubtitleCue>, message: String? = null) {
         val video = selectedVideo ?: return
@@ -391,6 +397,44 @@ internal fun SubtitleStudioScreen(
                         modifier = Modifier.weight(1f)
                     )
                     Text("${filtered.size}", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (cues.size >= 2 && selectedVideo != null) {
+                item {
+                    StudioCard {
+                        Text(
+                            "فصل‌بندی و سکوت — کاملاً روی دستگاه",
+                            color = OsPalette.textPrimary,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            "${chapters.size} فصل از روی مکث‌های بلند • ${silences.size} بازهٔ سکوت • " +
+                                "گفتار: ${formatTimestamp(speechDuration)}",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            chapters.forEachIndexed { index, chapter ->
+                                TextButton(onClick = { onJumpTo(selectedVideo, chapter.startMs) }) {
+                                    Text(
+                                        "${index + 1}. ${chapter.title}",
+                                        color = OsPalette.accent,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "این تحلیل فقط از زمان‌بندی زیرنویس ساخته می‌شود؛ متن، خلاصه یا زبان حدس زده نمی‌شود.",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
             if (validation.warnings.isNotEmpty()) {

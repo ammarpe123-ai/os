@@ -76,11 +76,11 @@ internal object OsNavigationModel {
     val primaryDestinations: List<OsMainDestination> = listOf(
         OsMainDestination.HOME,
         OsMainDestination.LIBRARY,
-        OsMainDestination.FOLDERS,
         OsMainDestination.STUDIO
     )
 
     val overflowDestinations: List<OsMainDestination> = listOf(
+        OsMainDestination.FOLDERS,
         OsMainDestination.PLAYLISTS,
         OsMainDestination.SETTINGS
     )

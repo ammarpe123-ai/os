@@ -10,7 +10,8 @@ internal data class PlaybackUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val isPlaying: Boolean = false,
-    val isBuffering: Boolean = false
+    val isBuffering: Boolean = false,
+    val hasEnded: Boolean = false
 ) {
     fun normalized(): PlaybackUiState {
         val duration = durationMs.coerceAtLeast(0L)
@@ -25,7 +26,8 @@ internal data class PlaybackUiState(
                 positionMs = player.currentPosition,
                 durationMs = player.duration.takeIf { it > 0L } ?: 0L,
                 isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING
+                isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                hasEnded = player.playbackState == Player.STATE_ENDED
             ).normalized()
     }
 }
