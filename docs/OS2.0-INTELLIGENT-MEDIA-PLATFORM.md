@@ -274,9 +274,21 @@ The verified run URL, artifact URL and SHA-256 are recorded in the pull request 
 the final delivery message. GitHub Actions artifacts require a signed-in GitHub session
 to download. No GitHub Release is created.
 
+### 9.1 Signing and update compatibility
+
+The APK is **debug-signed**. GitHub Actions creates a fresh Android debug keystore for
+each run, so APKs from different CI runs have different signing certificates and are not
+update-compatible with each other. The CI APK also may not upgrade a release-signed OS 1.0
+install. Before uninstalling an older build, export a backup from **Studio → پشتیبان و
+بازیابی**. After installing this APK, restore the backup and re-import the Vosk model
+(models are not included in backups). A stable release keystore was not added because
+that requires an explicit key/secret decision.
+
 ## 10. QA checklist
 
-- [ ] Fresh install and upgrade from OS 1.0 keep library/history/favorites.
+- [ ] Fresh install works; if upgrading in place, confirm the signing key matches.
+- [ ] If the signing key differs, export a backup, uninstall, install, restore, and confirm
+      library/history/favorites.
 - [ ] Studio tab opens; all hub cards navigate and back returns to the hub.
 - [ ] Download a Vosk ZIP, verify its SHA-256 externally, import it, and confirm the
       displayed installed size and extracted-tree SHA-256.
@@ -338,5 +350,8 @@ to download. No GitHub Release is created.
 - Existing transcripts remain valid. New offline transcripts use the existing
   `VideoTranscript` format with `TranscriptSource.LOCAL_ASR`.
 - Backup schema 1 is accepted; unknown/future schema versions are rejected before writing.
-- Application ID and signing identity are unchanged, so an OS 1.0 install can be upgraded
-  in place.
+- The application ID is unchanged. An in-place upgrade requires the **same signing key**
+  as the installed build. The CI debug APK uses a per-run debug key, so it may not upgrade
+  a release-signed OS 1.0 install or an APK from another CI run. In that case, export a
+  backup, uninstall, install, restore, and re-import the Vosk model. A production in-place
+  upgrade needs a stable release keystore, which this debug delivery does not add.
