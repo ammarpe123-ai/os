@@ -180,7 +180,7 @@ internal fun AiStudioScreen(
                     transcriptRevision++
                     onChanged()
                 }
-                TranscriptionService.resetState()
+                // Keep Completed observable so the player can attach the new subtitle.
             }
             is TranscriptionUiState.Failed -> {
                 if (value.mediaUri == selectedVideo?.uri) error = value.message
@@ -210,7 +210,13 @@ internal fun AiStudioScreen(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
-                TranscriptionService.start(context, video.uri, model.id, resume)
+                TranscriptionService.start(
+                    context = context,
+                    mediaUri = video.uri,
+                    modelId = model.id,
+                    resume = resume,
+                    languageTag = model.languageTag
+                )
             }
         }
     }

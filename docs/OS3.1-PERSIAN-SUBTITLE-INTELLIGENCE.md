@@ -185,7 +185,8 @@ The generated subtitle is attached to the actual Media3 item, not only listed in
    `startPlayback(..., subtitleUri = attached.toUri(), subtitleSource = attached.descriptor(),
    forceSubtitleVisible = true, attachStoredSubtitle = false)` when the player is on the same
    media. A `LaunchedEffect` observes `TranscriptionService.state` and invokes this on
-   `Completed`.
+   `Completed`. Both `AutoSubtitlePanel` and `AiStudioScreen` keep the `Completed` state
+   observable so the player collector can attach the new subtitle.
 3. `MainActivity.startPlayback` builds `MediaItem.SubtitleConfiguration` with the real MIME type
    and `languageTag`, and sets it on the `MediaItem`. Queue items also receive their stored
    subtitle configuration.
@@ -267,7 +268,7 @@ Final command:
   :app:assembleRelease :app:assembleDebugAndroidTest
 ```
 
-Result: **BUILD SUCCESSFUL in 2m 35s** (144 actionable tasks).
+Result: **BUILD SUCCESSFUL in 2m 23s** (144 actionable tasks).
 
 | Check | Result |
 |---|---|
@@ -282,8 +283,8 @@ Result: **BUILD SUCCESSFUL in 2m 35s** (144 actionable tasks).
 Artifacts (SHA-256):
 
 ```text
-8ce1b3ff4c96825fa7fa311ef02da88468918f9f2cf4bd525356f92941db0e3d  app/build/outputs/apk/debug/app-debug.apk (43,846,631 bytes)
-c90fda2607e201fb8d9b65b82b9e60aa1de955812446537a8b9b69eeafb6939c  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,481 bytes)
+2afef908e70c44d120fdc619b950dad16ef2ee61f277d82a0a6b8e6f7d3fa16f  app/build/outputs/apk/debug/app-debug.apk (43,846,764 bytes)
+c1314dd9874e223a62a06d80f61dd62b4376f64374a3de5fc9654c4710bc95b5  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,481 bytes)
 15520ca0e80ef9cf13737535665fdbd7c126869ffbe86c5d06d303814804bc0c  app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk (1,025,720 bytes)
 ```
 
