@@ -276,12 +276,16 @@ class StudioStore(context: Context) {
         put("languageTag", transcript.languageTag)
         put("source", transcript.source.name)
         put("updatedAtMs", transcript.updatedAtMs)
+        transcript.providerId?.let { put("providerId", it) }
+        transcript.modelId?.let { put("modelId", it) }
         put("cues", JSONArray().apply {
             transcript.cues.forEach { cue ->
                 put(JSONObject().apply {
                     put("startMs", cue.startMs)
                     put("endMs", cue.endMs)
                     put("text", cue.text)
+                    cue.rawText?.let { put("rawText", it) }
+                    cue.confidence?.let { put("confidence", it.toDouble()) }
                 })
             }
         })
@@ -295,7 +299,13 @@ class StudioStore(context: Context) {
             TranscriptCue(
                 startMs = item.getLong("startMs"),
                 endMs = item.getLong("endMs"),
-                text = item.getString("text")
+                text = item.getString("text"),
+                rawText = item.optStringOrNull("rawText"),
+                confidence = if (item.has("confidence") && !item.isNull("confidence")) {
+                    item.optDouble("confidence").toFloat().coerceIn(0f, 1f)
+                } else {
+                    null
+                }
             )
         }
         return VideoTranscript(
@@ -304,7 +314,9 @@ class StudioStore(context: Context) {
             cues = cues,
             source = runCatching { TranscriptSource.valueOf(root.optString("source")) }
                 .getOrDefault(TranscriptSource.IMPORTED),
-            updatedAtMs = root.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+            updatedAtMs = root.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
+            providerId = root.optStringOrNull("providerId"),
+            modelId = root.optStringOrNull("modelId")
         )
     }
 

@@ -57,10 +57,14 @@ import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.SubtitleStudioEditor
 import com.path.player.studio.StudioStore
+import com.path.player.studio.TranscriptCue
 import com.path.player.studio.TranscriptImport
 import com.path.player.studio.TranscriptInsights
+import com.path.player.studio.TranscriptProvenance
 import com.path.player.studio.TranscriptSource
 import com.path.player.studio.VideoTranscript
+import com.path.player.studio.asr.AsrEngineId
+import com.path.player.studio.asr.AsrLanguagePolicy
 import com.path.player.studio.formatTimestamp
 import com.path.player.studio.parseTimestampInput
 import com.path.player.subtitles.SubtitleCue
@@ -90,6 +94,9 @@ internal fun SubtitleStudioScreen(
     var cues by remember(videoKey) {
         mutableStateOf(selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList())
     }
+    val currentTranscript = remember(videoKey, cues) {
+        selectedVideo?.let { store.transcript(it.uri) }
+    }
     var offsetMs by remember { mutableIntStateOf(0) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
     var textDraft by remember { mutableStateOf("") }
@@ -112,12 +119,16 @@ internal fun SubtitleStudioScreen(
             notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
             return
         }
-        val transcript = VideoTranscript.fromDocument(
+        val existing = store.transcript(video.uri)
+        val entries = TranscriptProvenance.merge(existing?.cues.orEmpty(), updated)
+        val transcript = VideoTranscript(
             mediaUri = video.uri,
-            languageTag = "und",
-            cues = updated,
-            source = TranscriptSource.MANUAL,
-            updatedAtMs = System.currentTimeMillis()
+            languageTag = existing?.languageTag ?: "und",
+            cues = entries,
+            source = existing?.source ?: TranscriptSource.MANUAL,
+            updatedAtMs = System.currentTimeMillis(),
+            providerId = existing?.providerId,
+            modelId = existing?.modelId
         )
         store.saveTranscript(transcript)
         cues = updated
@@ -186,6 +197,9 @@ internal fun SubtitleStudioScreen(
         if (normalized.isBlank()) cues.withIndex().toList()
         else cues.withIndex().filter { it.value.text.contains(normalized, ignoreCase = true) }
     }
+    val engineName = currentTranscript?.providerId?.let { providerId ->
+        AsrEngineId.entries.firstOrNull { it.providerId == providerId }?.displayName
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -198,6 +212,57 @@ internal fun SubtitleStudioScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { StudioSubHeader("Subtitle Studio", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+        currentTranscript?.let { transcript ->
+            if (transcript.providerId != null || transcript.hasRawText || transcript.lowConfidenceCueCount > 0) {
+                item {
+                    StudioCard {
+                        Text(
+                            "منشأ رونویسی",
+                            color = OsPalette.textPrimary,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            "موتور: ${engineName ?: transcript.providerId ?: "نامشخص"} • مدل: ${transcript.modelId ?: "نامشخص"}",
+                            color = OsPalette.textSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "زبان: ${AsrLanguagePolicy.displayName(AsrLanguagePolicy.languageOf(transcript.languageTag))} (${transcript.languageTag})",
+                            color = OsPalette.textSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (transcript.hasRawText) {
+                            Text(
+                                "یکسان‌سازی نویسه‌های فارسی روی متن نمایش اعمال شده و متن خام موتور جداگانه حفظ شده است.",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (transcript.lowConfidenceCueCount > 0) {
+                            Text(
+                                "${transcript.lowConfidenceCueCount} دیالوگ با اطمینان کمتر از ۶۰٪؛ این موارد را بازبینی کن.",
+                                color = OsPalette.warning,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        transcript.cues.filter { it.rawText != null }.take(2).forEach { cue ->
+                            Text(
+                                "خام: ${cue.rawText}",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            "این اطلاعات فقط از خروجی واقعی موتور می‌آید؛ هیچ کلمه‌ای بازسازی یا حدس زده نمی‌شود.",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
         if (attachmentVersions.isNotEmpty()) {
             item {
                 StudioCard {
@@ -407,6 +472,26 @@ internal fun SubtitleStudioScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 minLines = 2
                             )
+                            val rawCue = currentTranscript?.cues
+                                ?.firstOrNull { it.startMs == cue.startMs && it.text == cue.text }
+                            rawCue?.rawText?.let { raw ->
+                                Text(
+                                    "متن خام موتور: $raw",
+                                    color = OsPalette.textMuted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            rawCue?.confidence?.let { confidence ->
+                                Text(
+                                    "اطمینان موتور: ${(confidence * 100).toInt()}٪",
+                                    color = if (confidence < TranscriptCue.LOW_CONFIDENCE_THRESHOLD) {
+                                        OsPalette.warning
+                                    } else {
+                                        OsPalette.textMuted
+                                    },
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
                                     onClick = {
@@ -570,6 +655,15 @@ internal fun SubtitleStudioScreen(
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )
+                            val engineCue = currentTranscript?.cues
+                                ?.firstOrNull { it.startMs == cue.startMs && it.text == cue.text }
+                            if (engineCue?.isLowConfidence == true) {
+                                Text(
+                                    "اطمینان کم • ${((engineCue.confidence ?: 0f) * 100).toInt()}٪",
+                                    color = OsPalette.warning,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                             Text(
                                 cue.text,
                                 color = OsPalette.textPrimary,

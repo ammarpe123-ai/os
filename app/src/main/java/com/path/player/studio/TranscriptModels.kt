@@ -13,12 +13,23 @@ enum class TranscriptSource { IMPORTED, MANUAL, LOCAL_ASR, REMOTE_ASR }
 data class TranscriptCue(
     val startMs: Long,
     val endMs: Long,
-    val text: String
+    val text: String,
+    /** Engine output before Persian normalization; null when it was identical or absent. */
+    val rawText: String? = null,
+    /** Engine confidence for this cue; null when the engine reports none. */
+    val confidence: Float? = null
 ) {
     init {
         require(startMs >= 0L) { "Transcript cue start cannot be negative." }
         require(endMs > startMs) { "Transcript cue end must follow its start." }
         require(text.isNotBlank()) { "Transcript cue text cannot be blank." }
+        require(confidence == null || confidence in 0f..1f) { "Confidence must be within 0..1." }
+    }
+
+    val isLowConfidence: Boolean get() = confidence != null && confidence < LOW_CONFIDENCE_THRESHOLD
+
+    companion object {
+        const val LOW_CONFIDENCE_THRESHOLD = 0.6f
     }
 }
 
@@ -27,7 +38,11 @@ data class VideoTranscript(
     val languageTag: String,
     val cues: List<TranscriptCue>,
     val source: TranscriptSource,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    /** ASR engine that produced this transcript, when known. */
+    val providerId: String? = null,
+    /** Installed model identifier that produced this transcript, when known. */
+    val modelId: String? = null
 ) {
     init {
         require(mediaUri.isNotBlank()) { "Transcript media URI cannot be blank." }
@@ -40,8 +55,15 @@ data class VideoTranscript(
 
     val isUsable: Boolean get() = cues.isNotEmpty()
 
+    val hasRawText: Boolean get() = cues.any { it.rawText != null && it.rawText != it.text }
+
+    val lowConfidenceCueCount: Int get() = cues.count { it.isLowConfidence }
+
     fun toSubtitleCues(): List<SubtitleCue> =
         cues.map { SubtitleCue(it.startMs, it.endMs, it.text) }
+
+    fun toRawSubtitleCues(): List<SubtitleCue> =
+        cues.map { SubtitleCue(it.startMs, it.endMs, it.rawText ?: it.text) }
 
     companion object {
         fun fromDocument(
@@ -49,15 +71,66 @@ data class VideoTranscript(
             languageTag: String,
             cues: List<SubtitleCue>,
             source: TranscriptSource,
-            updatedAtMs: Long
-        ): VideoTranscript = VideoTranscript(
-            mediaUri = mediaUri,
-            languageTag = languageTag,
-            cues = cues.sortedBy { it.startMs }
-                .map { TranscriptCue(it.startMs, it.endMs, it.text) },
-            source = source,
-            updatedAtMs = updatedAtMs
-        )
+            updatedAtMs: Long,
+            rawCues: List<SubtitleCue> = cues,
+            cueConfidence: List<Float> = emptyList(),
+            providerId: String? = null,
+            modelId: String? = null
+        ): VideoTranscript {
+            require(rawCues.size == cues.size) { "Raw and normalized cues must align." }
+            require(cueConfidence.isEmpty() || cueConfidence.size == cues.size) {
+                "Cue confidence must align with the cue list."
+            }
+            val entries = cues.mapIndexed { index, cue ->
+                TranscriptCue(
+                    startMs = cue.startMs,
+                    endMs = cue.endMs,
+                    text = cue.text,
+                    rawText = rawCues[index].text.takeIf { it != cue.text },
+                    confidence = cueConfidence.getOrNull(index)
+                )
+            }.sortedBy { it.startMs }
+            return VideoTranscript(
+                mediaUri = mediaUri,
+                languageTag = languageTag,
+                cues = entries,
+                source = source,
+                updatedAtMs = updatedAtMs,
+                providerId = providerId,
+                modelId = modelId
+            )
+        }
+    }
+}
+
+/**
+ * Rebuilds edited cues while keeping ASR provenance.
+ *
+ * Timing-only edits (offset shift, end trim) keep raw text and confidence.
+ * A changed text drops both because they no longer describe the displayed cue.
+ * Same-size edits match by position; structural edits (insert/delete/merge/split)
+ * fall back to an exact start+text match for the untouched cues.
+ */
+object TranscriptProvenance {
+    fun merge(previous: List<TranscriptCue>, updated: List<SubtitleCue>): List<TranscriptCue> {
+        val sortedUpdated = updated.sortedBy { it.startMs }
+        val sortedPrevious = previous.sortedBy { it.startMs }
+        val positional = sortedPrevious.size == sortedUpdated.size
+        val exact = previous.associateBy { it.startMs to it.text }
+        return sortedUpdated.mapIndexed { index, cue ->
+            val prior = if (positional) {
+                sortedPrevious[index].takeIf { it.text == cue.text }
+            } else {
+                exact[cue.startMs to cue.text]
+            }
+            TranscriptCue(
+                startMs = cue.startMs,
+                endMs = cue.endMs,
+                text = cue.text,
+                rawText = prior?.rawText,
+                confidence = prior?.confidence
+            )
+        }
     }
 }
 

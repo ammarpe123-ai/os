@@ -8,8 +8,11 @@
 
 > **Implementation status (2026-12-14):** This document remains the architecture baseline.
 > A first real offline ASR slice is now implemented with Vosk (Apache-2.0) and documented in
-> `docs/OS2.0-INTELLIGENT-MEDIA-PLATFORM.md`. Translation, language identification,
-> diarization, VAD and cloud routes remain unimplemented and are not claimed.
+> `docs/OS2.0-INTELLIGENT-MEDIA-PLATFORM.md`. OS 3.1 adds Persian text normalization,
+> language/model mismatch guards, provenance-preserving cue edits and WER/CER tooling; see
+> `docs/OS3.1-PERSIAN-SUBTITLE-INTELLIGENCE.md`. Whisper.cpp remains unavailable and is
+> reported as experimental, not runnable. Translation, language identification, diarization,
+> VAD and cloud routes remain unimplemented and are not claimed.
 
 ---
 

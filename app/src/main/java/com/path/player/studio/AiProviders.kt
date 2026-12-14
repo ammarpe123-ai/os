@@ -2,6 +2,7 @@ package com.path.player.studio
 
 import android.content.Context
 import com.path.player.studio.asr.AsrWord
+import com.path.player.studio.asr.PersianNormalizationChange
 import com.path.player.studio.asr.VoskRuntime
 import com.path.player.studio.asr.VoskSpeechToTextProvider
 import com.path.player.subtitles.SubtitleCue
@@ -33,7 +34,13 @@ data class TranscriptionRequest(
 data class TranscriptionResult(
     val cues: List<SubtitleCue>,
     val languageTag: String,
-    val providerId: String
+    val providerId: String,
+    /** Cues before any Persian normalization; identical to [cues] when no normalization ran. */
+    val rawCues: List<SubtitleCue> = cues,
+    /** Per-cue engine confidence aligned with [cues]; empty when the engine reports none. */
+    val cueConfidence: List<Float> = emptyList(),
+    val normalizationChanges: Set<PersianNormalizationChange> = emptySet(),
+    val warnings: List<String> = emptyList()
 ) {
     init {
         require(providerId.isNotBlank()) { "Transcription provider ID cannot be blank." }
@@ -41,6 +48,11 @@ data class TranscriptionResult(
         require(cues.all { it.endMs > it.startMs && it.text.isNotBlank() }) {
             "Transcription cues must have positive timing and non-blank text."
         }
+        require(rawCues.size == cues.size) { "Raw and normalized cue lists must align." }
+        require(cueConfidence.isEmpty() || cueConfidence.size == cues.size) {
+            "Cue confidence must align with the cue list."
+        }
+        require(cueConfidence.all { it in 0f..1f }) { "Cue confidence must be within 0..1." }
     }
 }
 
