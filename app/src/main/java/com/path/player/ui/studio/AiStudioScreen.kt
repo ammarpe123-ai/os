@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -525,11 +526,13 @@ internal fun AiStudioScreen(
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف مدل", tint = OsPalette.error)
                         }
                     }
-                    Text(
-                        "SHA-256: ${model.sha256.take(16)}…",
-                        color = OsPalette.textMuted,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    SelectionContainer {
+                        Text(
+                            "SHA-256: ${model.sha256}",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                     if (!model.isRunnableByBundledRuntime) {
                         Text(
                             "این بسته با موتور همراه Vosk اجرا نمی‌شود؛ برای رونویسی یک مدل Vosk وارد کن.",

@@ -137,7 +137,9 @@ Official archive SHA-256 values for external verification:
 ```
 
 The app computes and displays the SHA-256 of the **extracted model tree**, not the ZIP.
-Use the values above to verify the downloaded ZIP independently before importing it.
+The installed-model card shows the full value; long-press it to select and copy it. It is
+a content fingerprint of the extracted files, so it differs from the official ZIP SHA-256
+above. Use the ZIP values to verify the download independently before importing it.
 The app does not verify a vendor signature and does not download or update models.
 
 ## 5. ASR implementation details
@@ -251,7 +253,7 @@ Results:
   minSdk 26, targetSdk 36, ABIs `arm64-v8a` + `armeabi-v7a`, size 42,970,478 bytes
   (~41.0 MiB).
 - Local debug APK SHA-256:
-  `26b25415f46a9db0b376320b313d83844c8f2b449ccfb32156b36743c9ae7928`.
+  `0819e6de27e55d40ec429f67b3410e4b79fec6fb79b3080f43eaf97a330a2529`.
   The CI artifact is built independently and its SHA-256 is recorded below.
 - No physical device or emulator was available. Runtime ASR, notifications, foreground
   service behavior, cancellation/resume and the UI were **not** device-QA'd.
