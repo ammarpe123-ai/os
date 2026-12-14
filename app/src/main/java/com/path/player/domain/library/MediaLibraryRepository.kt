@@ -15,4 +15,10 @@ interface MediaLibraryRepository {
     fun remove(uri: String)
 
     fun clear()
+
+    /** Restores a validated backup while preserving recorded timestamps. */
+    fun replaceAll(entries: List<MediaLibraryEntry>) {
+        clear()
+        entries.forEach(::upsert)
+    }
 }

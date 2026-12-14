@@ -65,6 +65,14 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
     }
 
     @Synchronized
+    fun replaceAll(playlists: List<LocalPlaylist>) {
+        require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
+        require(playlists.map { it.id }.distinct().size == playlists.size)
+        require(playlists.map { it.name.lowercase(java.util.Locale.ROOT) }.distinct().size == playlists.size)
+        persist(playlists)
+    }
+
+    @Synchronized
     fun delete(id: String): Boolean {
         val current = all()
         val updated = current.filterNot { it.id == id }

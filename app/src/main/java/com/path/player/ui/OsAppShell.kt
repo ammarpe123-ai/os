@@ -24,6 +24,8 @@ import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.TrackOption
 import com.path.player.library.LibraryVideo
+import com.path.player.ui.studio.StudioActions
+import com.path.player.ui.studio.StudioScreen
 
 internal data class PlayerActions(
     val onBack: () -> Unit,
@@ -49,7 +51,8 @@ internal data class PlayerActions(
     val onPrevious: () -> Unit,
     val onToggleFavorite: () -> Unit,
     val onAddToPlaylist: () -> Unit,
-    val onSeekGesture: (String) -> Unit
+    val onSeekGesture: (String) -> Unit,
+    val onPictureInPicture: () -> Unit
 )
 
 internal data class LibraryActions(
@@ -92,9 +95,11 @@ internal fun OsAppShell(
     onSelectDestination: (OsMainDestination) -> Unit,
     libraryActions: LibraryActions,
     playerActions: PlayerActions,
+    studioActions: StudioActions,
+    isInPictureInPicture: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val showBottomBar = !playerUi.isFullscreen && !isPlayerOpen && !showHistory
+    val showBottomBar = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !isInPictureInPicture
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
@@ -145,7 +150,9 @@ internal fun OsAppShell(
                     onPrevious = playerActions.onPrevious,
                     onToggleFavorite = playerActions.onToggleFavorite,
                     onAddToPlaylist = playerActions.onAddToPlaylist,
-                    onSeekGesture = playerActions.onSeekGesture
+                    onSeekGesture = playerActions.onSeekGesture,
+                    onPictureInPicture = playerActions.onPictureInPicture,
+                    pipMode = isInPictureInPicture
                 )
 
                 showHistory -> HistoryScreen(
@@ -174,6 +181,12 @@ internal fun OsAppShell(
                         onAddToPlaylist = libraryActions.onAddToPlaylist,
                         onRemoveHistory = libraryActions.onRemoveHistory,
                         onClearHistory = libraryActions.onClearHistory
+                    )
+
+                    OsMainDestination.STUDIO -> StudioScreen(
+                        state = state,
+                        playerUi = playerUi,
+                        actions = studioActions
                     )
 
                     OsMainDestination.LIBRARY -> LibraryScreen(

@@ -1,0 +1,324 @@
+package com.path.player.ui.studio
+
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.path.player.BuildConfig
+import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsPalette
+import com.path.player.data.library.SharedPreferencesLocalPlaylistStore
+import com.path.player.data.library.SharedPreferencesMediaLibraryRepository
+import com.path.player.studio.BackupCodec
+import com.path.player.studio.BackupHistoryEntry
+import com.path.player.studio.BackupMerger
+import com.path.player.studio.BackupPlaylist
+import com.path.player.studio.BackupTranscript
+import com.path.player.studio.LocalMediaMetadata
+import com.path.player.studio.OsBackup
+import com.path.player.studio.SmartCollection
+import com.path.player.studio.StudioStore
+import com.path.player.studio.VideoTranscript
+import com.path.player.ui.LibraryUiState
+import com.path.player.ui.components.OsStatusPill
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+
+@Composable
+internal fun BackupScreen(
+    state: LibraryUiState,
+    metadata: Map<String, LocalMediaMetadata>,
+    transcripts: Map<String, VideoTranscript>,
+    settings: Map<String, String>,
+    store: StudioStore,
+    onChanged: () -> Unit,
+    onRestored: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repository = remember { SharedPreferencesMediaLibraryRepository(context) }
+    val playlistStore = remember { SharedPreferencesLocalPlaylistStore(context) }
+    val favoritesPreferences = remember {
+        context.getSharedPreferences("os_library_favorites", Context.MODE_PRIVATE)
+    }
+    var pendingExport by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<OsBackup?>(null) }
+    var confirmReplace by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val content = pendingExport
+        pendingExport = null
+        if (uri != null && content != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { writeTextToUri(context, uri, content) }
+                    notice = "فایل پشتیبان ساخته شد. فایل‌های رسانه در آن کپی نشده‌اند."
+                } catch (failure: Exception) {
+                    error = failure.message ?: "ذخیرهٔ پشتیبان ناموفق بود."
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        error = null
+        notice = null
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { readBoundedText(context, uri, 25 * 1024 * 1024) }
+                pendingImport = withContext(Dispatchers.Default) { BackupCodec.decode(text) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "فایل پشتیبان معتبر نیست."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun favoritesJson(): String {
+        val favorites = favoritesPreferences.getStringSet("uris", emptySet())?.toList().orEmpty()
+        return JSONArray(favorites).toString()
+    }
+
+    fun applyBackup(backup: OsBackup, replace: Boolean) {
+        var rollback: (() -> Unit)? = null
+        runCatching {
+            val importedHistory = backup.history.map { it.toEntry() }
+            val importedPlaylists = backup.playlists.map { it.toPlaylist() }
+            val importedMetadata = backup.metadata
+            val importedTranscripts = backup.transcripts.map { it.toTranscript() }
+            val importedCollections = backup.collections
+            val currentHistory = repository.all()
+            val currentPlaylists = playlistStore.all()
+            val currentSettings = store.settings()
+            val currentMetadata = store.metadata()
+            val currentTranscripts = store.transcripts()
+            val currentCollections = store.userCollections()
+            val currentFavorites = favoritesPreferences.getStringSet("uris", emptySet()).orEmpty()
+            rollback = {
+                repository.replaceAll(currentHistory)
+                playlistStore.replaceAll(currentPlaylists)
+                store.replaceMetadata(currentMetadata.values)
+                store.replaceTranscripts(currentTranscripts.values)
+                store.replaceUserCollections(currentCollections)
+                store.replaceSettings(currentSettings)
+                favoritesPreferences.edit().putStringSet("uris", currentFavorites).apply()
+            }
+
+            val history = if (replace) importedHistory
+            else BackupMerger.mergeHistory(currentHistory, backup.history)
+            repository.replaceAll(history)
+
+            val playlists = if (replace) importedPlaylists
+            else BackupMerger.mergePlaylists(currentPlaylists, backup.playlists)
+            playlistStore.replaceAll(playlists)
+
+            val mergedMetadata = if (replace) importedMetadata.associateBy { it.mediaUri }
+            else BackupMerger.mergeMetadata(currentMetadata, importedMetadata)
+            store.replaceMetadata(mergedMetadata.values)
+
+            val mergedTranscripts = if (replace) importedTranscripts.associateBy { it.mediaUri }
+            else BackupMerger.mergeTranscripts(currentTranscripts, backup.transcripts)
+            store.replaceTranscripts(mergedTranscripts.values)
+
+            val mergedCollections = if (replace) importedCollections
+            else (currentCollections + importedCollections.filterNot { imported ->
+                currentCollections.any { it.id == imported.id }
+            }).take(30)
+            store.replaceUserCollections(mergedCollections)
+
+            val mergedSettings = if (replace) backup.settings else currentSettings + backup.settings
+            store.replaceSettings(mergedSettings)
+
+            val importedFavorites = backup.settings["favorites.uris"]
+                ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() }
+                ?.let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) } }
+                ?: emptyList()
+            val favorites = if (replace) importedFavorites.toSet() else currentFavorites + importedFavorites
+            favoritesPreferences.edit().putStringSet("uris", favorites).apply()
+
+            notice = "بازیابی انجام شد: ${history.size} تاریخچه، ${playlists.size} فهرست، ${mergedMetadata.size} فراداده، ${mergedTranscripts.size} زیرنویس."
+            pendingImport = null
+            onChanged()
+            onRestored()
+        }.onFailure { failure ->
+            runCatching { rollback?.invoke() }
+            error = failure.message ?: "بازیابی ناموفق بود؛ تلاش برای بازگردانی داده‌های قبلی انجام شد."
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = OsDimens.screenPadding,
+            end = OsDimens.screenPadding,
+            top = 8.dp,
+            bottom = 110.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { StudioSubHeader("پشتیبان و بازیابی", "فقط داده‌های محلی؛ بدون کپی فایل‌های رسانه", onBack) }
+        item {
+            StudioCard {
+                Text("خروجی پشتیبان", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "تاریخچه، فهرست‌های پخش، فرادادهٔ کاربر، زیرنویس‌های ذخیره‌شده، مجموعه‌های شخصی، علاقه‌مندی‌ها و تنظیمات استودیو در یک فایل JSON ذخیره می‌شوند.",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OsStatusPill("${state.history.size} تاریخچه")
+                    OsStatusPill("${state.playlists.size} فهرست")
+                    OsStatusPill("${transcripts.size} زیرنویس")
+                }
+                Button(
+                    onClick = {
+                        val backup = OsBackup(
+                            createdAtMs = System.currentTimeMillis(),
+                            appVersion = BuildConfig.VERSION_NAME,
+                            history = state.history.map(BackupHistoryEntry::from),
+                            playlists = state.playlists.map(BackupPlaylist::from),
+                            metadata = metadata.values.toList(),
+                            transcripts = transcripts.values.map(BackupTranscript::from),
+                            collections = store.userCollections(),
+                            settings = settings + ("favorites.uris" to favoritesJson())
+                        )
+                        runCatching { BackupCodec.encode(backup) }
+                            .onSuccess {
+                                pendingExport = it
+                                exportLauncher.launch("os-backup-${System.currentTimeMillis()}.json")
+                            }
+                            .onFailure { error = it.message }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                ) { Text("ساخت فایل پشتیبان") }
+                Text(
+                    "این فایل شامل مسیر/URI رسانه‌هاست، اما خود فایل‌های ویدیویی را کپی نمی‌کند.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        item {
+            StudioCard {
+                Text("بازیابی", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "فایل پشتیبان قبلی را انتخاب کن. قبل از هر تغییری، خلاصه نمایش داده می‌شود و می‌توانی ادغام یا جایگزینی را انتخاب کنی.",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (busy) "در حال خواندن…" else "انتخاب فایل پشتیبان") }
+            }
+        }
+        pendingImport?.let { backup ->
+            item {
+                StudioCard {
+                    Text("خلاصهٔ فایل پشتیبان", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "نسخهٔ ${backup.appVersion} • schema ${backup.schemaVersion}",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OsStatusPill("${backup.history.size} تاریخچه")
+                        OsStatusPill("${backup.playlists.size} فهرست")
+                        OsStatusPill("${backup.metadata.size} فراداده")
+                    }
+                    Text(
+                        "${backup.transcripts.size} زیرنویس • ${backup.collections.size} مجموعه",
+                        color = OsPalette.textSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { applyBackup(backup, replace = false) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.background)
+                        ) { Text("ادغام") }
+                        OutlinedButton(
+                            onClick = { confirmReplace = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("جایگزینی", color = OsPalette.error) }
+                    }
+                    TextButton(onClick = { pendingImport = null }) { Text("انصراف") }
+                }
+            }
+        }
+        error?.let { message ->
+            item { Text(message, color = OsPalette.error, style = MaterialTheme.typography.bodySmall) }
+        }
+        notice?.let { message ->
+            item { Text(message, color = OsPalette.success, style = MaterialTheme.typography.bodySmall) }
+        }
+        item {
+            Text(
+                "بازیابی نسخه‌های قدیمی‌تر با schema 1 پشتیبانی می‌شود. داده‌های ناشناخته پیش از نوشتن رد می‌شوند؛ اگر نوشتن نیمه‌کاره شکست بخورد، برنامه تلاش می‌کند وضعیت قبلی را بازگرداند.",
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+
+    if (confirmReplace && pendingImport != null) {
+        AlertDialog(
+            onDismissRequest = { confirmReplace = false },
+            title = { Text("جایگزینی کامل داده‌ها؟") },
+            text = {
+                Text(
+                    "تاریخچه، فهرست‌ها، فراداده، زیرنویس‌ها، مجموعه‌ها، علاقه‌مندی‌ها و تنظیمات فعلی با محتوای فایل پشتیبان جایگزین می‌شوند. این کار قابل بازگشت نیست."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReplace = false
+                    pendingImport?.let { applyBackup(it, replace = true) }
+                }) { Text("جایگزین کن", color = OsPalette.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReplace = false }) { Text("انصراف") }
+            }
+        )
+    }
+}

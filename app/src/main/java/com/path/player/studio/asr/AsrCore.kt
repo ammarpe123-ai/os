@@ -1,0 +1,314 @@
+package com.path.player.studio.asr
+
+import com.path.player.subtitles.SubtitleCue
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.math.sin
+
+/**
+ * One recognized word with absolute timestamps. Vosk reports word times in
+ * seconds relative to the start of the audio it was fed; the provider adds the
+ * decoded stream offset before creating these values.
+ */
+data class AsrWord(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long,
+    val confidence: Float = 1f
+) {
+    init {
+        require(text.isNotBlank()) { "ASR word text cannot be blank." }
+        require(startMs >= 0L) { "ASR word start cannot be negative." }
+        require(endMs > startMs) { "ASR word end must follow its start." }
+    }
+}
+
+/** Parses the word-timed JSON that Vosk returns when setWords(true) is enabled. */
+object VoskResultParser {
+    fun parse(json: String): List<AsrWord> {
+        if (json.isBlank()) return emptyList()
+        val root = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+        val rows = root.optJSONArray("result") ?: return emptyList()
+        val words = ArrayList<AsrWord>(rows.length())
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val text = row.optString("word").trim()
+            if (text.isEmpty() || text == "[unk]") continue
+            val start = (row.optDouble("start", -1.0) * 1000.0).roundToLong()
+            val end = (row.optDouble("end", -1.0) * 1000.0).roundToLong()
+            if (start < 0L || end <= start) continue
+            val confidence = row.optDouble("conf", 1.0).toFloat().coerceIn(0f, 1f)
+            words += AsrWord(text, start, end, confidence)
+        }
+        return words
+    }
+}
+
+/**
+ * Groups word timings into readable subtitle cues. This is deliberately a
+ * deterministic, local heuristic (pause, sentence punctuation, duration and
+ * length limits); it does not claim semantic segmentation.
+ */
+object AsrCueBuilder {
+    const val MAX_CUE_DURATION_MS = 7_000L
+    const val MAX_GAP_MS = 900L
+    const val MAX_CUE_CHARACTERS = 84
+    const val MAX_CUES = 50_000
+
+    fun build(
+        words: List<AsrWord>,
+        maxCueDurationMs: Long = MAX_CUE_DURATION_MS,
+        maxGapMs: Long = MAX_GAP_MS,
+        maxCueCharacters: Int = MAX_CUE_CHARACTERS
+    ): List<SubtitleCue> {
+        require(maxCueDurationMs in 1_000L..60_000L)
+        require(maxGapMs in 100L..10_000L)
+        require(maxCueCharacters in 16..1_000)
+        if (words.isEmpty()) return emptyList()
+
+        val cues = ArrayList<SubtitleCue>()
+        var current = ArrayList<AsrWord>(8)
+        var currentChars = 0
+
+        fun flush() {
+            if (current.isEmpty() || cues.size >= MAX_CUES) {
+                current = ArrayList(8)
+                currentChars = 0
+                return
+            }
+            val start = current.first().startMs
+            val end = maxOf(current.last().endMs, start + 200L)
+            val text = current.joinToString(" ") { it.text }.trim()
+            if (text.isNotEmpty()) cues += SubtitleCue(start, end, text)
+            current = ArrayList(8)
+            currentChars = 0
+        }
+
+        for (word in words) {
+            if (current.isNotEmpty()) {
+                val previous = current.last()
+                val gap = word.startMs - previous.endMs
+                val sentenceEnd = previous.text.lastOrNull()?.let { it in SENTENCE_ENDINGS } == true
+                val wouldExceedDuration = word.endMs - current.first().startMs > maxCueDurationMs
+                val wouldExceedCharacters = currentChars + 1 + word.text.length > maxCueCharacters
+                if (gap > maxGapMs || sentenceEnd || wouldExceedDuration || wouldExceedCharacters) {
+                    flush()
+                }
+            }
+            if (current.isEmpty()) {
+                currentChars = word.text.length
+            } else {
+                currentChars += 1 + word.text.length
+            }
+            current += word
+        }
+        flush()
+
+        return cues.mapIndexed { index, cue ->
+            val nextStart = cues.getOrNull(index + 1)?.startMs
+            val clampedEnd = if (nextStart != null && nextStart > cue.startMs) {
+                minOf(cue.endMs, nextStart)
+            } else {
+                cue.endMs
+            }
+            cue.copy(endMs = maxOf(clampedEnd, cue.startMs + 1L))
+        }
+    }
+
+    private val SENTENCE_ENDINGS = setOf('.', '!', '?', '؟', '。')
+}
+
+/** PCM encodings reported by MediaCodec; values match android.media.AudioFormat. */
+object PcmEncoding {
+    const val PCM_16BIT = 2
+    const val PCM_8BIT = 3
+    const val PCM_FLOAT = 4
+    const val PCM_24BIT = 21
+    const val PCM_32BIT = 22
+
+    fun bytesPerSample(encoding: Int): Int = when (encoding) {
+        PCM_8BIT -> 1
+        PCM_16BIT -> 2
+        PCM_24BIT -> 3
+        PCM_FLOAT, PCM_32BIT -> 4
+        else -> throw IllegalArgumentException("Unsupported PCM encoding: $encoding")
+    }
+}
+
+/** Converts interleaved PCM buffers into mono float samples in [-1, 1]. */
+object PcmCodec {
+    fun readMono(buffer: ByteBuffer, encoding: Int, channels: Int, out: FloatArray): Int {
+        require(channels in 1..8) { "Unsupported channel count." }
+        val bytesPerSample = PcmEncoding.bytesPerSample(encoding)
+        val frames = buffer.remaining() / (bytesPerSample * channels)
+        require(out.size >= frames) { "Output buffer is too small for the decoded frame count." }
+        if (frames == 0) return 0
+        val input = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        when (encoding) {
+            PcmEncoding.PCM_16BIT -> {
+                val samples = input.asShortBuffer()
+                for (frame in 0 until frames) {
+                    var sum = 0f
+                    repeat(channels) { sum += samples.get() / 32_768f }
+                    out[frame] = sum / channels
+                }
+            }
+            PcmEncoding.PCM_FLOAT -> {
+                val samples = input.asFloatBuffer()
+                for (frame in 0 until frames) {
+                    var sum = 0f
+                    repeat(channels) { sum += samples.get() }
+                    out[frame] = sum / channels
+                }
+            }
+            PcmEncoding.PCM_8BIT -> {
+                for (frame in 0 until frames) {
+                    var sum = 0f
+                    repeat(channels) {
+                        val unsigned = input.get().toInt() and 0xFF
+                        sum += (unsigned - 128) / 128f
+                    }
+                    out[frame] = sum / channels
+                }
+            }
+            PcmEncoding.PCM_24BIT -> {
+                for (frame in 0 until frames) {
+                    var sum = 0f
+                    repeat(channels) {
+                        val b0 = input.get().toInt() and 0xFF
+                        val b1 = input.get().toInt() and 0xFF
+                        val b2 = input.get().toInt() and 0xFF
+                        var value = b0 or (b1 shl 8) or (b2 shl 16)
+                        if (value and 0x800000 != 0) value = value or 0xFF000000.toInt()
+                        sum += value / 8_388_608f
+                    }
+                    out[frame] = sum / channels
+                }
+            }
+            PcmEncoding.PCM_32BIT -> {
+                val samples = input.asIntBuffer()
+                for (frame in 0 until frames) {
+                    var sum = 0f
+                    repeat(channels) { sum += samples.get() / 2_147_483_648f }
+                    out[frame] = sum / channels
+                }
+            }
+            else -> throw IllegalArgumentException("Unsupported PCM encoding: $encoding")
+        }
+        return frames
+    }
+}
+
+/**
+ * Streaming mono resampler for Vosk. It applies a 4th-order Butterworth
+ * low-pass before downsampling, then linearly interpolates. The filter and
+ * fractional position are kept across calls so decoded codec chunks join
+ * without clicks or sample duplication.
+ */
+class StreamingMonoResampler(
+    private val sourceRate: Int,
+    private val targetRate: Int = TARGET_SAMPLE_RATE
+) {
+    init {
+        require(sourceRate in 4_000..384_000) { "Source sample rate is outside the supported range." }
+        require(targetRate in 8_000..48_000) { "Target sample rate is outside the supported range." }
+    }
+
+    private val step = sourceRate.toDouble() / targetRate.toDouble()
+    private val filters: Array<Biquad> = if (sourceRate > targetRate) {
+        val cutoff = minOf(targetRate * 0.45, sourceRate * 0.45)
+        arrayOf(
+            Biquad.lowPass(sourceRate, cutoff, 0.541196100146197),
+            Biquad.lowPass(sourceRate, cutoff, 1.306562964876377)
+        )
+    } else {
+        emptyArray()
+    }
+
+    private var pending = FloatArray(0)
+    private var position = 0.0
+
+    fun process(input: FloatArray, count: Int): ShortArray {
+        require(count in 0..input.size) { "Sample count is outside the input array." }
+        if (count == 0) return ShortArray(0)
+
+        val filtered = FloatArray(count)
+        for (index in 0 until count) {
+            var value = input[index]
+            for (filter in filters) value = filter.process(value)
+            filtered[index] = value
+        }
+
+        val previousSize = pending.size
+        val combined = FloatArray(previousSize + count)
+        System.arraycopy(pending, 0, combined, 0, previousSize)
+        System.arraycopy(filtered, 0, combined, previousSize, count)
+        pending = combined
+
+        var output = ShortArray(((count / step) + 4).toInt().coerceAtLeast(4))
+        var written = 0
+        while (true) {
+            val index = floor(position).toInt()
+            if (index + 1 >= pending.size) break
+            val left = pending[index]
+            val right = pending[index + 1]
+            val fraction = (position - index).toFloat()
+            if (written == output.size) output = output.copyOf(output.size * 2)
+            output[written++] = toPcm16(left + (right - left) * fraction)
+            position += step
+        }
+
+        val consumed = floor(position).toInt().coerceIn(0, (pending.size - 1).coerceAtLeast(0))
+        if (consumed > 0) {
+            pending = pending.copyOfRange(consumed, pending.size)
+            position -= consumed
+        }
+        return if (written == output.size) output else output.copyOf(written)
+    }
+
+    private fun toPcm16(value: Float): Short =
+        (value.coerceIn(-1f, 1f) * 32_767f).roundToInt().toShort()
+
+    companion object {
+        const val TARGET_SAMPLE_RATE = 16_000
+    }
+}
+
+private class Biquad private constructor(
+    private val b0: Double,
+    private val b1: Double,
+    private val b2: Double,
+    private val a1: Double,
+    private val a2: Double
+) {
+    private var z1 = 0.0
+    private var z2 = 0.0
+
+    fun process(input: Float): Float {
+        val output = b0 * input + z1
+        z1 = b1 * input - a1 * output + z2
+        z2 = b2 * input - a2 * output
+        return output.toFloat()
+    }
+
+    companion object {
+        fun lowPass(sampleRate: Int, cutoffHz: Double, q: Double): Biquad {
+            val omega = 2.0 * PI * cutoffHz / sampleRate
+            val cosOmega = cos(omega)
+            val alpha = sin(omega) / (2.0 * q)
+            val a0 = 1.0 + alpha
+            val b0 = (1.0 - cosOmega) / 2.0 / a0
+            val b1 = (1.0 - cosOmega) / a0
+            val b2 = b0
+            val a1 = -2.0 * cosOmega / a0
+            val a2 = (1.0 - alpha) / a0
+            return Biquad(b0, b1, b2, a1, a2)
+        }
+    }
+}

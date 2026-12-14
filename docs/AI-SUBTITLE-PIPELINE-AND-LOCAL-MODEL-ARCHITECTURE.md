@@ -6,6 +6,11 @@
 **Status:** Proposed architecture baseline — requires product-owner approval  
 **Branch:** `redesign/phase-0-architecture`
 
+> **Implementation status (2026-12-14):** This document remains the architecture baseline.
+> A first real offline ASR slice is now implemented with Vosk (Apache-2.0) and documented in
+> `docs/OS2.0-INTELLIGENT-MEDIA-PLATFORM.md`. Translation, language identification,
+> diarization, VAD and cloud routes remain unimplemented and are not claimed.
+
 ---
 
 ## 1. Purpose and decision boundary
