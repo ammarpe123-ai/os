@@ -2,6 +2,7 @@
 
 **Status:** implemented on `openhands/os-3.1-persian-subtitle-intelligence-retry-20261214`
 **Base:** `openhands/os-3.0-effortless-experience-20261214` at `ec5c5f51edaffe661ed37b4150ee56bbf9a893ca`
+**App version:** `3.1.0` (code `6`)
 **Scope:** offline speech-to-subtitle quality, language/model safety, Persian text handling,
 cue timing, Studio workflow, player attachment, and reproducible Persian WER/CER evaluation.
 
@@ -277,7 +278,7 @@ Final command:
   :app:assembleRelease :app:assembleDebugAndroidTest
 ```
 
-Result: **BUILD SUCCESSFUL in 2m 25s** (144 actionable tasks).
+Result: **BUILD SUCCESSFUL in 2m 27s** (144 actionable tasks).
 
 | Check | Result |
 |---|---|
@@ -292,8 +293,8 @@ Result: **BUILD SUCCESSFUL in 2m 25s** (144 actionable tasks).
 Artifacts (SHA-256):
 
 ```text
-ad7a0b2fd2d9a1866b007903dd8250420a46db8f1daa412dc7b69cf7323d3dd7  app/build/outputs/apk/debug/app-debug.apk (44,404,732 bytes)
-d13b7386a930a8d755ae2b121d1597885b10f1ecd62dc6e8776118d7ea5b7d45  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,481 bytes)
+e564c3041c8c43123187db407a87e19441ec2498c6269ad8c6debef88ec97147  app/build/outputs/apk/debug/app-debug.apk (43,429,402 bytes)
+3c85906d2ee8b7882fdc74fa303a6b43e0f53fa27f6726450a4cce1bcc5d512c  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,485 bytes)
 15520ca0e80ef9cf13737535665fdbd7c126869ffbe86c5d06d303814804bc0c  app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk (1,025,720 bytes)
 ```
 

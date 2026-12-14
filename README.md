@@ -52,7 +52,7 @@
 
 ## OS 3.0 — Effortless Experience
 
-- **App version `3.0.0` (code `5`).** Package `com.path.player`, `minSdk 26`, backup schema and existing storage layout are unchanged.
+- **App version `3.1.0` (code `6`).** Package `com.path.player`, `minSdk 26`, backup schema and existing storage layout are unchanged.
 - **Sleep timer** with 5–60 minute presets and “until end of video”, armed from the player menu, compact player or fullscreen sheet. The countdown uses the monotonic clock and stops playback when it expires.
 - **Persisted player behaviour** in `os_player_behavior`: control scale, gesture mode (all / seek-only / volume-brightness-only / none), one-hand layout, auto-hide controls, keep-screen-on and a default sleep timer. Gesture toggles are applied to the real `OsGesturePlayerView`, never shown as decorative switches.
 - **Playback profiles** for movie, series, learning and custom viewing. Profiles apply a real default speed and ± seek step; custom keeps the viewer's current settings.
