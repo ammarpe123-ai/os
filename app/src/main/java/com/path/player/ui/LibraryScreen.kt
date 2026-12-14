@@ -274,6 +274,34 @@ internal fun LibraryScreen(
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 4.dp)
                         )
+                        duplicateGroups.take(3).forEach { group ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        group.videos.first().displayName,
+                                        color = OsPalette.textPrimary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${group.videos.size} نسخه • ${formatFileSize(group.reclaimableBytes)} قابل آزادسازی",
+                                        color = OsPalette.textMuted,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                                TextButton(onClick = { onPlay(group.videos.first()) }) {
+                                    Text("پخش", color = OsPalette.accent)
+                                }
+                            }
+                        }
+                        if (duplicateGroups.isNotEmpty()) {
+                            Text(
+                                "هیچ فایلی خودکار حذف نمی‌شود؛ فقط حجم و نام یکسان گزارش می‌شود.",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
                 fullWidth {

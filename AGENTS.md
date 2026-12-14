@@ -50,11 +50,14 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `SleepTimer.kt` (pure policy + wall-clock countdown in `MainActivity`). First-run guidance
   is `feature/onboarding/OnboardingModel.kt` (`os_onboarding`). Every toggle is applied to
   real `PlayerView`/`OsGesturePlayerView` behavior in `ui/PlayerScreen.kt`.
-- Library duplicate detection is `library/DuplicateDetector.kt`; the library filter and
-  reclaimable-size summary consume it in `ui/LibraryScreen.kt`.
-- `studio/TranscriptInsights.kt` derives chapters and silence spans only from existing cue
-  timing. Do not add generated summaries or language detection unless a real offline engine
-  backs them.
+- Library duplicate detection is `library/DuplicateDetector.kt`; the library filter,
+  reclaimable-size summary and group actions consume it in `ui/LibraryScreen.kt`.
+- Subtitle attachments keep a bounded previous-revision history in
+  `subtitles/SubtitleAttachmentStore.kt`; Subtitle Studio restores or deletes revisions
+  through the same store.
+- `studio/TranscriptInsights.kt` derives chapters, silence spans, an extractive summary and
+  a script/stop-word language hint only from existing cue timing and text. Do not describe
+  the summary as generative or the hint as translation.
 
 ## Conventions
 

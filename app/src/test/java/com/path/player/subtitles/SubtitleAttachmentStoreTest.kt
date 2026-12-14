@@ -56,7 +56,7 @@ class SubtitleAttachmentStoreTest {
     }
 
     @Test
-    fun `saving a different format replaces the old file`() {
+    fun `saving a different format keeps the previous revision as a version`() {
         val index = MemoryIndex()
         val store = store(index)
         val srt = store.saveCues(
@@ -70,8 +70,55 @@ class SubtitleAttachmentStoreTest {
             format = SubtitleFormat.WEBVTT
         )
         assertEquals("vtt", vtt.extension)
-        assertFalse(srt.file.exists())
         assertEquals(vtt.file, store.load("file:///tmp/a.mp4")?.file)
+        val versions = store.versions("file:///tmp/a.mp4")
+        assertEquals(1, versions.size)
+        assertEquals("srt", versions.first().format?.name?.lowercase())
+        assertTrue(java.io.File(srt.file.parentFile, versions.first().fileName).isFile)
+    }
+
+    @Test
+    fun `restore makes the previous revision current and reversible`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        store.saveCues(
+            mediaUri = "file:///tmp/r.mp4",
+            cues = listOf(SubtitleCue(0L, 1_000L, "نسخهٔ اول"))
+        )
+        store.saveCues(
+            mediaUri = "file:///tmp/r.mp4",
+            cues = listOf(SubtitleCue(0L, 1_000L, "نسخهٔ دوم"))
+        )
+        val version = store.versions("file:///tmp/r.mp4").single()
+        val restored = store.restoreVersion("file:///tmp/r.mp4", version.id)
+        assertNotNull(restored)
+        assertTrue(restored!!.file.readText().contains("نسخهٔ اول"))
+        assertEquals(1, store.versions("file:///tmp/r.mp4").size)
+        assertTrue(store.load("file:///tmp/r.mp4")!!.displayName.startsWith("بازیابی‌شده"))
+    }
+
+    @Test
+    fun `version can be deleted without touching the current attachment`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        store.saveCues("file:///tmp/d.mp4", listOf(SubtitleCue(0L, 1_000L, "یک")))
+        store.saveCues("file:///tmp/d.mp4", listOf(SubtitleCue(0L, 1_000L, "دو")))
+        val version = store.versions("file:///tmp/d.mp4").single()
+        assertTrue(store.deleteVersion("file:///tmp/d.mp4", version.id))
+        assertTrue(store.versions("file:///tmp/d.mp4").isEmpty())
+        assertNotNull(store.load("file:///tmp/d.mp4"))
+    }
+
+    @Test
+    fun `prune keeps live version files`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        store.saveCues("file:///tmp/p.mp4", listOf(SubtitleCue(0L, 1_000L, "یک")))
+        store.saveCues("file:///tmp/p.mp4", listOf(SubtitleCue(0L, 1_000L, "دو")))
+        val version = store.versions("file:///tmp/p.mp4").single()
+        store.prune()
+        assertEquals(1, store.versions("file:///tmp/p.mp4").size)
+        assertTrue(java.io.File(temporaryFolder.root, "subtitles/attachments/${version.fileName}").isFile)
     }
 
     @Test

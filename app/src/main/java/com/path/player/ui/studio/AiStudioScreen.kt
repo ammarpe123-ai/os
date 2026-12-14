@@ -68,7 +68,9 @@ import com.path.player.studio.ModelInstallPhase
 import com.path.player.studio.ModelInstallState
 import com.path.player.studio.ModelInstaller
 import com.path.player.studio.StudioStore
+import com.path.player.studio.TranscriptInsights
 import com.path.player.studio.TranscriptImport
+import com.path.player.studio.formatTimestamp
 import com.path.player.studio.asr.TranscriptionCheckpointStore
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
@@ -328,6 +330,14 @@ internal fun AiStudioScreen(
     val currentTranscript = remember(selectedVideo?.uri, models, notice, transcriptRevision) {
         selectedVideo?.let { store.transcript(it.uri) }
     }
+    val insights = remember(currentTranscript) {
+        val cues = currentTranscript?.cues.orEmpty()
+        Triple(
+            TranscriptInsights.summarizeTranscript(cues, maxLines = 5),
+            TranscriptInsights.suggestTranscriptLanguage(cues),
+            TranscriptInsights.detectTranscriptSilences(cues, durationMs = 0L)
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -487,6 +497,68 @@ internal fun AiStudioScreen(
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+        if (currentTranscript != null && currentTranscript.isUsable) {
+            item {
+                val (summary, language, silences) = insights
+                StudioCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "بینش‌های متن (آفلاین)",
+                            color = OsPalette.textPrimary,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OsStatusPill(text = "محلی", positive = true)
+                    }
+                    Text(
+                        "این تحلیل روی همان رونویسی ذخیره‌شده اجرا می‌شود و به شبکه نیاز ندارد. خلاصه، استخراجی است؛ یعنی جمله‌های پرتکرار متن انتخاب می‌شوند و متن جدید ساخته نمی‌شود.",
+                        color = OsPalette.textSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    language?.let {
+                        Text(
+                            "زبان پیشنهادی: ${it.label} • اطمینان ${"%.0f".format(it.confidence * 100)}٪",
+                            color = OsPalette.textPrimary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(it.basis, color = OsPalette.textMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (summary.isNotEmpty()) {
+                        Text("خلاصهٔ استخراجی", color = OsPalette.textPrimary, style = MaterialTheme.typography.labelMedium)
+                        summary.forEach { line ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(
+                                    formatTimestamp(line.startMs),
+                                    color = OsPalette.accent,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    line.text,
+                                    color = OsPalette.textSecondary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        if (silences.isEmpty()) {
+                            "سکوت بلندِ محسوسی بین دیالوگ‌ها پیدا نشد."
+                        } else {
+                            "${silences.size} بازهٔ سکوت بالای ۲ ثانیه پیدا شد؛ برای پرش‌های دستی از نوار زمان استفاده کن."
+                        },
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        "جست‌وجوی متن و ویرایش زمان‌بندی در استودیوی زیرنویس انجام می‌شود.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
         item {

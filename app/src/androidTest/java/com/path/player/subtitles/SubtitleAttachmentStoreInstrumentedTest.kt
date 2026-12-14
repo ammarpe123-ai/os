@@ -68,4 +68,25 @@ class SubtitleAttachmentStoreInstrumentedTest {
         assertEquals("text/vtt", restored?.mimeType)
         assertEquals("vtt", restored?.extension)
     }
+
+    @Test
+    fun replacingAnAttachmentKeepsADurablePreviousRevision() {
+        val store = SubtitleAttachmentStore.create(context)
+        store.saveCues(
+            mediaUri = mediaUri,
+            cues = listOf(SubtitleCue(0L, 1_000L, "نسخهٔ اول")),
+            displayName = "اول"
+        )
+        store.saveCues(
+            mediaUri = mediaUri,
+            cues = listOf(SubtitleCue(0L, 1_000L, "نسخهٔ دوم")),
+            displayName = "دوم"
+        )
+        val versions = SubtitleAttachmentStore.create(context).versions(mediaUri)
+        assertEquals(1, versions.size)
+        val restored = SubtitleAttachmentStore.create(context)
+            .restoreVersion(mediaUri, versions.single().id)
+        assertNotNull(restored)
+        assertTrue(restored!!.file.readText().contains("نسخهٔ اول"))
+    }
 }

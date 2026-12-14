@@ -64,8 +64,10 @@ import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
 import com.path.player.studio.parseTimestampInput
 import com.path.player.subtitles.SubtitleCue
+import com.path.player.subtitles.SubtitleAttachmentStore
 import com.path.player.subtitles.SubtitleFormat
 import com.path.player.ui.components.OsStatusPill
+import com.path.player.ui.components.formatFileSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -174,6 +176,11 @@ internal fun SubtitleStudioScreen(
     }
 
     val validation = remember(cues) { SubtitleStudioEditor.validate(cues) }
+    val attachmentStore = remember(context) { SubtitleAttachmentStore.create(context) }
+    var versionRevision by remember { mutableIntStateOf(0) }
+    val attachmentVersions = remember(videoKey, versionRevision, notice) {
+        selectedVideo?.let { attachmentStore.versions(it.uri) } ?: emptyList()
+    }
     val filtered = remember(cues, query) {
         val normalized = query.trim()
         if (normalized.isBlank()) cues.withIndex().toList()
@@ -191,6 +198,82 @@ internal fun SubtitleStudioScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { StudioSubHeader("Subtitle Studio", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+        if (attachmentVersions.isNotEmpty()) {
+            item {
+                StudioCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "نسخه‌های ذخیره‌شده",
+                            color = OsPalette.textPrimary,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OsStatusPill(text = "${attachmentVersions.size} نسخه", positive = true)
+                    }
+                    Text(
+                        "با هر بار جایگزینی یا اتصال دوباره، فایل قبلی به‌عنوان نسخه نگه داشته می‌شود. بازیابی، نسخهٔ فعلی را هم به تاریخچه اضافه می‌کند.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    attachmentVersions.take(5).forEach { version ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    version.displayName,
+                                    color = OsPalette.textPrimary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${version.format?.name ?: "نامشخص"} • ${formatFileSize(version.sizeBytes)}",
+                                    color = OsPalette.textMuted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    val video = selectedVideo ?: return@TextButton
+                                    val restored = attachmentStore.restoreVersion(video.uri, version.id)
+                                    if (restored == null) {
+                                        error = "این نسخه در حافظه پیدا نشد."
+                                    } else {
+                                        runCatching { restored.file.readBytes() }
+                                            .onSuccess { bytes ->
+                                                onAttachSubtitle(
+                                                    video.uri,
+                                                    "${restored.displayName}.${restored.extension}",
+                                                    bytes
+                                                )
+                                                versionRevision++
+                                                notice = "نسخهٔ قبلی بازیابی و به پخش‌کننده متصل شد."
+                                            }
+                                            .onFailure {
+                                                error = it.message ?: "خواندن نسخه ناموفق بود."
+                                            }
+                                    }
+                                }
+                            ) {
+                                Text("بازیابی", color = OsPalette.accent)
+                            }
+                            TextButton(
+                                onClick = {
+                                    val video = selectedVideo ?: return@TextButton
+                                    if (attachmentStore.deleteVersion(video.uri, version.id)) {
+                                        versionRevision++
+                                        notice = "نسخه حذف شد."
+                                    } else {
+                                        error = "حذف نسخه ناموفق بود."
+                                    }
+                                }
+                            ) {
+                                Text("حذف", color = OsPalette.error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             StudioCard {
                 VideoSelector(videos, selectedVideo, onSelectVideo)

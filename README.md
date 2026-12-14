@@ -50,6 +50,20 @@
 - Translated SRT/VTT export through Android Storage Access Framework
 - GitHub Actions debug APK build workflow
 
+## OS 3.0 — Effortless Experience
+
+- **App version `3.0.0` (code `5`).** Package `com.path.player`, `minSdk 26`, backup schema and existing storage layout are unchanged.
+- **Sleep timer** with 5–60 minute presets and “until end of video”, armed from the player menu, compact player or fullscreen sheet. The countdown uses the monotonic clock and stops playback when it expires.
+- **Persisted player behaviour** in `os_player_behavior`: control scale, gesture mode (all / seek-only / volume-brightness-only / none), one-hand layout, auto-hide controls, keep-screen-on and a default sleep timer. Gesture toggles are applied to the real `OsGesturePlayerView`, never shown as decorative switches.
+- **Playback profiles** for movie, series, learning and custom viewing. Profiles apply a real default speed and ± seek step; custom keeps the viewer's current settings.
+- **Smart resume** restarts a video that was saved within 15 seconds (or 5%) of its end instead of dropping the viewer on the credits.
+- **First-run guidance** on Home with reopen support from Settings, including a plain-language gesture and subtitle explainer.
+- **Simplified navigation**: Home, Library and Studio remain primary; Folders, Playlists and Settings live in the overflow menu.
+- **Conservative duplicate finder** in Library. A pair is reported only when the normalized name and exact byte size match. Nothing is deleted automatically; the filter shows reclaimable size and the top groups offer playback.
+- **Subtitle version history** for attached subtitle files. Replacing an attachment keeps the outgoing revision; Subtitle Studio can restore or delete revisions without losing the current file.
+- **Offline transcript insights** in AI Model Center and Subtitle Studio: chapters, silence spans, extractive summary and a script/stop-word language hint. The UI states that the summary is extractive and that no translation engine is implied.
+- Existing OS 2.2 playback, library, subtitle and AI Model Center features are preserved.
+
 ## OS 2.2 — premium UX and AI Model Center
 
 - **App version `2.2.0` (code `4`).** Package `com.path.player`, `minSdk 26`, backup schema and storage layout are unchanged.
