@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets
 internal object SubtitleSourceReader {
     const val MAX_SOURCE_BYTES = 10 * 1024 * 1024
 
-    fun read(input: InputStream): String {
+    fun readBytes(input: InputStream): ByteArray {
         val bytes = ByteArrayOutputStream()
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var total = 0
@@ -24,7 +24,11 @@ internal object SubtitleSourceReader {
             }
             bytes.write(buffer, 0, count)
         }
-        val source = bytes.toByteArray()
+        return bytes.toByteArray()
+    }
+
+    fun read(input: InputStream): String {
+        val source = readBytes(input)
         val (charset, offset) = when {
             source.startsWith(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) ->
                 StandardCharsets.UTF_8 to 3

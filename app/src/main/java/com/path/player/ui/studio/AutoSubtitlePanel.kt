@@ -24,7 +24,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,13 +40,12 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.InstalledLocalModel
-import com.path.player.studio.LocalAiProviders
 import com.path.player.studio.LocalModelCatalog
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelKind
 import com.path.player.studio.LocalModelPackageStore
+import com.path.player.studio.ModelInstallManager
 import com.path.player.studio.ModelInstallPhase
-import com.path.player.studio.ModelInstallState
 import com.path.player.studio.ModelInstaller
 import com.path.player.studio.asr.TranscriptionCheckpointStore
 import com.path.player.studio.asr.TranscriptionService
@@ -58,7 +56,6 @@ import com.path.player.ui.components.OsProgressBar
 import com.path.player.ui.components.OsStatusPill
 import com.path.player.ui.components.formatFileSize
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -76,6 +73,9 @@ internal fun AutoSubtitlePanel(
     val scope = rememberCoroutineScope()
     val modelStore = remember(context) { LocalModelPackageStore(context) }
     val installer = remember(modelStore) { ModelInstaller(modelStore) }
+    // Installs are owned by the application, not this composable, so navigating away
+    // neither cancels a download nor starts a duplicate one.
+    val installManager = remember(context) { ModelInstallManager.get(context) }
     val checkpointStore = remember(context) { TranscriptionCheckpointStore(context) }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -91,9 +91,8 @@ internal fun AutoSubtitlePanel(
                 ?: catalog.firstOrNull()?.id.orEmpty()
         )
     }
-    var installState by remember { mutableStateOf<ModelInstallState?>(null) }
-    var installJob by remember { mutableStateOf<Job?>(null) }
-    var cancelRequested by remember { mutableStateOf(false) }
+    val installStates by installManager.states.collectAsState()
+    val installState = installStates[selectedModelId]
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
 
@@ -108,7 +107,7 @@ internal fun AutoSubtitlePanel(
     val providerReady = installed != null &&
         VoskRuntime.isAvailable() &&
         modelStore.modelDirectory(installed) != null
-    val busyInstalling = installState?.isBusy == true
+    val busyInstalling = installState?.isBusy == true || installManager.isRunning(selectedModelId)
     val hasPartial = definition != null && installer.hasPartialDownload(definition.id)
     val checkpointExists = remember(selectedVideo?.uri, installed?.id, transcriptionState, models) {
         val video = selectedVideo
@@ -116,10 +115,9 @@ internal fun AutoSubtitlePanel(
         video != null && model != null && !isTranscribing && checkpointStore.exists(video.uri, model.id)
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            cancelRequested = true
-            installJob?.cancel()
+    LaunchedEffect(installStates, selectedModelId) {
+        if (installStates[selectedModelId]?.phase == ModelInstallPhase.INSTALLED) {
+            models = modelStore.installed()
         }
     }
 
@@ -132,7 +130,8 @@ internal fun AutoSubtitlePanel(
                     onTranscriptGenerated()
                     onChanged()
                 }
-                TranscriptionService.resetState()
+                // Keep Completed observable so the player can attach it even when
+                // this panel is not composed at the moment transcription finishes.
             }
             is TranscriptionUiState.Failed -> {
                 error = value.message
@@ -172,21 +171,13 @@ internal fun AutoSubtitlePanel(
         }
         error = null
         notice = null
-        cancelRequested = false
-        installJob = scope.launch {
+        scope.launch {
             try {
-                installer.install(
-                    definition = target,
-                    onState = { installState = it },
-                    shouldCancel = { cancelRequested }
-                )
+                val installedModel = installManager.installAndAwait(target)
                 models = modelStore.installed()
                 selectedModelId = target.id
-                installState = ModelInstallState(target.id, ModelInstallPhase.INSTALLED)
                 val video = selectedVideo
-                val installedModel = modelStore.installed().firstOrNull { it.id == target.id }
-                val runnable = installedModel != null &&
-                    VoskRuntime.isAvailable() &&
+                val runnable = VoskRuntime.isAvailable() &&
                     modelStore.modelDirectory(installedModel) != null
                 when {
                     video == null -> notice = "مدل «${target.displayName}» نصب شد. برای شروع، یک ویدیو انتخاب کن."
@@ -200,11 +191,13 @@ internal fun AutoSubtitlePanel(
                     }
                 }
             } catch (cancelled: CancellationException) {
-                notice = "نصب مدل لغو شد؛ دانلود نیمه‌کاره برای ادامه نگه داشته شد."
+                notice = if (installManager.state(target.id)?.phase == ModelInstallPhase.CANCELLED) {
+                    "نصب مدل لغو شد؛ دانلود نیمه‌کاره برای ادامه نگه داشته شد."
+                } else {
+                    "دانلود مدل در پس‌زمینه ادامه دارد؛ وقتی برگشتی پیشرفت را می‌بینی."
+                }
             } catch (failure: Exception) {
                 error = failure.message ?: "نصب مدل ناموفق بود."
-            } finally {
-                installJob = null
             }
         }
     }
@@ -246,7 +239,6 @@ internal fun AutoSubtitlePanel(
                     onClick = {
                         if (!busyInstalling && !isTranscribing) {
                             selectedModelId = item.id
-                            installState = null
                             error = null
                             notice = null
                         }
@@ -319,10 +311,7 @@ internal fun AutoSubtitlePanel(
                 }
             }
             OutlinedButton(
-                onClick = {
-                    cancelRequested = true
-                    installJob?.cancel()
-                }
+                onClick = { installManager.cancel(selectedModelId) }
             ) {
                 Icon(Icons.Outlined.Stop, contentDescription = null, tint = OsPalette.error)
                 Spacer(Modifier.width(6.dp))

@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.core.model.MediaIdentity
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.StudioStore
@@ -98,7 +99,8 @@ internal enum class StudioPage {
 internal data class StudioActions(
     val onPlay: (LibraryVideo) -> Unit,
     val onJumpTo: (LibraryVideo, Long) -> Unit,
-    val onAttachSubtitle: (String, ByteArray) -> Unit,
+    /** Binds a saved subtitle to the exact media identity it was authored for. */
+    val onAttachSubtitle: (mediaUri: String, fileName: String, bytes: ByteArray) -> Unit,
     val onLibraryRestored: () -> Unit
 )
 
@@ -115,7 +117,7 @@ internal fun StudioScreen(
     var page by rememberSaveable { mutableStateOf(StudioPage.HOME) }
     var dataVersion by remember { mutableIntStateOf(0) }
     var selectedUri by rememberSaveable {
-        mutableStateOf(playerUi.mediaUri?.toString() ?: state.videos.firstOrNull()?.uri.orEmpty())
+        mutableStateOf(playerUi.mediaUri?.toString().orEmpty())
     }
     val metadata = remember(dataVersion) { store.metadata() }
     val transcripts = remember(dataVersion) { store.transcripts() }
@@ -123,8 +125,27 @@ internal fun StudioScreen(
     val models = remember(dataVersion) { modelStore.installed() }
     val userCollections = remember(dataVersion) { store.userCollections() }
     val settings = remember(dataVersion) { store.settings() }
-    val selectedVideo = state.videos.firstOrNull { it.uri == selectedUri }
-        ?: state.videos.firstOrNull()
+    // The active player item is a valid work target even when it is not in the
+    // scanned library (VIEW/SEND, SAF pick, folder outside MediaStore). Never
+    // substitute an unrelated library video for it.
+    val activePlayerVideo = playerUi.mediaUri?.toString()?.takeIf { it.isNotBlank() }?.let { raw ->
+        state.videos.firstOrNull { MediaIdentity.same(it.uri, raw) }
+            ?: LibraryVideo(uri = raw, displayName = playerUi.displayName, sizeBytes = 0L, lastModified = 0L)
+    }
+    val selectedVideo = when {
+        selectedUri.isBlank() -> activePlayerVideo
+        else -> state.videos.firstOrNull { MediaIdentity.same(it.uri, selectedUri) }
+            ?: activePlayerVideo?.takeIf { MediaIdentity.same(it.uri, selectedUri) }
+    }
+    val selectableVideos = remember(state.videos, activePlayerVideo) {
+        if (activePlayerVideo == null ||
+            state.videos.any { MediaIdentity.same(it.uri, activePlayerVideo.uri) }
+        ) {
+            state.videos
+        } else {
+            listOf(activePlayerVideo) + state.videos
+        }
+    }
 
     BackHandler(enabled = page != StudioPage.HOME) { page = StudioPage.HOME }
 
@@ -136,7 +157,7 @@ internal fun StudioScreen(
                 onOpen = { page = it }
             )
             StudioPage.AI -> AiStudioScreen(
-                videos = state.videos,
+                videos = selectableVideos,
                 selectedVideo = selectedVideo,
                 onSelectVideo = { selectedUri = it.uri },
                 store = store,
@@ -147,7 +168,7 @@ internal fun StudioScreen(
                 onBack = { page = StudioPage.HOME }
             )
             StudioPage.SUBTITLES -> SubtitleStudioScreen(
-                videos = state.videos,
+                videos = selectableVideos,
                 selectedVideo = selectedVideo,
                 onSelectVideo = { selectedUri = it.uri },
                 store = store,
@@ -173,7 +194,7 @@ internal fun StudioScreen(
                 onBack = { page = StudioPage.HOME }
             )
             StudioPage.METADATA -> MetadataScreen(
-                videos = state.videos,
+                videos = selectableVideos,
                 selectedVideo = selectedVideo,
                 onSelectVideo = { selectedUri = it.uri },
                 store = store,

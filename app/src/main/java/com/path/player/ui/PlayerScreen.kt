@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.SkipNext
@@ -88,6 +89,8 @@ import com.path.player.feature.player.PlaybackSpeedPanel
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.TrackOption
 import com.path.player.feature.player.TrackSelectionPanel
+import com.path.player.library.LibraryVideo
+import com.path.player.ui.studio.AutoSubtitlePanel
 import com.path.player.subtitles.SubtitleDelayPolicy
 import com.path.player.ui.components.MediaTechnicalInfoCard
 import com.path.player.ui.components.OsErrorCard
@@ -130,6 +133,7 @@ internal fun PlayerScreen(
     onAddToPlaylist: () -> Unit,
     onSeekGesture: (String) -> Unit,
     onPictureInPicture: () -> Unit,
+    onCreateSubtitles: () -> Unit,
     modifier: Modifier = Modifier,
     pipMode: Boolean = false
 ) {
@@ -221,7 +225,8 @@ internal fun PlayerScreen(
                         onForward = { onSeekBy(10_000) },
                         onOpenSpeed = { sheet = PlayerSheetKind.SPEED },
                         onOpenTracks = { sheet = PlayerSheetKind.TRACKS },
-                        onOpenSubtitles = { sheet = PlayerSheetKind.SUBTITLES }
+                        onOpenSubtitles = { sheet = PlayerSheetKind.SUBTITLES },
+                        onCreateSubtitles = onCreateSubtitles
                     )
                 }
             }
@@ -229,7 +234,8 @@ internal fun PlayerScreen(
             if (!landscape) {
                 CompactNowPlaying(
                     ui = ui,
-                    onOpenSheet = { sheet = it }
+                    onOpenSheet = { sheet = it },
+                    onCreateSubtitles = onCreateSubtitles
                 )
             }
         }
@@ -323,6 +329,9 @@ internal fun PlayerScreen(
             PlayerSheetKind.SUBTITLES -> PlayerSheet("زیرنویس", { sheet = PlayerSheetKind.NONE }) {
                 SubtitleSheet(
                     ui = ui,
+                    selectedVideo = ui.mediaUri?.let { uri ->
+                        LibraryVideo(uri.toString(), ui.displayName, 0L, 0L)
+                    },
                     onPickSubtitle = onPickSubtitle,
                     onSubtitleAppearance = onSubtitleAppearance,
                     onSubtitleOffsetChange = onSubtitleOffsetChange,
@@ -440,7 +449,8 @@ private fun PlayerControlRow(
     onForward: () -> Unit,
     onOpenSpeed: () -> Unit,
     onOpenTracks: () -> Unit,
-    onOpenSubtitles: () -> Unit
+    onOpenSubtitles: () -> Unit,
+    onCreateSubtitles: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -476,13 +486,17 @@ private fun PlayerControlRow(
         IconButton(onClick = onOpenSubtitles, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
             Icon(Icons.Outlined.Subtitles, contentDescription = "زیرنویس", tint = Color.White)
         }
+        IconButton(onClick = onCreateSubtitles, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+            Icon(Icons.Outlined.Mic, contentDescription = "ساخت زیرنویس خودکار", tint = Color.White)
+        }
     }
 }
 
 @Composable
 private fun CompactNowPlaying(
     ui: PlayerUiState,
-    onOpenSheet: (PlayerSheetKind) -> Unit
+    onOpenSheet: (PlayerSheetKind) -> Unit,
+    onCreateSubtitles: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -510,6 +524,16 @@ private fun CompactNowPlaying(
                 color = OsPalette.textSecondary,
                 style = MaterialTheme.typography.labelSmall
             )
+        }
+        OutlinedButton(
+            onClick = onCreateSubtitles,
+            enabled = ui.mediaUri != null,
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small
+        ) {
+            Icon(Icons.Outlined.Mic, contentDescription = null, tint = OsPalette.accent)
+            Spacer(Modifier.width(6.dp))
+            Text("ساخت زیرنویس خودکار برای همین ویدیو", color = OsPalette.textPrimary)
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -597,11 +621,17 @@ private fun PlayerSheet(
 @Composable
 private fun SubtitleSheet(
     ui: PlayerUiState,
+    selectedVideo: LibraryVideo?,
     onPickSubtitle: () -> Unit,
     onSubtitleAppearance: (SubtitleAppearance) -> Unit,
     onSubtitleOffsetChange: (Int) -> Unit,
     onApplySubtitleOffset: () -> Unit
 ) {
+    AutoSubtitlePanel(
+        selectedVideo = selectedVideo,
+        onChanged = {},
+        onTranscriptGenerated = {}
+    )
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -682,7 +712,11 @@ private fun VideoSurface(
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            OsGesturePlayerView(context, player) { message -> onSeekGesture(message) }.apply {
+            OsGesturePlayerView(
+                context = context,
+                targetPlayer = player,
+                onSeekGesture = { message -> onSeekGesture(message) }
+            ).apply {
                 this.player = player
                 useController = !ui.controlsLocked
                 resizeMode = ui.resizeMode

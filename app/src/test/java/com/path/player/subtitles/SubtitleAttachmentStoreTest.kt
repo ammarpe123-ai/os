@@ -1,0 +1,138 @@
+package com.path.player.subtitles
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class SubtitleAttachmentStoreTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private class MemoryIndex : SubtitleAttachmentIndex {
+        var records: Map<String, SubtitleAttachmentRecord> = emptyMap()
+        override fun load(): Map<String, SubtitleAttachmentRecord> = records
+        override fun save(records: Map<String, SubtitleAttachmentRecord>) {
+            this.records = records.toMap()
+        }
+    }
+
+    private fun store(index: MemoryIndex) =
+        SubtitleAttachmentStore(temporaryFolder.root, index)
+
+    @Test
+    fun `generated cues survive a fresh store instance`() {
+        val index = MemoryIndex()
+        val mediaUri = "content://media/external/video/7"
+        val saved = store(index).saveCues(
+            mediaUri = mediaUri,
+            cues = listOf(SubtitleCue(0L, 1_500L, "سلام")),
+            format = SubtitleFormat.SRT
+        )
+        assertTrue(saved.file.isFile)
+        assertEquals("srt", saved.extension)
+
+        val reloaded = store(index).load(mediaUri)
+        assertNotNull(reloaded)
+        assertEquals(saved.file, reloaded!!.file)
+        assertEquals(SubtitleFormat.SRT, reloaded.format)
+        assertTrue(reloaded.file.readText().contains("سلام"))
+    }
+
+    @Test
+    fun `fragment does not create a second attachment`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val saved = store.saveCues(
+            mediaUri = "content://media/external/video/7",
+            cues = listOf(SubtitleCue(0L, 1_000L, "یک"))
+        )
+        assertEquals(saved.file, store.load("content://media/external/video/7#t=5")?.file)
+        assertEquals(1, index.records.size)
+    }
+
+    @Test
+    fun `saving a different format replaces the old file`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val srt = store.saveCues(
+            mediaUri = "file:///tmp/a.mp4",
+            cues = listOf(SubtitleCue(0L, 1_000L, "یک")),
+            format = SubtitleFormat.SRT
+        )
+        val vtt = store.saveCues(
+            mediaUri = "file:///tmp/a.mp4",
+            cues = listOf(SubtitleCue(0L, 1_000L, "یک")),
+            format = SubtitleFormat.WEBVTT
+        )
+        assertEquals("vtt", vtt.extension)
+        assertFalse(srt.file.exists())
+        assertEquals(vtt.file, store.load("file:///tmp/a.mp4")?.file)
+    }
+
+    @Test
+    fun `clear removes the index entry and the file`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val saved = store.saveCues(
+            mediaUri = "file:///tmp/b.mp4",
+            cues = listOf(SubtitleCue(0L, 1_000L, "یک"))
+        )
+        assertTrue(store.clear("file:///tmp/b.mp4"))
+        assertFalse(saved.file.exists())
+        assertNull(store.load("file:///tmp/b.mp4"))
+        assertFalse(store.clear("file:///tmp/b.mp4"))
+    }
+
+    @Test
+    fun `missing file is pruned from the index`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val saved = store.saveCues(
+            mediaUri = "file:///tmp/c.mp4",
+            cues = listOf(SubtitleCue(0L, 1_000L, "یک"))
+        )
+        saved.file.delete()
+        assertNull(store.load("file:///tmp/c.mp4"))
+        assertTrue(index.records.isEmpty())
+    }
+
+    @Test
+    fun `raw bytes keep the declared extension and mime type`() {
+        val index = MemoryIndex()
+        val saved = store(index).saveBytes(
+            mediaUri = "content://media/external/video/9",
+            bytes = "WEBVTT\n\n00:00.000 --> 00:01.000\nسلام".toByteArray(),
+            extension = "vtt",
+            mimeType = "text/vtt",
+            format = SubtitleFormat.WEBVTT,
+            displayName = "زیرنویس دستی"
+        )
+        assertEquals("vtt", saved.extension)
+        assertEquals("text/vtt", saved.mimeType)
+        assertEquals("زیرنویس دستی", saved.displayName)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `unsupported attachment extension is rejected`() {
+        store(MemoryIndex()).saveBytes(
+            mediaUri = "file:///tmp/d.mp4",
+            bytes = byteArrayOf(1, 2, 3),
+            extension = "exe",
+            mimeType = "application/octet-stream",
+            format = null
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `blank media identity is rejected`() {
+        store(MemoryIndex()).saveCues(
+            mediaUri = "   ",
+            cues = listOf(SubtitleCue(0L, 1_000L, "یک"))
+        )
+    }
+}

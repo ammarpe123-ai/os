@@ -68,7 +68,8 @@ internal data class PlayerActions(
     val onToggleFavorite: () -> Unit,
     val onAddToPlaylist: () -> Unit,
     val onSeekGesture: (String) -> Unit,
-    val onPictureInPicture: () -> Unit
+    val onPictureInPicture: () -> Unit,
+    val onCreateSubtitles: () -> Unit
 )
 
 internal data class LibraryActions(
@@ -277,6 +278,7 @@ private fun OsDestinationContent(
             onAddToPlaylist = playerActions.onAddToPlaylist,
             onSeekGesture = playerActions.onSeekGesture,
             onPictureInPicture = playerActions.onPictureInPicture,
+            onCreateSubtitles = playerActions.onCreateSubtitles,
             pipMode = isInPictureInPicture
         )
 

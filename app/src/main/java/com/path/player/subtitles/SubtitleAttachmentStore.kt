@@ -1,0 +1,308 @@
+package com.path.player.subtitles
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import com.path.player.core.model.MediaIdentity
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+/** One subtitle document durably attached to a media identity. */
+data class AttachedSubtitle(
+    val mediaUri: String,
+    val file: File,
+    val mimeType: String,
+    val format: SubtitleFormat?,
+    val displayName: String,
+    val updatedAtMs: Long
+) {
+    val extension: String get() = file.extension.lowercase()
+    val supportsTimingOffset: Boolean get() = format != null
+}
+
+/** Persisted pointer to an attachment file. Kept separate so the store is unit-testable. */
+data class SubtitleAttachmentRecord(
+    val mediaUri: String,
+    val fileName: String,
+    val mimeType: String,
+    val format: SubtitleFormat?,
+    val displayName: String,
+    val updatedAtMs: Long
+)
+
+interface SubtitleAttachmentIndex {
+    fun load(): Map<String, SubtitleAttachmentRecord>
+    fun save(records: Map<String, SubtitleAttachmentRecord>)
+}
+
+/**
+ * Durable, app-private subtitle storage keyed by media identity.
+ *
+ * Generated, imported and translated subtitles are written here instead of the
+ * cache directory, so they survive process death, cache eviction and app
+ * restart. Media3 can read the resulting `file://` URI because the playback
+ * service runs in the same application process.
+ */
+class SubtitleAttachmentStore(
+    rootDirectory: File,
+    private val index: SubtitleAttachmentIndex
+) {
+    private val attachmentsDirectory = File(rootDirectory, ATTACHMENTS_DIRECTORY)
+
+    @Synchronized
+    fun saveCues(
+        mediaUri: String,
+        cues: List<SubtitleCue>,
+        format: SubtitleFormat = SubtitleFormat.SRT,
+        displayName: String = DEFAULT_DISPLAY_NAME
+    ): AttachedSubtitle {
+        val key = requireKey(mediaUri)
+        require(cues.isNotEmpty()) { "Cannot attach an empty subtitle document." }
+        val text = when (format) {
+            SubtitleFormat.SRT -> SrtWriter.write(cues)
+            SubtitleFormat.WEBVTT -> WebVttWriter.write(cues)
+        }
+        val extension = extensionFor(format)
+        return persist(
+            mediaUri = key,
+            bytes = text.toByteArray(Charsets.UTF_8),
+            extension = extension,
+            mimeType = mimeTypeFor(extension),
+            format = format,
+            displayName = displayName
+        )
+    }
+
+    @Synchronized
+    fun saveBytes(
+        mediaUri: String,
+        bytes: ByteArray,
+        extension: String,
+        mimeType: String,
+        format: SubtitleFormat?,
+        displayName: String = DEFAULT_DISPLAY_NAME
+    ): AttachedSubtitle {
+        val key = requireKey(mediaUri)
+        require(bytes.isNotEmpty()) { "Subtitle file is empty." }
+        require(bytes.size <= MAX_ATTACHMENT_BYTES) { "Subtitle file exceeds the attachment size limit." }
+        val safeExtension = extension.lowercase().removePrefix(".")
+        require(safeExtension in SUPPORTED_EXTENSIONS) { "Unsupported subtitle attachment format." }
+        return persist(
+            mediaUri = key,
+            bytes = bytes,
+            extension = safeExtension,
+            mimeType = mimeType,
+            format = format,
+            displayName = displayName
+        )
+    }
+
+    @Synchronized
+    fun load(mediaUri: String): AttachedSubtitle? {
+        val key = MediaIdentity.normalize(mediaUri)
+        if (key.isEmpty()) return null
+        val records = index.load()
+        val record = records[key] ?: return null
+        val file = File(attachmentsDirectory, record.fileName)
+        if (!file.isFile || file.length() <= 0L) {
+            index.save(records - key)
+            return null
+        }
+        return AttachedSubtitle(
+            mediaUri = key,
+            file = file,
+            mimeType = record.mimeType,
+            format = record.format,
+            displayName = record.displayName,
+            updatedAtMs = record.updatedAtMs
+        )
+    }
+
+    @Synchronized
+    fun all(): List<AttachedSubtitle> {
+        val records = index.load()
+        return records.mapNotNull { (key, record) ->
+            val file = File(attachmentsDirectory, record.fileName)
+            if (!file.isFile) null else AttachedSubtitle(
+                mediaUri = key,
+                file = file,
+                mimeType = record.mimeType,
+                format = record.format,
+                displayName = record.displayName,
+                updatedAtMs = record.updatedAtMs
+            )
+        }.sortedByDescending { it.updatedAtMs }
+    }
+
+    @Synchronized
+    fun clear(mediaUri: String): Boolean {
+        val key = MediaIdentity.normalize(mediaUri)
+        if (key.isEmpty()) return false
+        val records = index.load()
+        val record = records[key] ?: return false
+        File(attachmentsDirectory, record.fileName).delete()
+        index.save(records - key)
+        return true
+    }
+
+    /** Removes index entries whose file disappeared and orphan files with no record. */
+    @Synchronized
+    fun prune() {
+        val records = index.load()
+        val present = records.filter { (_, record) ->
+            File(attachmentsDirectory, record.fileName).isFile
+        }
+        if (present.size != records.size) index.save(present)
+        val knownNames = present.values.map { it.fileName }.toSet()
+        attachmentsDirectory.listFiles()?.forEach { file ->
+            if (file.isFile && file.name !in knownNames && !file.name.endsWith(".tmp")) {
+                file.delete()
+            }
+        }
+    }
+
+    private fun persist(
+        mediaUri: String,
+        bytes: ByteArray,
+        extension: String,
+        mimeType: String,
+        format: SubtitleFormat?,
+        displayName: String
+    ): AttachedSubtitle {
+        attachmentsDirectory.mkdirs()
+        val fileName = "${digest(mediaUri)}.$extension"
+        val target = File(attachmentsDirectory, fileName)
+        writeAtomic(target, bytes)
+        val records = index.load().toMutableMap()
+        val previous = records[mediaUri]
+        val record = SubtitleAttachmentRecord(
+            mediaUri = mediaUri,
+            fileName = fileName,
+            mimeType = mimeType,
+            format = format,
+            displayName = displayName.trim().take(MAX_DISPLAY_NAME).ifBlank { DEFAULT_DISPLAY_NAME },
+            updatedAtMs = System.currentTimeMillis()
+        )
+        records[mediaUri] = record
+        index.save(records)
+        if (previous != null && previous.fileName != fileName) {
+            File(attachmentsDirectory, previous.fileName).delete()
+        }
+        return AttachedSubtitle(
+            mediaUri = mediaUri,
+            file = target,
+            mimeType = mimeType,
+            format = format,
+            displayName = record.displayName,
+            updatedAtMs = record.updatedAtMs
+        )
+    }
+
+    private fun writeAtomic(target: File, bytes: ByteArray) {
+        val temporary = File(target.parentFile, target.name + ".tmp")
+        temporary.writeBytes(bytes)
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+    }
+
+    private fun requireKey(mediaUri: String): String {
+        val key = MediaIdentity.normalize(mediaUri)
+        require(key.isNotEmpty()) { "Media URI is required to attach a subtitle." }
+        return key
+    }
+
+    companion object {
+        private const val ATTACHMENTS_DIRECTORY = "subtitles/attachments"
+        private const val DEFAULT_DISPLAY_NAME = "زیرنویس OS"
+        private const val MAX_DISPLAY_NAME = 160
+        private const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+        private val SUPPORTED_EXTENSIONS = setOf("srt", "vtt", "ass", "ssa", "ttml", "xml")
+
+        fun extensionFor(format: SubtitleFormat): String = when (format) {
+            SubtitleFormat.SRT -> "srt"
+            SubtitleFormat.WEBVTT -> "vtt"
+        }
+
+        fun mimeTypeFor(extension: String): String = when (extension.lowercase()) {
+            "srt" -> "application/x-subrip"
+            "vtt" -> "text/vtt"
+            "ass", "ssa" -> "text/x-ssa"
+            "ttml", "xml" -> "application/ttml+xml"
+            else -> "application/octet-stream"
+        }
+
+        fun create(context: Context): SubtitleAttachmentStore {
+            val preferences = context.applicationContext
+                .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            return SubtitleAttachmentStore(
+                rootDirectory = context.applicationContext.filesDir,
+                index = SharedPreferencesSubtitleAttachmentIndex(preferences)
+            )
+        }
+
+        private fun digest(value: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest(value.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        internal const val PREFERENCES_NAME = "os_subtitle_attachments"
+    }
+}
+
+/** JSON index backed by app-private SharedPreferences. Writes synchronously for durability. */
+class SharedPreferencesSubtitleAttachmentIndex(
+    private val preferences: SharedPreferences
+) : SubtitleAttachmentIndex {
+    override fun load(): Map<String, SubtitleAttachmentRecord> {
+        val raw = preferences.getString(KEY_RECORDS, "{}") ?: "{}"
+        return runCatching {
+            val root = JSONObject(raw)
+            buildMap {
+                root.keys().forEach { mediaUri ->
+                    val item = root.optJSONObject(mediaUri) ?: return@forEach
+                    val fileName = item.optString("fileName")
+                    if (fileName.isBlank()) return@forEach
+                    put(
+                        mediaUri,
+                        SubtitleAttachmentRecord(
+                            mediaUri = mediaUri,
+                            fileName = fileName,
+                            mimeType = item.optString("mimeType", "application/octet-stream"),
+                            format = runCatching {
+                                SubtitleFormat.valueOf(item.optString("format"))
+                            }.getOrNull(),
+                            displayName = item.optString("displayName", "زیرنویس OS"),
+                            updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    override fun save(records: Map<String, SubtitleAttachmentRecord>) {
+        val root = JSONObject()
+        records.forEach { (mediaUri, record) ->
+            root.put(mediaUri, JSONObject().apply {
+                put("fileName", record.fileName)
+                put("mimeType", record.mimeType)
+                record.format?.let { put("format", it.name) }
+                put("displayName", record.displayName)
+                put("updatedAtMs", record.updatedAtMs)
+            })
+        }
+        preferences.edit().putString(KEY_RECORDS, root.toString()).commit()
+    }
+
+    private companion object {
+        const val KEY_RECORDS = "records"
+    }
+}
+
+fun AttachedSubtitle.toUri(): Uri = Uri.fromFile(file)
+
+fun AttachedSubtitle.descriptor(): SubtitleSourceDescriptor? =
+    SubtitleSourceResolver.resolve(file.name, mimeType)

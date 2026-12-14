@@ -12,4 +12,12 @@ internal object MediaIntentUriPolicy {
 
     fun acceptsScheme(scheme: String?): Boolean =
         scheme?.lowercase(Locale.ROOT) in allowedSchemes
+
+    /** Extracts the scheme without constructing an Android [android.net.Uri]. */
+    fun schemeOf(uri: String): String? {
+        val value = uri.trim()
+        val separator = value.indexOf(':')
+        if (separator <= 0) return null
+        return value.substring(0, separator).lowercase(Locale.ROOT).takeIf { it.isNotBlank() }
+    }
 }

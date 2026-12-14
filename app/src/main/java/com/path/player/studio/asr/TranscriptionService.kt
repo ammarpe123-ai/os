@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.path.player.MainActivity
 import com.path.player.R
+import com.path.player.feature.player.trackPreferenceDisabledKey
 import com.path.player.studio.LocalAiProviders
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelPackageStore
@@ -24,6 +25,8 @@ import com.path.player.studio.StudioStore
 import com.path.player.studio.TranscriptSource
 import com.path.player.studio.TranscriptionRequest
 import com.path.player.studio.VideoTranscript
+import com.path.player.subtitles.SubtitleAttachmentStore
+import com.path.player.subtitles.SubtitleFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +46,13 @@ sealed interface TranscriptionUiState {
         val progress: Float,
         val words: Int
     ) : TranscriptionUiState
-    data class Completed(val mediaUri: String, val modelId: String, val cueCount: Int) : TranscriptionUiState
+    data class Completed(
+        val mediaUri: String,
+        val modelId: String,
+        val cueCount: Int,
+        /** Absolute path of the durable SRT written by the service, when available. */
+        val attachmentPath: String? = null
+    ) : TranscriptionUiState
     data class Failed(val mediaUri: String, val modelId: String, val message: String) : TranscriptionUiState
     data class Cancelled(val mediaUri: String, val modelId: String) : TranscriptionUiState
 }
@@ -181,9 +190,29 @@ class TranscriptionService : Service() {
                     updatedAtMs = System.currentTimeMillis()
                 )
                 StudioStore(this@TranscriptionService).saveTranscript(transcript)
+                // Write a durable SRT next to the transcript so the player can attach
+                // and display it later, including after an app restart.
+                val attachment = runCatching {
+                    SubtitleAttachmentStore.create(this@TranscriptionService).saveCues(
+                        mediaUri = mediaUri,
+                        cues = result.cues,
+                        format = SubtitleFormat.SRT,
+                        displayName = "زیرنویس خودکار (Vosk)"
+                    )
+                }.getOrNull()
+                clearSubtitlesDisabledPreference(mediaUri)
                 checkpointStore.delete(mediaUri, modelId)
-                _state.value = TranscriptionUiState.Completed(mediaUri, modelId, result.cues.size)
-                finalMessage = "زیرنویس آماده شد: ${result.cues.size} دیالوگ"
+                _state.value = TranscriptionUiState.Completed(
+                    mediaUri = mediaUri,
+                    modelId = modelId,
+                    cueCount = result.cues.size,
+                    attachmentPath = attachment?.file?.absolutePath
+                )
+                finalMessage = if (attachment != null) {
+                    "زیرنویس آماده و ذخیره شد: ${result.cues.size} دیالوگ"
+                } else {
+                    "زیرنویس آماده شد، اما فایل SRT ذخیره نشد: ${result.cues.size} دیالوگ"
+                }
             } catch (cancelled: CancellationException) {
                 _state.value = TranscriptionUiState.Cancelled(mediaUri, modelId)
                 finalMessage = "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
@@ -201,6 +230,17 @@ class TranscriptionService : Service() {
                 stopSelf()
             }
         }
+    }
+
+    /**
+     * A fresh subtitle must never be hidden by a previous "subtitles off" choice.
+     * Clearing the per-media flag makes the new track eligible for display.
+     */
+    private fun clearSubtitlesDisabledPreference(mediaUri: String) {
+        getSharedPreferences("os_track_preferences", MODE_PRIVATE)
+            .edit()
+            .remove(trackPreferenceDisabledKey(mediaUri))
+            .apply()
     }
 
     private fun finishWithError(mediaUri: String, modelId: String, message: String) {
