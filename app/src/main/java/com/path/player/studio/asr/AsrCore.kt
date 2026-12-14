@@ -20,12 +20,14 @@ data class AsrWord(
     val text: String,
     val startMs: Long,
     val endMs: Long,
-    val confidence: Float = 1f
+    /** Engine confidence, or null when the engine did not report one. */
+    val confidence: Float? = null
 ) {
     init {
         require(text.isNotBlank()) { "ASR word text cannot be blank." }
         require(startMs >= 0L) { "ASR word start cannot be negative." }
         require(endMs > startMs) { "ASR word end must follow its start." }
+        require(confidence == null || confidence in 0f..1f) { "Confidence must be within 0..1." }
     }
 }
 
@@ -43,7 +45,11 @@ object VoskResultParser {
             val start = (row.optDouble("start", -1.0) * 1000.0).roundToLong()
             val end = (row.optDouble("end", -1.0) * 1000.0).roundToLong()
             if (start < 0L || end <= start) continue
-            val confidence = row.optDouble("conf", 1.0).toFloat().coerceIn(0f, 1f)
+            val confidence = if (row.has("conf")) {
+                row.optDouble("conf").toFloat().coerceIn(0f, 1f)
+            } else {
+                null
+            }
             words += AsrWord(text, start, end, confidence)
         }
         return words
@@ -55,14 +61,17 @@ data class AsrCue(
     val startMs: Long,
     val endMs: Long,
     val text: String,
-    val confidence: Float,
-    val minWordConfidence: Float,
+    /** Mean engine confidence, or null when no word reported one. */
+    val confidence: Float?,
+    /** Lowest engine confidence, or null when no word reported one. */
+    val minWordConfidence: Float?,
     val wordCount: Int
 ) {
     init {
         require(endMs > startMs) { "Cue end must follow its start." }
         require(text.isNotBlank()) { "Cue text cannot be blank." }
-        require(confidence in 0f..1f && minWordConfidence in 0f..1f)
+        require(confidence == null || confidence in 0f..1f)
+        require(minWordConfidence == null || minWordConfidence in 0f..1f)
         require(wordCount >= 1)
     }
 }
@@ -121,8 +130,10 @@ object AsrCueBuilder {
             val end = maxOf(current.last().endMs, start + 200L)
             val text = current.joinToString(" ") { it.text }.trim()
             if (text.isNotEmpty()) {
-                val confidence = current.map { it.confidence }.average().toFloat().coerceIn(0f, 1f)
-                val minimum = current.minOf { it.confidence }.coerceIn(0f, 1f)
+                val reported = current.mapNotNull { it.confidence }
+                val confidence = reported.takeIf { it.isNotEmpty() }
+                    ?.average()?.toFloat()?.coerceIn(0f, 1f)
+                val minimum = reported.minOrNull()?.coerceIn(0f, 1f)
                 drafts += AsrCue(start, end, text, confidence, minimum, current.size)
             }
             current = ArrayList(8)

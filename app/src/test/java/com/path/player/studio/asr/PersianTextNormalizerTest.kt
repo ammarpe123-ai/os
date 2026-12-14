@@ -59,7 +59,7 @@ class PersianTextNormalizerTest {
         assertEquals("\u06A9\u062A\u0627\u0628", normalized.single().text)
         assertEquals(100L, normalized.single().startMs)
         assertEquals(500L, normalized.single().endMs)
-        assertEquals(0.7f, normalized.single().confidence, 0.0001f)
+        assertEquals(0.7f, normalized.single().confidence!!, 0.0001f)
     }
 
     @Test

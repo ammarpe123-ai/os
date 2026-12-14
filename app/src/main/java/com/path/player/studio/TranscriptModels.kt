@@ -73,7 +73,7 @@ data class VideoTranscript(
             source: TranscriptSource,
             updatedAtMs: Long,
             rawCues: List<SubtitleCue> = cues,
-            cueConfidence: List<Float> = emptyList(),
+            cueConfidence: List<Float?> = emptyList(),
             providerId: String? = null,
             modelId: String? = null
         ): VideoTranscript {

@@ -37,8 +37,8 @@ data class TranscriptionResult(
     val providerId: String,
     /** Cues before any Persian normalization; identical to [cues] when no normalization ran. */
     val rawCues: List<SubtitleCue> = cues,
-    /** Per-cue engine confidence aligned with [cues]; empty when the engine reports none. */
-    val cueConfidence: List<Float> = emptyList(),
+    /** Per-cue engine confidence aligned with [cues]; a null entry means the engine omitted it. */
+    val cueConfidence: List<Float?> = emptyList(),
     val normalizationChanges: Set<PersianNormalizationChange> = emptySet(),
     val warnings: List<String> = emptyList()
 ) {
@@ -52,7 +52,9 @@ data class TranscriptionResult(
         require(cueConfidence.isEmpty() || cueConfidence.size == cues.size) {
             "Cue confidence must align with the cue list."
         }
-        require(cueConfidence.all { it in 0f..1f }) { "Cue confidence must be within 0..1." }
+        require(cueConfidence.all { it == null || it in 0f..1f }) {
+            "Cue confidence must be within 0..1."
+        }
     }
 }
 

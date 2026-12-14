@@ -2,6 +2,7 @@ package com.path.player.studio.asr
 
 import com.path.player.subtitles.SubtitleCue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,9 +18,21 @@ class AsrCueBuilderTest {
             )
         )
         assertEquals(1, cues.size)
-        assertEquals(0.6f, cues[0].confidence, 0.0001f)
-        assertEquals(0.4f, cues[0].minWordConfidence, 0.0001f)
+        assertEquals(0.6f, cues[0].confidence!!, 0.0001f)
+        assertEquals(0.4f, cues[0].minWordConfidence!!, 0.0001f)
         assertEquals(2, cues[0].wordCount)
+    }
+
+    @Test
+    fun `missing engine confidence stays unknown`() {
+        val cues = AsrCueBuilder.buildCues(
+            listOf(
+                AsrWord("a", 0L, 200L),
+                AsrWord("b", 250L, 500L)
+            )
+        )
+        assertNull(cues.single().confidence)
+        assertNull(cues.single().minWordConfidence)
     }
 
     @Test

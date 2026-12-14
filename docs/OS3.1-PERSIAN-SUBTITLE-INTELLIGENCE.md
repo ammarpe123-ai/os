@@ -106,8 +106,9 @@ Uncertainty is represented honestly:
 
 - Word confidence comes from Vosk's `conf` field. Cue confidence is the mean of its words;
   minimum word confidence is also retained for low-confidence marking.
-- `TranscriptCue.isLowConfidence` drives the Studio badge. No confidence is invented when the
-  engine omits it; the parser only defaults when Vosk omits the field.
+- `TranscriptCue.isLowConfidence` drives the Studio badge. Confidence is nullable end-to-end:
+  when Vosk omits `conf`, the word, cue, checkpoint and transcript keep it as unknown instead
+  of inventing a value.
 - Warnings are shown for script mismatch, low-confidence cues, and normalization changes.
 - `TranscriptProvenance.merge` keeps raw text and confidence across timing-only edits (offset
   shift, end trim). Editing a cue's text drops its stale raw/confidence values. The helper is
@@ -268,12 +269,12 @@ Final command:
   :app:assembleRelease :app:assembleDebugAndroidTest
 ```
 
-Result: **BUILD SUCCESSFUL in 2m 23s** (144 actionable tasks).
+Result: **BUILD SUCCESSFUL in 2m 21s** (144 actionable tasks).
 
 | Check | Result |
 |---|---|
-| `:app:testDebugUnitTest` | PASS — 476 tests, 0 failures, 0 errors, 0 skipped |
-| `:app:testReleaseUnitTest` / `:app:test` | PASS — 476 tests, 0 failures |
+| `:app:testDebugUnitTest` | PASS — 479 tests, 0 failures, 0 errors, 0 skipped |
+| `:app:testReleaseUnitTest` / `:app:test` | PASS — 479 tests, 0 failures |
 | `:core:*` and `:platform:execution` JVM tests | PASS — 35 tests, 0 failures |
 | `:app:lintDebug` | 0 errors, 60 warnings, 7 hints |
 | `:app:assembleDebug` | PASS |
@@ -283,8 +284,8 @@ Result: **BUILD SUCCESSFUL in 2m 23s** (144 actionable tasks).
 Artifacts (SHA-256):
 
 ```text
-2afef908e70c44d120fdc619b950dad16ef2ee61f277d82a0a6b8e6f7d3fa16f  app/build/outputs/apk/debug/app-debug.apk (43,846,764 bytes)
-c1314dd9874e223a62a06d80f61dd62b4376f64374a3de5fc9654c4710bc95b5  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,481 bytes)
+81f783cca701c4b0c7acdeacc66b29778ab85630c2b6367f6b6d6c2df5f06463  app/build/outputs/apk/debug/app-debug.apk (44,396,620 bytes)
+773663cd280d61f0667cca6e497cedb073282079ac4f7c383146d72dd9f91a98  app/build/outputs/apk/release/app-release-unsigned.apk (35,602,481 bytes)
 15520ca0e80ef9cf13737535665fdbd7c126869ffbe86c5d06d303814804bc0c  app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk (1,025,720 bytes)
 ```
 

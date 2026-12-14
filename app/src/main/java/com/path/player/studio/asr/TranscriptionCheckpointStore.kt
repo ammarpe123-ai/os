@@ -57,7 +57,11 @@ class TranscriptionCheckpointStore(private val directory: File) {
                 val start = row.optLong("startMs", -1L)
                 val end = row.optLong("endMs", -1L)
                 if (text.isEmpty() || start < 0L || end <= start) continue
-                val confidence = row.optDouble("confidence", 1.0).toFloat().coerceIn(0f, 1f)
+                val confidence = if (row.has("confidence")) {
+                    row.optDouble("confidence").toFloat().coerceIn(0f, 1f)
+                } else {
+                    null
+                }
                 words += AsrWord(text, start, end, confidence)
             }
             TranscriptionCheckpoint(
@@ -83,7 +87,9 @@ class TranscriptionCheckpointStore(private val directory: File) {
                     put("text", word.text)
                     put("startMs", word.startMs)
                     put("endMs", word.endMs)
-                    put("confidence", (kotlin.math.round(word.confidence * 100f) / 100f).toDouble())
+                    word.confidence?.let {
+                        put("confidence", (kotlin.math.round(it * 100f) / 100f).toDouble())
+                    }
                 })
             }
             val root = JSONObject().apply {
