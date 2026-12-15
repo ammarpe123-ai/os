@@ -38,7 +38,7 @@ code does.
 | Batch actions | IMPLEMENTED | `LibraryScreen` multi-select. |
 | Hidden / invalid / incomplete detection | IMPLEMENTED | `MediaFileAvailability`, hidden folders. |
 | Playlists | IMPLEMENTED | `LocalPlaylist`, `PlaylistQueuePolicy`. |
-| Metadata/posters | PARTIAL | `MediaPreviewExtractor`, `LocalMetadata`; no online poster service. |
+| Metadata/posters | PARTIAL | `MediaPreviewExtractor`, `LocalMetadata`; thumbnails are local, no online poster service. |
 | Smart Resume | IMPLEMENTED | `PlaybackResumePolicy` + series progress. |
 | URI permission persistence | IMPLEMENTED | `persistReadPermission`. |
 
@@ -51,10 +51,13 @@ code does.
 | Language detection | PARTIAL | Script/stop-word hint only (`TranscriptInsights`). |
 | Audio decode/downmix/resample | IMPLEMENTED | `AudioPcmDecoder`, `VideoAudioExtractor`. |
 | Timestamps/confidence | IMPLEMENTED | ASR cue builder. |
-| Diarization | UNAVAILABLE | No diarization model; not claimed. |
+| Diarization (speaker identity) | UNAVAILABLE | No speaker-embedding model; not claimed. Pause-based **turn segmentation** is a separate PARTIAL feature and never labels who spoke. |
 | Persian normalization/punctuation/numbers | IMPLEMENTED | `PersianTextNormalizer`. |
 | Subtitle editor / SRT/VTT import-export | IMPLEMENTED | Subtitle Studio + `SubtitleDocument`. |
-| Timing/readability checks | PARTIAL | Timing checks exist; readability heuristic documented. |
+| Timing/readability checks | IMPLEMENTED | `subtitles/SubtitleQuality.kt`: overlap, gap, duration, CPS, line length, duplicate/empty text, readability score. `SubtitleQualityFixer` safely repairs duplicates/overlaps. Unit-tested. |
+| Glossary / key terms | IMPLEMENTED | `subtitles/SubtitleGlossary.kt` extracts repeated words and two-word phrases with real cue context; no generated definitions. |
+| Speaker turns (pause-based) | PARTIAL | `subtitles/SpeakerTurnSegmentation.kt` alternates positional labels across long pauses; not voice identification. |
+| Subtitle merge (bilingual) | IMPLEMENTED | `subtitles/SubtitleMerger.kt` + Subtitle Quality screen; offset shift, identical-row dedupe, time-sorted output. |
 | WER/CER evaluation | IMPLEMENTED | `PersianWerEvaluator`. |
 | Versioning/attachment | IMPLEMENTED | `SubtitleAttachmentStore`. |
 | Translation | UNAVAILABLE unless a real provider is configured | `OsTranslationProvider`; never claimed offline. |
@@ -65,9 +68,9 @@ code does.
 |---|---|---|
 | Q&A grounded in transcript | IMPLEMENTED | `studio/AiProviders.kt` + transcript retrieval (lexical). |
 | Summary/chapters | IMPLEMENTED (extractive) | `TranscriptInsights` (cue frequency + gaps). |
-| Glossary | PLANNED | No glossary/term builder exists; not claimed in the UI. |
+| Glossary | IMPLEMENTED | `subtitles/SubtitleGlossary.kt` + Subtitle Quality screen; repeated terms with real context, no generated definitions. |
 | Quizzes / flashcards | IMPLEMENTED (deterministic derivation) | `studio/LearningMode.kt`. |
-| Semantic transcript search | PARTIAL | `studio/SemanticTranscriptSearch.kt` TF-IDF; embeddings unavailable. |
+| Semantic transcript search | PARTIAL | `studio/SemanticTranscriptSearch.kt` BM25 + one-edit/prefix tolerance, labelled lexical; embeddings unavailable. |
 | Frame/audio understanding | UNAVAILABLE | No multimodal model; never claimed. |
 | Offline/online status | IMPLEMENTED | Provider status surfaced truthfully. |
 
@@ -89,8 +92,9 @@ code does.
 | Subtitle Studio | IMPLEMENTED | `SubtitleStudioScreen`. |
 | Audio Studio | IMPLEMENTED | `AudioStudio`, equalizer. |
 | Video/metadata/track inspector | IMPLEMENTED | `MediaFileAnalyzer`, `MetadataScreen`, `DeviceCodecInventory`. |
-| Audio extraction / thumbnails / trim | IMPLEMENTED (trim bounded) | `VideoAudioExtractor`, `MediaPreviewExtractor`. |
-| Format conversion | UNAVAILABLE | No transcoder library; not claimed. |
+| Audio extraction / thumbnails | IMPLEMENTED | `VideoAudioExtractor`, `MediaPreviewExtractor`. |
+| Lossless trim / audio export | PARTIAL | `services/MediaTrimExporter.kt` + `ui/studio/MediaExportScreen.kt`; MediaExtractor/MediaMuxer remux, start snaps to keyframe, device QA pending. |
+| Format/codec conversion | UNAVAILABLE | No transcoder library; export only succeeds when codecs fit MP4. |
 
 ## 7. Adaptive experience
 
@@ -118,7 +122,7 @@ code does.
 | API 26–36 | IMPLEMENTED | `minSdk 26`, `compileSdk 36`, version guards. |
 | Coroutine lifecycle protection | IMPLEMENTED | `OsTaskDispatcher`, cancellations. |
 | Safe migrations | IMPLEMENTED | Additive preferences only. |
-| Low-end/flagship test plan | PLANNED | Documented, needs devices. |
+| Low-end/flagship test plan | PLANNED | Automated unit/lint/build coverage exists; physical low-end/flagship QA needs devices. |
 
 ## 10. OS ecosystem
 
@@ -126,8 +130,9 @@ code does.
 |---|---|---|
 | Backup/restore | IMPLEMENTED | `BackupScreen`, `BackupModels`. |
 | Migration | IMPLEMENTED | Backup restore path. |
-| Android TV / tablet | PARTIAL | Tablet layouts implemented; TV focus UI planned. |
-| Network storage | PLANNED | — |
-| Second-device control | PLANNED | — |
-| Plugin API | PLANNED | — |
+| Android TV / tablet | PARTIAL | Tablet layouts implemented. Leanback feature flag, TV banner and `LEANBACK_LAUNCHER` added; D-pad/focus QA on a TV device pending. |
+| Network storage | PARTIAL | SAF folders can point at an installed SMB/WebDAV DocumentsProvider; no built-in network client. |
+| Second-device control | PLANNED | Needs pairing protocol, local server and a second device; not simulated. |
+| Plugin API | PLANNED | Needs versioned contract, signature checks and security review. |
+| Settings sync | PLANNED | Backup/restore exists; automatic cross-device sync needs a service and credentials. |
 | AI Model Center | IMPLEMENTED | `ModelCatalog` / `ModelInstaller`. |

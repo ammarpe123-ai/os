@@ -75,7 +75,7 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 
 ## OS 4.0 foundation (branch `openhands/os-4.0-foundation-20261215`)
 
-- Version identity: `app-version-code = 7`, `app-version-name = 4.0.0`.
+- Version identity: `app-version-code = 8`, `app-version-name = 4.0.0` (final completion build).
 - `com.path.player.os4` is the capability/experience layer:
   `OsExperienceMode` + `OsExperiencePolicy` (Simple/Advanced/Professional gating, persisted in
   `OsAppearance.experienceMode`), `OsFeatureCatalog` (the single truthful status list rendered
@@ -90,8 +90,20 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   "obfuscation" or claim recovery after Keystore loss.
 - Learning Mode: `studio/LearningMode.kt` derives cloze flashcards and multiple-choice
   questions deterministically from transcript cues. `ui/studio/LearningScreen.kt` renders them.
-- Semantic search: `studio/SemanticTranscriptSearch.kt` is TF-IDF cosine over cues, labelled
-  "lexical" in the UI. It is not an embedding model.
+- Semantic search: `studio/SemanticTranscriptSearch.kt` is BM25 over cue terms plus a bounded
+  one-edit/prefix tolerance, labelled "lexical" in the UI. It is not an embedding model.
+- Subtitle intelligence: `subtitles/SubtitleQuality.kt` (overlap/gap/duration/CPS/line/duplicate
+  checks + readability score), `SubtitleGlossary.kt` (repeated terms with real context),
+  `SpeakerTurnSegmentation.kt` (pause-based positional turns, **not** speaker identity),
+  `SubtitleMerger.kt` (bilingual merge with offset), `SubtitleQualityFixer.kt` (safe dedupe and
+  overlap repair). UI: `ui/studio/SubtitleQualityScreen.kt`; tests under
+  `app/src/test/java/com/path/player/subtitles/*`.
+- Media export: `services/MediaTrimExporter.kt` remuxes with MediaExtractor/MediaMuxer
+  (lossless trim + audio-only). Video start snaps to the previous keyframe. No transcoder ships,
+  so codec/container conversion stays unavailable. UI: `ui/studio/MediaExportScreen.kt`; pure
+  range validation: `studio/MediaExportPlan.kt`.
+- Android TV: manifest declares optional leanback, a TV banner and `LEANBACK_LAUNCHER`. D-pad
+  focus QA on a TV device is still pending.
 - Tests: `app/src/test/java/com/path/player/os4/*`, `security/vault/*`,
   `studio/SemanticTranscriptSearchTest.kt`, `studio/LearningModeTest.kt`. Device-only:
   `app/src/androidTest/java/com/path/player/security/vault/*`.

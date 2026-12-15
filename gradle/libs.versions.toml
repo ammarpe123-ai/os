@@ -16,7 +16,7 @@ min-sdk = "26"
 compile-sdk = "36"
 target-sdk = "36"
 java = "17"
-app-version-code = "7"
+app-version-code = "8"
 app-version-name = "4.0.0"
 
 [libraries]
