@@ -76,4 +76,15 @@ OS 4.0 foundation milestone.
 
 ## V-001 — Verification log
 - Baseline build: PASS (before changes).
-- (Final verification appended at the end of the milestone.)
+- Final `:app:testDebugUnitTest`: PASS — 554 tests, 0 failures, 0 skipped
+  (54 are new OS 4.0 / vault / learning / semantic tests).
+- Final root `test` (core modules): PASS.
+- `:app:lintDebug`: PASS (no lint errors).
+- `:app:assembleDebug`: PASS.
+- `:app:assembleRelease`: PASS.
+- `:app:assembleDebugAndroidTest`: PASS (compiled only).
+- Instrumentation tests `AndroidKeystoreVaultKeyProviderTest` and `VaultDataSourceTest`:
+  **unrun** — the environment has no emulator and no `/dev/kvm`.
+- Debug APK: `com.path.player` 4.0.0 (code 7), minSdk 26, targetSdk 36,
+  signed with the Android debug certificate. Exact size/hash are recorded in the PR and
+  release notes because the APK is rebuilt from the final docs commit.
