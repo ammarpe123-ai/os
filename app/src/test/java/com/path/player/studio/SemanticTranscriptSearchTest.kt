@@ -81,4 +81,24 @@ class SemanticTranscriptSearchTest {
         val hits = index.search("کتاب")
         assertEquals(1, hits.size)
     }
+
+    @Test
+    fun `one character typo still matches a cue`() {
+        val index = SemanticTranscriptIndex(transcript("موسیقی الکترونیک و صدا"))
+        val hits = index.search("موسیغی")
+        assertTrue(hits.isNotEmpty())
+        assertTrue(hits.first().text.contains("موسیقی"))
+    }
+
+    @Test
+    fun `shared prefix matches a longer word`() {
+        val index = SemanticTranscriptIndex(transcript("کهکشان‌های دور دست"))
+        assertTrue(index.search("کهکشان").isNotEmpty())
+    }
+
+    @Test
+    fun `unrelated query does not fuzzy match`() {
+        val index = SemanticTranscriptIndex(transcript("سلام دنیا"))
+        assertTrue(index.search("کامپیوتر").isEmpty())
+    }
 }

@@ -139,10 +139,10 @@ internal fun TranscriptSearchScreen(
                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
                             contentColor = if (semanticRanking) OsPalette.accent else OsPalette.textMuted
                         )
-                    ) { Text("رتبه‌بندی معنایی") }
+                    ) { Text("رتبه‌بندی واژگانی") }
                 }
                 Text(
-                    "رتبه‌بندی معنایی در این نسخه واژگانی (TF-IDF) است؛ مدل برداری همراه برنامه نیست.",
+                    "رتبه‌بندی واژگانی با BM25 و تحمل یک نویسه اختلاف است؛ مدل برداری همراه برنامه نیست و این جست‌وجو «معنایی برداری» نیست.",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.labelSmall
                 )

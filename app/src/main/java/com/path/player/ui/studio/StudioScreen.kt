@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.School
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Queue
 import androidx.compose.material.icons.outlined.SdStorage
+import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.automirrored.outlined.Segment
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Tune
@@ -104,6 +106,8 @@ internal enum class StudioPage {
     HEALTH,
     VAULT,
     LEARNING,
+    QUALITY,
+    EXPORT,
     CAPABILITIES,
     CAST_INFO
 }
@@ -267,6 +271,19 @@ internal fun StudioScreen(
                 onJumpTo = actions.onJumpTo,
                 onBack = { page = StudioPage.HOME }
             )
+            StudioPage.QUALITY -> SubtitleQualityScreen(
+                videos = selectableVideos,
+                transcripts = transcripts,
+                store = store,
+                onChanged = { dataVersion++ },
+                onJumpTo = actions.onJumpTo,
+                onBack = { page = StudioPage.HOME }
+            )
+            StudioPage.EXPORT -> MediaExportScreen(
+                videos = selectableVideos,
+                onPlay = actions.onPlay,
+                onBack = { page = StudioPage.HOME }
+            )
             StudioPage.CAPABILITIES -> CapabilityMatrixScreen(
                 onBack = { page = StudioPage.HOME }
             )
@@ -373,6 +390,26 @@ private fun StudioHub(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+        item {
+            StudioFeatureCard(
+                icon = Icons.Outlined.Spellcheck,
+                title = "کیفیت زیرنویس و واژه‌نامه",
+                subtitle = "خوانایی، همپوشانی، واژه‌های پرتکرار، نوبت گفتار و ادغام",
+                badge = "تحلیل واقعی",
+                onClick = { onOpen(StudioPage.QUALITY) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item {
+            StudioFeatureCard(
+                icon = Icons.Outlined.ContentCut,
+                title = "برش و خروجی رسانه",
+                subtitle = "برش بدون کدگذاری مجدد و استخراج صدا",
+                badge = "موتور دستگاه",
+                onClick = { onOpen(StudioPage.EXPORT) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         if (OsExperiencePolicy.showsStudioTools(experienceMode)) {
             item {

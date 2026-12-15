@@ -215,6 +215,95 @@ object OsFeatureCatalog {
             OsFeatureStatus.IMPLEMENTED,
             "نصب و اعتبارسنجی مدل Vosk با دانلود HTTPS اختیاری.",
             "studio/ModelCatalog.kt + ModelInstaller.kt"
+        ),
+        feature(
+            "subtitles.quality", "سنجش کیفیت و خوانایی زیرنویس", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "همپوشانی، سکوت، مدت، سرعت نویسه بر ثانیه، طول خط و متن تکراری از زمان‌بندی و متن واقعی سنجیده می‌شود؛ امتیاز خوانایی مقایسه‌ای است.",
+            "subtitles/SubtitleQuality.kt + SubtitleQualityTest + ui/studio/SubtitleQualityScreen.kt"
+        ),
+        feature(
+            "subtitles.glossary", "واژه‌نامه استخراجی", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "واژه‌ها و عبارت‌های دوکلمه‌ای پرتکرار با متن زمینهٔ واقعی؛ هیچ تعریف یا ترجمهٔ ساختگی تولید نمی‌شود.",
+            "subtitles/SubtitleGlossary.kt + SubtitleGlossaryTest"
+        ),
+        feature(
+            "subtitles.speaker.turns", "تقسیم نوبت گفتار بر پایه سکوت", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.PARTIAL,
+            "نوبت‌ها از سکوت‌های بلندتر از آستانه ساخته می‌شوند و برچسب جایگاهی می‌گیرند؛ این کار تشخیص هویت گوینده نیست و مدل اثر انگشت صدا همراه برنامه نیست.",
+            "subtitles/SpeakerTurnSegmentation.kt + SpeakerTurnSegmentationTest"
+        ),
+        feature(
+            "subtitles.merge", "ادغام دو فایل زیرنویس", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "ادغام SRT/VTT دوم با جابه‌جایی زمانی؛ ردیف‌های هم‌زمان دوزبانه حفظ و فقط ردیف‌های یکسان حذف می‌شوند.",
+            "subtitles/SubtitleMerger.kt + SubtitleMergerTest + SubtitleQualityScreen"
+        ),
+        feature(
+            "studio.export.trim", "برش بدون کدگذاری مجدد", OsFeaturePillar.STUDIO,
+            OsFeatureStatus.PARTIAL,
+            "برش ویدیو و استخراج صدا با MediaExtractor/MediaMuxer و بدون کدگذاری مجدد؛ شروع ویدیو به کلیدفریم قبلی می‌چسبد و QA دستگاه در انتظار است.",
+            "services/MediaTrimExporter.kt + studio/MediaExportPlan.kt + MediaExportPlanTest + ui/studio/MediaExportScreen.kt"
+        ),
+        feature(
+            "studio.export.conversion", "تبدیل کدک/ظرف", OsFeaturePillar.STUDIO,
+            OsFeatureStatus.UNAVAILABLE,
+            "خروجی فقط زمانی ساخته می‌شود که کدک‌های منبع در ظرف MP4 جا شوند؛ تبدیل کدک انجام نمی‌شود.",
+            "MediaTrimExporter (remux only)",
+            blocker = "هیچ کدگذار/ترنسکودر نرم‌افزاری در این APK نیست؛ تبدیل واقعی نیازمند موتور کدگذاری و آزمون دستگاه است."
+        ),
+        feature(
+            "ecosystem.tv", "پشتیبانی Android TV", OsFeaturePillar.ECOSYSTEM,
+            OsFeatureStatus.PARTIAL,
+            "اعلام leanback اختیاری، بنر تلویزیون و ورودی LEANBACK_LAUNCHER اضافه شده است؛ پیمایش D-pad و تمرکز روی دستگاه تلویزیون هنوز QA نشده.",
+            "AndroidManifest.xml + res/drawable/tv_banner.xml"
+        ),
+        feature(
+            "subtitles.translation", "ترجمهٔ واقعی زیرنویس", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.UNAVAILABLE,
+            "وضعیت نبود موتور ترجمه در رابط کاربری صادقانه نمایش داده می‌شود؛ هیچ ترجمهٔ ساختگی یا آفلاین ادعا نمی‌شود.",
+            "services/OsTranslationProvider.kt + SubtitleTranslationEngineTest",
+            blocker = "هیچ موتور یا مدل ترجمه‌ای در این APK نیست؛ ترجمه فقط با ارائه‌دهندهٔ واقعی و پیکربندی‌شده ممکن است."
+        ),
+        feature(
+            "subtitles.diarization", "تشخیص هویت گوینده", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.UNAVAILABLE,
+            "تقسیم نوبت بر پایه سکوت وجود دارد، اما شناسایی اینکه کدام شخص صحبت کرده نیازمند مدل اثر انگشت صدا است که همراه برنامه نیست.",
+            "subtitles/SpeakerTurnSegmentation.kt (turn labels only)",
+            blocker = "مدل embedding گوینده و زمان‌اجرای آن در این مخزن نیست؛ برچسب نوبت را نباید تشخیص هویت نامید."
+        ),
+        feature(
+            "playback.hdr", "HDR فقط در صورت پشتیبانی", OsFeaturePillar.PLAYBACK,
+            OsFeatureStatus.PARTIAL,
+            "پشتیبانی HDR از پروفایل‌های واقعی MediaCodecList خوانده و گزارش می‌شود؛ رابط tone-mapping وجود ندارد.",
+            "os4/AndroidMediaCapabilityProbe.kt + MediaCapabilityReportTest"
+        ),
+        feature(
+            "library.posters", "پوستر و بندانگشتی محلی", OsFeaturePillar.LIBRARY,
+            OsFeatureStatus.PARTIAL,
+            "بندانگشتی از خود فایل ساخته می‌شود؛ سرویس پوستر آنلاین وجود ندارد و فرادادهٔ آنلاین ادعا نمی‌شود.",
+            "library/MediaPreviewExtractor.kt + MediaPreviewFormatterTest"
+        ),
+        feature(
+            "ecosystem.network.storage", "ذخیره‌سازی شبکه‌ای از مسیر SAF", OsFeaturePillar.ECOSYSTEM,
+            OsFeatureStatus.PARTIAL,
+            "پوشه‌های SAF اسکن می‌شوند؛ اگر Android ارائه‌دهندهٔ ذخیره‌سازی شبکه‌ای (SMB/WebDAV) نصب داشته باشد، همان مسیر کار می‌کند. کلاینت شبکهٔ اختصاصی در برنامه نیست.",
+            "library/MediaFolderScanner.kt + SAF folder picker"
+        ),
+        feature(
+            "ecosystem.second.device", "کنترل از دستگاه دوم", OsFeaturePillar.ECOSYSTEM,
+            OsFeatureStatus.PLANNED,
+            "بدون پروتکل جفت‌سازی و سرور محلی، کنترل دستگاه دوم شبیه‌سازی نمی‌شود.",
+            "N/A",
+            blocker = "هیچ لایهٔ شبکه/جفت‌سازی و دستگاه دوم برای آزمون در این محیط نیست."
+        ),
+        feature(
+            "ecosystem.plugins", "رابط افزونه و موتور بیرونی", OsFeaturePillar.ECOSYSTEM,
+            OsFeatureStatus.PLANNED,
+            "مرکز مدل، موتورهای همراه را مدیریت می‌کند؛ بارگذاری افزونهٔ بیرونی و قرارداد پایدار آن هنوز ساخته نشده است.",
+            "N/A",
+            blocker = "بارگذاری کد بیرونی نیازمند قرارداد نسخه‌دار، امضای افزونه و آزمون امنیتی است."
         )
     )
 

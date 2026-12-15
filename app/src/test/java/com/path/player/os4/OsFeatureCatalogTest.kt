@@ -64,4 +64,15 @@ class OsFeatureCatalogTest {
         assertNotNull(timeline)
         assertEquals(OsFeatureStatus.IMPLEMENTED, timeline!!.status)
     }
+
+    @Test
+    fun `new subtitle intelligence and export entries are truthful`() {
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.quality")!!.status)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.glossary")!!.status)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.merge")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("subtitles.speaker.turns")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("studio.export.trim")!!.status)
+        assertFalse(OsFeatureCatalog.find("studio.export.conversion")!!.status.isRunnable)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("ecosystem.tv")!!.status)
+    }
 }
