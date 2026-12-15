@@ -16,9 +16,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.path.player.os4.PlaybackEnginePolicy
+import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsSpatialSurface
 
-private val SpeedPanelAccent = Color(0xFFB9A5FF)
-private val SpeedPanelMuted = Color(0xFF929BAE)
 
 @Composable
 internal fun PlaybackSpeedPanel(
@@ -30,7 +31,7 @@ internal fun PlaybackSpeedPanel(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("سرعت پخش", color = SpeedPanelMuted, fontSize = 11.sp)
+        Text("سرعت پخش", color = OsPalette.textMuted, fontSize = 11.sp)
         PlaybackEnginePolicy.speedPresets.chunked(6).forEach { rowSpeeds ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 rowSpeeds.forEach { speed ->
@@ -40,11 +41,11 @@ internal fun PlaybackSpeedPanel(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (selectedSpeed == speed) Color(0xFF302A49) else Color.Transparent,
-                            contentColor = if (selectedSpeed == speed) SpeedPanelAccent else SpeedPanelMuted
+                            containerColor = if (selectedSpeed == speed) OsPalette.accentContainer else Color.Transparent,
+                            contentColor = if (selectedSpeed == speed) OsPalette.accent else OsPalette.textMuted
                         ),
                         border = androidx.compose.foundation.BorderStroke(
-                            1.dp, if (selectedSpeed == speed) SpeedPanelAccent else Color(0xFF303648)
+                            1.dp, if (selectedSpeed == speed) OsPalette.accent else OsPalette.border
                         )
                     ) {
                         Text("${speed}x", fontSize = 10.sp, fontWeight = FontWeight.SemiBold)

@@ -75,6 +75,9 @@ import com.path.player.designsystem.OsAccent
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsLayoutMetrics
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDensity
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsLibraryView
@@ -100,6 +103,9 @@ import com.path.player.services.OsSubtitleTranslationPanel
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsFilterChip
 import com.path.player.ui.components.OsSectionCard
+import com.path.player.ui.components.OsPrimaryButton
+import com.path.player.ui.components.OsSecondaryButton
+import com.path.player.ui.components.OsSwitchRow
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsSegmentedControl
 import com.path.player.ui.components.OsSettingRow
@@ -159,7 +165,7 @@ internal fun SettingsScreen(
             OsTopBar(title = "تنظیمات", subtitle = "شخصی‌سازی ظاهر، پخش و حریم خصوصی")
         }
 
-        item { OsSectionHeader("حالت تجربه", eyebrow = "EXPERIENCE") }
+        item { OsSectionHeader("حالت تجربه", eyebrow = "تجربه") }
         item {
             OsSectionCard(
                 title = "سطح تجربهٔ OS",
@@ -180,7 +186,7 @@ internal fun SettingsScreen(
             }
         }
 
-        item { OsSectionHeader("شخصی‌سازی", eyebrow = "APPEARANCE") }
+        item { OsSectionHeader("شخصی‌سازی", eyebrow = "ظاهر") }
         item {
             OsSectionCard(
                 title = "تم و رنگ",
@@ -229,40 +235,24 @@ internal fun SettingsScreen(
                 subtitle = "کاهش انیمیشن و کنترل پوشه‌های مخفی",
                 icon = Icons.Outlined.Settings
             ) {
-                OsSettingRow(
+                OsSwitchRow(
                     icon = Icons.Outlined.AutoAwesome,
                     title = "کاهش حرکت",
                     subtitle = "انیمیشن‌های تزئینی حذف می‌شوند؛ پخش دست‌نخورده می‌ماند",
-                    trailing = {
-                        Switch(
-                            checked = appearance.reducedMotion,
-                            onCheckedChange = { onAppearanceChange(appearance.copy(reducedMotion = it)) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = OsPalette.onAccent,
-                                checkedTrackColor = OsPalette.accent
-                            )
-                        )
-                    }
+                    checked = appearance.reducedMotion,
+                    onCheckedChange = { onAppearanceChange(appearance.copy(reducedMotion = it)) }
                 )
-                OsSettingRow(
+                OsSwitchRow(
                     icon = Icons.Outlined.FolderOpen,
                     title = "نمایش پوشه‌های مخفی",
                     subtitle = "پوشه‌هایی که با نقطه یا زیرخط شروع می‌شوند",
-                    trailing = {
-                        Switch(
-                            checked = appearance.showHiddenFolders,
-                            onCheckedChange = { onAppearanceChange(appearance.copy(showHiddenFolders = it)) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = OsPalette.onAccent,
-                                checkedTrackColor = OsPalette.accent
-                            )
-                        )
-                    }
+                    checked = appearance.showHiddenFolders,
+                    onCheckedChange = { onAppearanceChange(appearance.copy(showHiddenFolders = it)) }
                 )
             }
         }
 
-        item { OsSectionHeader("ظاهر زیرنویس", eyebrow = "SUBTITLES") }
+        item { OsSectionHeader("ظاهر زیرنویس", eyebrow = "زیرنویس") }
         item {
             SubtitleAppearanceSettings(
                 appearance = player.subtitleAppearance,
@@ -271,7 +261,7 @@ internal fun SettingsScreen(
             )
         }
 
-        item { OsSectionHeader("پخش", eyebrow = "PLAYER") }
+        item { OsSectionHeader("پخش", eyebrow = "پخش") }
         item {
             OsSectionCard(
                 title = "تنظیمات پیش‌فرض پخش",
@@ -349,11 +339,11 @@ internal fun SettingsScreen(
             }
         }
 
-        item { OsSectionHeader("کتابخانه و حافظه", eyebrow = "LIBRARY") }
+        item { OsSectionHeader("کتابخانه و حافظه", eyebrow = "کتابخانه") }
         item {
             OsSectionCard(
                 title = "اسکن رسانهٔ دستگاه",
-                subtitle = "${state.videos.size} ویدیو در فهرست • ${state.favorites.size} علاقه‌مندی",
+                subtitle = "${OsNumbers.count(state.videos.size)} ویدیو در فهرست • ${OsNumbers.count(state.favorites.size)} علاقه‌مندی",
                 icon = Icons.Outlined.Refresh,
                 trailing = {
                     OsStatusPill(
@@ -362,24 +352,26 @@ internal fun SettingsScreen(
                     )
                 }
             ) {
-                Button(
+                OsPrimaryButton(
+                    text = if (state.isDeviceScanning) "در حال اسکن…" else "اسکن دوبارهٔ دستگاه",
                     onClick = onScanDevice,
                     enabled = !state.isDeviceScanning,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = OsPalette.accent,
-                        contentColor = OsPalette.onAccent
-                    )
-                ) { Text(if (state.isDeviceScanning) "در حال اسکن…" else "اسکن دوبارهٔ دستگاه") }
+                    icon = Icons.Outlined.Refresh
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onChooseFolder, modifier = Modifier.weight(1f)) {
-                        Text(if (state.folderSelected) "تغییر پوشه" else "انتخاب پوشه")
-                    }
+                    OsSecondaryButton(
+                        text = if (state.folderSelected) "تغییر پوشه" else "انتخاب پوشه",
+                        onClick = onChooseFolder,
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Outlined.FolderOpen
+                    )
                     if (state.folderSelected) {
-                        OutlinedButton(onClick = onRescanFolder, enabled = !state.isFolderScanning) {
-                            Text(if (state.isFolderScanning) "در حال اسکن" else "بازخوانی")
-                        }
+                        OsSecondaryButton(
+                            text = if (state.isFolderScanning) "در حال اسکن" else "بازخوانی",
+                            onClick = onRescanFolder,
+                            enabled = !state.isFolderScanning
+                        )
                     }
                 }
                 if (state.folderSelected) {
@@ -411,10 +403,10 @@ internal fun SettingsScreen(
         item {
             AnimatedVisibility(visible = onlineExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(
+                    OsSpatialSurface(
                         shape = MaterialTheme.shapes.medium,
-                        color = OsPalette.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+                        depth = OsDepth.BASE,
+                        color = OsPalette.surface
                     ) {
                         Text(
                             "این ابزارها آفلاین کار نمی‌کنند و به یک سرور HTTPS سازگار با OS نیاز دارند. کلید سرویس‌دهنده هرگز در برنامه ذخیره نمی‌شود.",
@@ -457,7 +449,7 @@ internal fun SettingsScreen(
         }
         }
 
-        item { OsSectionHeader("امنیت و قفل", eyebrow = "SECURITY") }
+        item { OsSectionHeader("امنیت و قفل", eyebrow = "امنیت") }
         item {
             val context = LocalContext.current
             val gate = remember(context) { DeviceCredentialGate(context) }
@@ -551,10 +543,10 @@ internal fun SettingsScreen(
             }
         }
 
-        item { OsSectionHeader("دربارهٔ OS", eyebrow = "ABOUT") }
+        item { OsSectionHeader("دربارهٔ OS", eyebrow = "درباره") }
         item {
             OsSectionCard(
-                title = "OS Media Player",
+                title = "پخش‌کنندهٔ رسانهٔ OS",
                 subtitle = "نسخهٔ ${BuildConfig.VERSION_NAME} • بستهٔ ${BuildConfig.APPLICATION_ID}",
                 icon = Icons.Outlined.Info
             ) {
@@ -564,7 +556,7 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OsStatusPill("Offline first", icon = Icons.Outlined.Info)
+                    OsStatusPill("آفلاین‌محور", icon = Icons.Outlined.Info)
                     OsStatusPill("بدون تبلیغ", icon = Icons.Outlined.AutoAwesome)
                 }
             }
@@ -623,11 +615,11 @@ private fun ExpandableHeader(
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.BASE,
+        color = OsPalette.card
     ) {
         Row(
             modifier = Modifier

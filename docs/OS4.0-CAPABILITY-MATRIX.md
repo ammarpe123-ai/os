@@ -76,9 +76,9 @@ code does.
 | Capability | Status | Evidence |
 |---|---|---|
 | Simple/Advanced/Professional modes | IMPLEMENTED | `OsExperienceMode` + nav/settings gating. |
-| Light/dark/auto + accents + density | IMPLEMENTED | `OsAppearance` / `OsTheme`. |
-| Responsive phone/tablet | IMPLEMENTED | `OsLayoutMetrics`, rail vs bottom bar. |
-| Persian RTL + bidi technical values | IMPLEMENTED | `OsBidiText`. |
+| Light/dark/auto + accents + density | IMPLEMENTED | `OsAppearance` / `OsTheme`; AURORA semantic roles, contrast unit tests. |
+| Responsive phone/tablet | IMPLEMENTED | `OsLayoutMetrics`, rail vs bottom bar, `OsContentFrame` 1240 dp cap. |
+| Persian-first UI (default `fa-IR`) + RTL + bidi technical values | IMPLEMENTED | `MainActivity.attachBaseContext`, `locales_config.xml`, `OsTheme(forceRtl = true)`, `OsBidiText`, `OsNumbers`. |
 | Accessibility / touch targets | IMPLEMENTED | `MIN_TOUCH_TARGET_DP`, content descriptions. |
 | Onboarding | IMPLEMENTED | `OnboardingModel`. |
 

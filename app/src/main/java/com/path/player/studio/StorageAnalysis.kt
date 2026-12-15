@@ -1,5 +1,6 @@
 package com.path.player.studio
 
+import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
 
 data class FolderUsage(
@@ -69,22 +70,7 @@ object StorageAnalyzer {
         return path.substringAfterLast('/').ifBlank { path }
     }
 
-    fun formatBytes(bytes: Long): String {
-        val safe = bytes.coerceAtLeast(0L)
-        if (safe < 1_024L) return "$safe B"
-        val units = listOf("KB", "MB", "GB", "TB")
-        var value = safe.toDouble()
-        var unitIndex = -1
-        while (value >= 1_024.0 && unitIndex < units.lastIndex) {
-            value /= 1_024.0
-            unitIndex++
-        }
-        return if (value >= 100.0) {
-            "%.0f %s".format(value, units[unitIndex])
-        } else {
-            "%.1f %s".format(value, units[unitIndex])
-        }
-    }
+    fun formatBytes(bytes: Long): String = OsNumbers.size(bytes)
 }
 
 enum class MediaIntegrityStatus { READABLE, UNREADABLE, NO_TRACKS, UNKNOWN }

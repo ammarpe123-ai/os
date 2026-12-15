@@ -1,7 +1,6 @@
 package com.path.player.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -35,7 +33,10 @@ import com.path.player.SubtitleAppearance
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsLayoutMetrics
+import com.path.player.designsystem.OsAmbientBackground
+import com.path.player.designsystem.OsContentFrame
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.TrackOption
@@ -147,18 +148,10 @@ internal fun OsAppShell(
     val showChrome = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !isInPictureInPicture
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
-    val background = Modifier
-        .fillMaxSize()
-        .background(
-            Brush.verticalGradient(
-                listOf(OsPalette.backgroundGlow, OsPalette.background, OsPalette.background)
-            )
-        )
-
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val expanded = OsLayoutMetrics.isExpandedWidth(maxWidth.value.toInt())
         if (!showChrome) {
-            Box(modifier = background) {
+            OsAmbientBackground(modifier = Modifier.fillMaxSize()) {
                 OsDestinationContent(
                     state = state,
                     playerUi = playerUi,
@@ -194,27 +187,29 @@ internal fun OsAppShell(
                     },
                     onOpenMore = { moreOpen = true }
                 )
-                Box(modifier = background.weight(1f)) {
-                    OsDestinationContent(
-                        state = state,
-                        playerUi = playerUi,
-                        player = player,
-                        isPlayerOpen = isPlayerOpen,
-                        showHistory = showHistory,
-                        selectedDestination = effectiveDestination,
-                        appearance = appearance,
-                        onSelectDestination = onSelectDestination,
-                        onAppearanceChange = onAppearanceChange,
-                        libraryActions = libraryActions,
-                        playerActions = playerActions,
-                        studioActions = studioActions,
-                        personalization = personalization,
-                        personalizationActions = personalizationActions,
-                        isInPictureInPicture = isInPictureInPicture,
-                        appLock = appLock,
-                        onAppLockChange = onAppLockChange,
-                        experienceMode = experienceMode
-                    )
+                OsAmbientBackground(modifier = Modifier.weight(1f)) {
+                    OsContentFrame {
+                        OsDestinationContent(
+                            state = state,
+                            playerUi = playerUi,
+                            player = player,
+                            isPlayerOpen = isPlayerOpen,
+                            showHistory = showHistory,
+                            selectedDestination = effectiveDestination,
+                            appearance = appearance,
+                            onSelectDestination = onSelectDestination,
+                            onAppearanceChange = onAppearanceChange,
+                            libraryActions = libraryActions,
+                            playerActions = playerActions,
+                            studioActions = studioActions,
+                            personalization = personalization,
+                            personalizationActions = personalizationActions,
+                            isInPictureInPicture = isInPictureInPicture,
+                            appLock = appLock,
+                            onAppLockChange = onAppLockChange,
+                            experienceMode = experienceMode
+                        )
+                    }
                 }
             }
         } else {
@@ -233,27 +228,29 @@ internal fun OsAppShell(
                     )
                 }
             ) { innerPadding ->
-                Box(modifier = background.padding(innerPadding)) {
-                    OsDestinationContent(
-                        state = state,
-                        playerUi = playerUi,
-                        player = player,
-                        isPlayerOpen = isPlayerOpen,
-                        showHistory = showHistory,
-                        selectedDestination = effectiveDestination,
-                        appearance = appearance,
-                        onSelectDestination = onSelectDestination,
-                        onAppearanceChange = onAppearanceChange,
-                        libraryActions = libraryActions,
-                        playerActions = playerActions,
-                        studioActions = studioActions,
-                        personalization = personalization,
-                        personalizationActions = personalizationActions,
-                        isInPictureInPicture = isInPictureInPicture,
-                        appLock = appLock,
-                        onAppLockChange = onAppLockChange,
-                        experienceMode = experienceMode
-                    )
+                OsAmbientBackground(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    OsContentFrame {
+                        OsDestinationContent(
+                            state = state,
+                            playerUi = playerUi,
+                            player = player,
+                            isPlayerOpen = isPlayerOpen,
+                            showHistory = showHistory,
+                            selectedDestination = effectiveDestination,
+                            appearance = appearance,
+                            onSelectDestination = onSelectDestination,
+                            onAppearanceChange = onAppearanceChange,
+                            libraryActions = libraryActions,
+                            playerActions = playerActions,
+                            studioActions = studioActions,
+                            personalization = personalization,
+                            personalizationActions = personalizationActions,
+                            isInPictureInPicture = isInPictureInPicture,
+                            appLock = appLock,
+                            onAppLockChange = onAppLockChange,
+                            experienceMode = experienceMode
+                        )
+                    }
                 }
             }
         }
@@ -516,7 +513,7 @@ internal fun OsPlaylistPickerDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                "${playlist.name} (${playlist.videoUris.size})",
+                                "${playlist.name} (${OsNumbers.count(playlist.videoUris.size)})",
                                 color = OsPalette.textPrimary,
                                 modifier = Modifier.fillMaxWidth()
                             )

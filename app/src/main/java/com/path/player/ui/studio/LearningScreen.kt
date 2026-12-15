@@ -125,7 +125,7 @@ internal fun LearningScreen(
                         }
                     }
                 }
-                item { OsSectionHeader("کارت‌های مرور", eyebrow = "FLASHCARDS") }
+                item { OsSectionHeader("کارت‌های مرور", eyebrow = "فلش‌کارت‌ها") }
                 currentDeck.flashcards.forEachIndexed { index, card ->
                     item {
                         Column(
@@ -160,7 +160,7 @@ internal fun LearningScreen(
                     }
                 }
                 if (currentDeck.quiz.isNotEmpty()) {
-                    item { OsSectionHeader("پرسش‌ها", eyebrow = "QUIZ") }
+                    item { OsSectionHeader("پرسش‌ها", eyebrow = "آزمون") }
                     currentDeck.quiz.forEachIndexed { questionIndex, question ->
                         item {
                             Column(

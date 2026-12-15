@@ -50,6 +50,36 @@
 - Translated SRT/VTT export through Android Storage Access Framework
 - GitHub Actions debug APK build workflow
 
+## OS 4.0 — AURORA UI and Persian-first experience
+
+- **AURORA Refined Spatial Design** replaces the previous visual layer across the whole app:
+  matte layered surfaces, restrained ambient light, soft multi-layer shadows, hairline edge
+  highlights and a single accent sweep. There is no neon, decorative animation loop, heavy
+  blur or realtime 3D.
+- **Semantic tokens for dark and light themes** cover background, surface, elevated surface,
+  text, subtle text, border, accent, success, warning, error, overlay, focus and disabled
+  roles. Light mode is a separately tuned pearl theme, not an inversion of the dark palette.
+  Contrast is unit-tested at WCAG 4.5:1 for text and status colors.
+- **Persian is the default internal language.** `fa-IR` is pinned in `MainActivity`, declared
+  first in `res/xml/locales_config.xml`, and RTL is forced at the Compose root. Human counts,
+  percentages, steps and file sizes use Persian digits; clocks, codecs, bitrates and URLs stay
+  in Latin digits inside bidi-isolated runs.
+- **Shared component system**: spatial surfaces, glass panels, primary/secondary buttons,
+  icon actions, toolbars, inputs, switch/selectable rows, badges, dialogs, bottom sheets,
+  section headers, empty/loading/error/success states, media cards and settings rows.
+- **Every existing OS 4.0 screen** was migrated, including Home, Library, Folders, Playlists,
+  History, Settings, Player overlays and sheets, Smart Timeline, Studio hub and all Studio
+  sub-screens, Subtitle Studio, AI Model Center, Learning Mode, transcript search, Processing
+  Queue, Analytics, Backup, Collections, Storage, Health, Metadata, Private Vault, app lock,
+  capability matrix and onboarding.
+- **Responsive layout**: bottom navigation on phones, rail on expanded windows, content
+  centred and capped at 1240 dp, 48 dp touch targets and visible focus rings.
+- Read the full specification in
+  [docs/OS4.0-AURORA-DESIGN-SYSTEM.md](docs/OS4.0-AURORA-DESIGN-SYSTEM.md), the per-screen
+  matrix in [docs/OS4.0-AURORA-SCREEN-AUDIT.md](docs/OS4.0-AURORA-SCREEN-AUDIT.md), and the
+  verification report in
+  [docs/OS4.0-AURORA-VERIFICATION.md](docs/OS4.0-AURORA-VERIFICATION.md).
+
 ## OS 3.0 — Effortless Experience
 
 - **App version `3.1.0` (code `6`).** Package `com.path.player`, `minSdk 26`, backup schema and existing storage layout are unchanged.

@@ -6,9 +6,18 @@ package com.path.player.designsystem
  */
 object OsBidiText {
     private const val LRM = "\u200E"
+    private const val LRI = "\u2066"
+    private const val PDI = "\u2069"
 
     fun isolateLtr(value: String): String =
         if (value.isEmpty()) value else "$LRM$value$LRM"
+
+    /** Strong LTR isolation for filenames, URLs and technical tokens embedded in Persian. */
+    fun isolateTechnical(value: String): String =
+        if (value.isEmpty()) value else "$LRI$value$PDI"
+
+    /** A filename may mix Persian and Latin; isolate it so the extension stays readable. */
+    fun filename(value: String): String = isolateTechnical(value)
 
     /** "m:ss" or "h:mm:ss", wrapped so it renders left-to-right in an RTL paragraph. */
     fun clock(milliseconds: Long): String {

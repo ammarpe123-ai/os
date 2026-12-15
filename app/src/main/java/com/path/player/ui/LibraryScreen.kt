@@ -31,7 +31,7 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -61,6 +61,9 @@ import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsLibraryView
@@ -78,6 +81,7 @@ import com.path.player.library.SeriesSeasonGroup
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsFilterChip
+import com.path.player.ui.components.OsInputField
 import com.path.player.ui.components.OsLoadingCard
 import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsMediaListRow
@@ -164,7 +168,7 @@ internal fun LibraryScreen(
                         Text("کتابخانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineMedium)
                         Text(
                             if (state.videos.isNotEmpty()) {
-                                "${state.videos.size} ویدیو • $moviesCount فیلم • $seriesCount قسمت سریال"
+                                "${OsNumbers.count(state.videos.size)} ویدیو • ${OsNumbers.count(moviesCount)} فیلم • ${OsNumbers.count(seriesCount)} قسمت سریال"
                             } else {
                                 "همهٔ ویدیوهای در دسترس، در یک جا"
                             },
@@ -225,28 +229,19 @@ internal fun LibraryScreen(
                 }
             } else if (state.videos.isNotEmpty()) {
                 fullWidth {
-                    OutlinedTextField(
+                    OsInputField(
                         value = query,
                         onValueChange = { query = it },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = OsPalette.textMuted) },
-                        trailingIcon = if (query.isNotEmpty()) {
+                        placeholder = "جست‌وجو در نام فیلم و سریال",
+                        leadingIcon = Icons.Outlined.Search,
+                        trailing = if (query.isNotEmpty()) {
                             {
                                 IconButton(onClick = { query = "" }) {
                                     Icon(Icons.Outlined.Clear, contentDescription = "پاک‌کردن جست‌وجو", tint = OsPalette.textMuted)
                                 }
                             }
-                        } else null,
-                        placeholder = { Text("جست‌وجو در نام فیلم و سریال", color = OsPalette.textMuted) },
-                        shape = MaterialTheme.shapes.medium,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = OsPalette.accent,
-                            unfocusedBorderColor = OsPalette.border,
-                            focusedTextColor = OsPalette.textPrimary,
-                            unfocusedTextColor = OsPalette.textPrimary,
-                            cursorColor = OsPalette.accent
-                        )
+                        } else null
                     )
                 }
                 fullWidth {
@@ -268,7 +263,7 @@ internal fun LibraryScreen(
                                 "فایل تکراری پیدا نشد."
                             } else {
                                 val reclaimable = duplicateGroups.sumOf { it.reclaimableBytes }
-                                "${duplicateGroups.size} گروه تکراری • حدود ${formatFileSize(reclaimable)} قابل آزادسازی با حذف نسخه‌های اضافه"
+                                "${OsNumbers.count(duplicateGroups.size)} گروه تکراری • حدود ${formatFileSize(reclaimable)} قابل آزادسازی با حذف نسخه‌های اضافه"
                             },
                             color = OsPalette.textMuted,
                             style = MaterialTheme.typography.bodySmall,
@@ -285,7 +280,7 @@ internal fun LibraryScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        "${group.videos.size} نسخه • ${formatFileSize(group.reclaimableBytes)} قابل آزادسازی",
+                                        "${OsNumbers.count(group.videos.size)} نسخه • ${formatFileSize(group.reclaimableBytes)} قابل آزادسازی",
                                         color = OsPalette.textMuted,
                                         style = MaterialTheme.typography.labelSmall
                                     )
@@ -344,7 +339,7 @@ internal fun LibraryScreen(
                         }
                         Spacer(Modifier.weight(1f))
                         Text(
-                            "${filtered.size} نتیجه",
+                            "${OsNumbers.count(filtered.size)} نتیجه",
                             color = OsPalette.textMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -391,7 +386,7 @@ internal fun LibraryScreen(
                                 onClick = { playlistPickerOpen = true },
                                 enabled = selectedUris.isNotEmpty() && state.playlists.isNotEmpty()
                             ) {
-                                Icon(Icons.Outlined.PlaylistAdd, contentDescription = "افزودن به فهرست پخش", tint = OsPalette.textPrimary)
+                                Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = "افزودن به فهرست پخش", tint = OsPalette.textPrimary)
                             }
                         }
                     }
@@ -513,7 +508,7 @@ internal fun LibraryScreen(
 
     if (playlistPickerOpen) {
         OsPlaylistPickerDialog(
-            title = "افزودن ${selectedUris.size} ویدیو به فهرست",
+            title = "افزودن ${OsNumbers.count(selectedUris.size)} ویدیو به فهرست",
             subtitle = null,
             playlists = state.playlists,
             onDismiss = { playlistPickerOpen = false },
@@ -548,11 +543,11 @@ private fun SeriesGroupCard(
     onAddToPlaylist: (LibraryVideo) -> Unit
 ) {
     var expanded by remember(group.key) { mutableStateOf(false) }
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.card,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
@@ -565,7 +560,7 @@ private fun SeriesGroupCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        "فصل ${group.season} • ${group.episodes.size} قسمت • ${if (expanded) "بستن" else "نمایش قسمت‌ها"}",
+                        "فصل ${OsNumbers.count(group.season)} • ${OsNumbers.count(group.episodes.size)} قسمت • ${if (expanded) "بستن" else "نمایش قسمت‌ها"}",
                         color = OsPalette.accent,
                         style = MaterialTheme.typography.bodySmall
                     )

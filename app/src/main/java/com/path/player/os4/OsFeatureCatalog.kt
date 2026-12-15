@@ -161,7 +161,7 @@ object OsFeatureCatalog {
             "os4/OsExperienceMode.kt + OsAppearanceTest"
         ),
         feature(
-            "studio.subtitles", "Subtitle Studio", OsFeaturePillar.STUDIO,
+            "studio.subtitles", "استودیوی زیرنویس", OsFeaturePillar.STUDIO,
             OsFeatureStatus.IMPLEMENTED,
             "ویرایش، همگام‌سازی و خروجی SRT/VTT.",
             "ui/studio/SubtitleStudioScreen.kt"

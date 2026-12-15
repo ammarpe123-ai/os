@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.studio.LocalModelCatalog
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelPackageStore
@@ -87,7 +88,7 @@ internal fun ProcessingQueueScreen(
                     is TranscriptionUiState.Running -> {
                         val percent = (value.progress * 100f).toInt().coerceIn(0, 100)
                         Text(
-                            "$percent٪ • ${value.words} کلمه • مدل ${value.modelId}",
+                            "${OsNumbers.percent(percent)} • ${OsNumbers.count(value.words)} کلمه • مدل ${value.modelId}",
                             color = OsPalette.accent,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -157,7 +158,7 @@ internal fun ProcessingQueueScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(model.displayName, color = OsPalette.textPrimary, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    "${model.languageTag ?: "زبان نامشخص"} • ${LocalModelCatalog.formatSize(model.sizeBytes)}",
+                                    "${model.languageTag ?: "زبان نامشخص"} • ${OsNumbers.size(model.sizeBytes)}",
                                     color = OsPalette.textMuted,
                                     style = MaterialTheme.typography.bodySmall
                                 )

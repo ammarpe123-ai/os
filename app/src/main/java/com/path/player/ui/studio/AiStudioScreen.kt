@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.InstalledLocalModel
 import com.path.player.studio.LocalAiProviders
@@ -331,7 +332,7 @@ internal fun AiStudioScreen(
                     )
                 }
                 store.saveTranscript(transcript)
-                notice = "زیرنویس با ${transcript.cues.size} دیالوگ برای «${video.displayName}» ذخیره شد."
+                notice = "زیرنویس با ${OsNumbers.count(transcript.cues.size)} دیالوگ برای «${video.displayName}» ذخیره شد."
                 onChanged()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -365,7 +366,7 @@ internal fun AiStudioScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("AI Model Center", "مدل‌های گفتار به متن، نصب یک‌ضربه‌ای و رونویسی آفلاین", onBack) }
+        item { StudioSubHeader("مرکز مدل هوش مصنوعی", "مدل‌های گفتار به متن، نصب یک‌ضربه‌ای و رونویسی آفلاین", onBack) }
         item {
             StudioCard {
                 Text("انتخاب ویدیوی کاری", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
@@ -497,7 +498,7 @@ internal fun AiStudioScreen(
                 if (running != null) {
                     val percent = (running.progress * 100f).toInt().coerceIn(0, 100)
                     Text(
-                        "$percent٪ • ${running.words} کلمهٔ تشخیص‌داده‌شده",
+                        "${OsNumbers.percent(percent)} • ${OsNumbers.count(running.words)} کلمهٔ تشخیص‌داده‌شده",
                         color = OsPalette.accent,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -537,7 +538,7 @@ internal fun AiStudioScreen(
                     )
                     language?.let {
                         Text(
-                            "زبان پیشنهادی: ${it.label} • اطمینان ${"%.0f".format(it.confidence * 100)}٪",
+                            "زبان پیشنهادی: ${it.label} • اطمینان ${OsNumbers.toPersian("%.0f".format(it.confidence * 100))}٪",
                             color = OsPalette.textPrimary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -564,7 +565,7 @@ internal fun AiStudioScreen(
                         if (silences.isEmpty()) {
                             "سکوت بلندِ محسوسی بین دیالوگ‌ها پیدا نشد."
                         } else {
-                            "${silences.size} بازهٔ سکوت بالای ۲ ثانیه پیدا شد؛ برای پرش‌های دستی از نوار زمان استفاده کن."
+                            "${OsNumbers.count(silences.size)} بازهٔ سکوت بالای ۲ ثانیه پیدا شد؛ برای پرش‌های دستی از نوار زمان استفاده کن."
                         },
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.labelSmall
@@ -611,7 +612,7 @@ internal fun AiStudioScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    "مصرف: ${LocalModelCatalog.formatSize(modelStore.totalBytes())}",
+                    "مصرف: ${OsNumbers.size(modelStore.totalBytes())}",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -627,7 +628,7 @@ internal fun AiStudioScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(model.displayName, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "${LocalModelCatalog.formatSize(model.sizeBytes)} • ${model.languageTag ?: "بدون زبان"} • " +
+                                "${OsNumbers.size(model.sizeBytes)} • ${model.languageTag ?: "بدون زبان"} • " +
                                     (if (model.isRunnableByBundledRuntime) "Vosk" else "ناسازگار با موتور"),
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.bodySmall,
@@ -675,7 +676,7 @@ internal fun AiStudioScreen(
         }
         item {
             StudioCard {
-                Text("AI Model Center — مدل‌های رسمی Vosk", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                Text("مرکز مدل هوش مصنوعی — مدل‌های رسمی Vosk", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 Text(
                     "دانلود اختیاری و یک‌ضربه‌ای است و فقط با لمس دکمه آغاز می‌شود. فایل‌ها از منبع رسمی HTTPS (alphacephei.com/vosk/models) در حافظهٔ خصوصی برنامه ذخیره، بررسی و استخراج می‌شوند. Vosk برای این آرشیوها checksum رسمی منتشر نمی‌کند؛ بنابراین سلامت با HTTPS، بازکردن ZIP و بررسی ساختار مدل (am/final.mdl، conf/model.conf، graph/*.fst) تأیید می‌شود.",
                     color = OsPalette.textMuted,
@@ -694,8 +695,8 @@ internal fun AiStudioScreen(
                             }
                             Text(
                                 (definition.languageDisplayName ?: definition.languageTag ?: "زبان نامشخص") + " • " +
-                                    "آرشیو ${LocalModelCatalog.formatSize(definition.approximateSizeBytes)} • " +
-                                    "نصب ${LocalModelCatalog.formatSize(definition.approximateInstalledBytes)} • " +
+                                    "آرشیو ${OsNumbers.size(definition.approximateSizeBytes)} • " +
+                                    "نصب ${OsNumbers.size(definition.approximateInstalledBytes)} • " +
                                     definition.license,
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.bodySmall
@@ -799,13 +800,13 @@ internal fun AiStudioScreen(
                         if (total != null && total > 0L) {
                             OsProgressBar(fraction = copied.toFloat() / total.toFloat())
                             Text(
-                                "${LocalModelCatalog.formatSize(copied)} از ${LocalModelCatalog.formatSize(total)}",
+                                "${OsNumbers.size(copied)} از ${OsNumbers.size(total)}",
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )
                         } else {
                             Text(
-                                "${LocalModelCatalog.formatSize(copied)} پردازش شد",
+                                "${OsNumbers.size(copied)} پردازش شد",
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -829,7 +830,7 @@ internal fun AiStudioScreen(
                 }
                 currentTranscript?.let { transcript ->
                     Text(
-                        "زیرنویس فعلی این ویدیو: ${transcript.cues.size} دیالوگ • ${transcript.source.name}",
+                        "زیرنویس فعلی این ویدیو: ${OsNumbers.count(transcript.cues.size)} دیالوگ • ${transcript.source.name}",
                         color = OsPalette.success,
                         style = MaterialTheme.typography.bodySmall
                     )

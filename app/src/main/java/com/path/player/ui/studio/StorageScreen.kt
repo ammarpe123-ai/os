@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.DuplicateVerification
 import com.path.player.studio.DuplicateVerifier
@@ -80,8 +81,8 @@ internal fun StorageScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OsStatusPill("${overview.totalVideos} ویدیو")
-                OsStatusPill(StorageAnalyzer.formatBytes(overview.totalBytes))
-                OsStatusPill("${overview.duplicateCandidates.size} گروه هم‌حجم", positive = overview.duplicateCandidates.isEmpty())
+                OsStatusPill(OsNumbers.size(overview.totalBytes))
+                OsStatusPill("${OsNumbers.count(overview.duplicateCandidates.size)} گروه هم‌حجم", positive = overview.duplicateCandidates.isEmpty())
             }
         }
         item {
@@ -105,7 +106,7 @@ internal fun StorageScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "${folder.videoCount} • ${StorageAnalyzer.formatBytes(folder.totalBytes)}",
+                                "${folder.videoCount} • ${OsNumbers.size(folder.totalBytes)}",
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -131,7 +132,7 @@ internal fun StorageScreen(
                 } else {
                     overview.duplicateCandidates.take(8).forEach { group ->
                         Text(
-                            "${StorageAnalyzer.formatBytes(group.sizeBytes)} • ${group.videos.size} فایل",
+                            "${OsNumbers.size(group.sizeBytes)} • ${OsNumbers.count(group.videos.size)} فایل",
                             color = OsPalette.textSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -176,10 +177,10 @@ internal fun StorageScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                 ) { Text(if (verifying) "در حال بررسی محتوا…" else "تأیید محتوای تکراری") }
                 if (verified.isNotEmpty()) {
-                    Text("${verified.size} گروه با محتوای یکسان تأیید شد.", color = OsPalette.success, style = MaterialTheme.typography.bodySmall)
+                    Text("${OsNumbers.count(verified.size)} گروه با محتوای یکسان تأیید شد.", color = OsPalette.success, style = MaterialTheme.typography.bodySmall)
                     verified.take(10).forEach { group ->
                         Text(
-                            "${StorageAnalyzer.formatBytes(group.sizeBytes)} • ${group.videos.size} فایل یکسان",
+                            "${OsNumbers.size(group.sizeBytes)} • ${OsNumbers.count(group.videos.size)} فایل یکسان",
                             color = OsPalette.textPrimary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -215,7 +216,7 @@ internal fun StorageScreen(
                                     sample.forEachIndexed { index, video ->
                                         results += MediaIntegrityChecker.inspect(context, video)
                                         if (index % 10 == 0) {
-                                            progress = "بررسی ${index + 1} از ${sample.size}"
+                                            progress = "بررسی ${OsNumbers.count(index + 1)} از ${OsNumbers.count(sample.size)}"
                                         }
                                     }
                                 }
@@ -237,7 +238,7 @@ internal fun StorageScreen(
                     val unreadable = integrity.count { it.status == MediaIntegrityStatus.UNREADABLE }
                     val noTracks = integrity.count { it.status == MediaIntegrityStatus.NO_TRACKS }
                     Text(
-                        "${integrity.size} فایل بررسی شد • $unreadable ناخوانا • $noTracks بدون ترک",
+                        "${OsNumbers.count(integrity.size)} فایل بررسی شد • ${OsNumbers.count(unreadable)} ناخوانا • ${OsNumbers.count(noTracks)} بدون ترک",
                         color = if (unreadable + noTracks == 0) OsPalette.success else OsPalette.warning,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -269,7 +270,7 @@ internal fun StorageScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                StorageAnalyzer.formatBytes(video.sizeBytes),
+                                OsNumbers.size(video.sizeBytes),
                                 color = OsPalette.warning,
                                 style = MaterialTheme.typography.labelSmall
                             )

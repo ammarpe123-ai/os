@@ -37,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
@@ -99,7 +102,7 @@ internal fun HistoryScreen(
         item {
             OsTopBar(
                 title = "تاریخچهٔ تماشا",
-                subtitle = if (history.isEmpty()) "هنوز چیزی تماشا نکرده‌ای" else "${history.size} ویدیوی اخیر",
+                subtitle = if (history.isEmpty()) "هنوز چیزی تماشا نکرده‌ای" else "${OsNumbers.count(history.size)} ویدیوی اخیر",
                 onBack = onBack
             )
         }
@@ -149,11 +152,11 @@ private fun HistoryEntryRow(
     onResume: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onResume),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.card,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(10.dp),

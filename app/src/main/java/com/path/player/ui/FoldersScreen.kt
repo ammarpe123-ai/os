@@ -33,7 +33,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Storage
@@ -69,6 +69,9 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsLibraryView
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.library.LibraryVideo
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsErrorCard
@@ -156,7 +159,7 @@ internal fun FoldersScreen(
         )
         if (playlistPickerOpen) {
             OsPlaylistPickerDialog(
-                title = "افزودن ${selectedUris.size} ویدیو به فهرست",
+                title = "افزودن ${OsNumbers.count(selectedUris.size)} ویدیو به فهرست",
                 subtitle = null,
                 playlists = state.playlists,
                 onDismiss = { playlistPickerOpen = false },
@@ -281,7 +284,7 @@ internal fun FoldersScreen(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("پوشه‌ها", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "${sortedFolders.size} پوشه • ${state.videos.size} ویدیو",
+                        "${OsNumbers.count(sortedFolders.size)} پوشه • ${OsNumbers.count(state.videos.size)} ویدیو",
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -354,11 +357,11 @@ internal fun FoldersScreen(
         }
 
         item {
-            Surface(
+            OsSpatialSurface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
-                color = OsPalette.surface,
-                border = BorderStroke(1.dp, OsPalette.border)
+                depth = OsDepth.BASE,
+                color = OsPalette.surface
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -379,14 +382,14 @@ internal fun FoldersScreen(
 
 @Composable
 private fun FolderRow(folder: FolderEntry, onClick: () -> Unit) {
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.card,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -408,7 +411,7 @@ private fun FolderRow(folder: FolderEntry, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${folder.videos.size} ویدیو • ${formatFileSize(folder.sizeBytes)}",
+                    "${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -463,7 +466,7 @@ private fun FolderDetail(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "${folder.videos.size} ویدیو • ${formatFileSize(folder.sizeBytes)}",
+                            "${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}",
                             color = OsPalette.textMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -497,7 +500,7 @@ private fun FolderDetail(
                             Icon(Icons.Outlined.FavoriteBorder, contentDescription = "حذف از علاقه‌مندی‌ها", tint = OsPalette.textPrimary)
                         }
                         IconButton(onClick = onOpenPlaylistPicker, enabled = selectedUris.isNotEmpty()) {
-                            Icon(Icons.Outlined.PlaylistAdd, contentDescription = "افزودن به فهرست پخش", tint = OsPalette.textPrimary)
+                            Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = "افزودن به فهرست پخش", tint = OsPalette.textPrimary)
                         }
                     }
                 }
