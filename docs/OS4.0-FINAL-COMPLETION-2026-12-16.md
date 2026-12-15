@@ -56,6 +56,21 @@ No transcoder is included. Format/codec conversion remains unavailable.
 `LEANBACK_LAUNCHER` entry. `res/drawable/tv_banner.xml` is the banner. D-pad focus and TV layout
 QA still need a real TV device.
 
+## 1.1 Architecture placement
+
+- `subtitles/` remains pure Kotlin: quality, glossary, turns, merge and fixes have no Android
+  dependencies and are unit-tested on the JVM.
+- `studio/MediaExportPlan.kt` is a pure range/format policy object; `services/MediaTrimExporter.kt`
+  is the only Android media I/O layer and returns a sealed result. The Compose screen calls it
+  from `Dispatchers.IO` and saves through `CreateDocument`, so the UI owns no file handles.
+- `ui/studio/SubtitleQualityScreen.kt` and `ui/studio/MediaExportScreen.kt` are callback-driven.
+  Transcript mutation still goes through the existing Studio store and `VideoTranscript`; no
+  second source of truth was introduced.
+- `os4/OsFeatureCatalog.kt` stays the single status source rendered by `CapabilityMatrixScreen`.
+  The completion ledger and capability matrix mirror it.
+- No dependency was added. No storage schema changed; new state is derived on demand, so existing
+  libraries, vault entries, transcripts and preferences remain compatible.
+
 ## 2. Remaining-work matrix
 
 Status legend: IMPLEMENTED, PARTIAL (real but bounded), EXPERIMENTAL, PLANNED, UNAVAILABLE.
