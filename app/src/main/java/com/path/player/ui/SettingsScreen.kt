@@ -74,6 +74,8 @@ import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsThemeMode
 import com.path.player.designsystem.osColors
 import com.path.player.feature.player.PlayerOrientationMode
+import com.path.player.os4.OsExperienceMode
+import com.path.player.os4.OsExperiencePolicy
 import com.path.player.feature.player.OsGestureMode
 import com.path.player.feature.player.OsPlayerControlScale
 import com.path.player.feature.player.PlaybackProfile
@@ -90,7 +92,7 @@ import com.path.player.ui.components.OsSettingRow
 import com.path.player.ui.components.OsStatusPill
 import com.path.player.ui.components.OsTopBar
 
-private val playbackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+private val playbackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f)
 
 private val resizeModes = listOf(
     AspectRatioFrameLayout.RESIZE_MODE_FIT to "تناسب",
@@ -120,7 +122,8 @@ internal fun SettingsScreen(
     onSaveTranscript: (String, ByteArray) -> Unit,
     personalization: OsPersonalizationState,
     personalizationActions: OsPersonalizationActions,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
     var onlineExpanded by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
@@ -138,6 +141,27 @@ internal fun SettingsScreen(
     ) {
         item {
             OsTopBar(title = "تنظیمات", subtitle = "شخصی‌سازی ظاهر، پخش و حریم خصوصی")
+        }
+
+        item { OsSectionHeader("حالت تجربه", eyebrow = "EXPERIENCE") }
+        item {
+            OsSectionCard(
+                title = "سطح تجربهٔ OS",
+                subtitle = experienceMode.description,
+                icon = Icons.Outlined.Settings
+            ) {
+                OsSegmentedControl(
+                    options = OsExperienceMode.entries,
+                    selected = experienceMode,
+                    label = { it.label },
+                    onSelect = { onAppearanceChange(appearance.copy(experienceMode = it)) }
+                )
+                Text(
+                    "حالت ساده ناوبری را کوتاه می‌کند؛ قابلیت‌هایی که خودت روشن کرده‌ای حذف نمی‌شوند.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
 
         item { OsSectionHeader("شخصی‌سازی", eyebrow = "APPEARANCE") }
@@ -239,13 +263,15 @@ internal fun SettingsScreen(
                 icon = Icons.Outlined.Speed
             ) {
                 Text("سرعت پخش", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                    playbackSpeeds.forEach { speed ->
-                        OsFilterChip(
-                            text = OsBidiText.isolateLtr(if (speed == 1f) "1×" else "${speed}×"),
-                            selected = kotlin.math.abs(player.speed - speed) < 0.01f,
-                            onClick = { onPlaybackSpeed(speed) }
-                        )
+                playbackSpeeds.chunked(5).forEach { rowSpeeds ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                        rowSpeeds.forEach { speed ->
+                            OsFilterChip(
+                                text = OsBidiText.isolateLtr(if (speed == 1f) "1×" else "${speed}×"),
+                                selected = kotlin.math.abs(player.speed - speed) < 0.01f,
+                                onClick = { onPlaybackSpeed(speed) }
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.size(2.dp))
@@ -356,6 +382,7 @@ internal fun SettingsScreen(
             }
         }
 
+        if (OsExperiencePolicy.showsAdvancedSettings(experienceMode)) {
         item {
             ExpandableHeader(
                 icon = Icons.Outlined.Cloud,
@@ -392,7 +419,9 @@ internal fun SettingsScreen(
                 }
             }
         }
+        }
 
+        if (OsExperiencePolicy.showsDiagnostics(experienceMode)) {
         item {
             ExpandableHeader(
                 icon = Icons.Outlined.Settings,
@@ -409,6 +438,7 @@ internal fun SettingsScreen(
                     RecoveryHistoryCard(player.recoveryEvents)
                 }
             }
+        }
         }
 
         item { OsSectionHeader("دربارهٔ OS", eyebrow = "ABOUT") }

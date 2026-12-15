@@ -1,0 +1,300 @@
+package com.path.player.ui.studio
+
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SaveAlt
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsPalette
+import com.path.player.security.vault.VaultItem
+import com.path.player.security.vault.VaultRepository
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Real encrypted vault. Import copies the selected file into an AES-256-GCM container;
+ * playback goes through `osvault://` and never writes plaintext to disk.
+ */
+@Composable
+internal fun VaultScreen(
+    onPlayVault: (VaultItem) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val repository = remember(context) { VaultRepository.create(context) }
+    val scope = rememberCoroutineScope()
+    var available by remember { mutableStateOf<Boolean?>(null) }
+    var items by remember { mutableStateOf(emptyList<VaultItem>()) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var deleteTarget by remember { mutableStateOf<VaultItem?>(null) }
+    var pendingExport by remember { mutableStateOf<VaultItem?>(null) }
+
+    suspend fun refresh() {
+        items = withContext(Dispatchers.IO) {
+            runCatching { repository.list() }.getOrDefault(emptyList())
+        }
+        if (available == null) {
+            available = withContext(Dispatchers.IO) { repository.isAvailable() }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(repository) { refresh() }
+
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            message = null
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val name = context.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    } ?: "video"
+                    val mime = context.contentResolver.getType(uri)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        repository.import(input, name, mime)
+                    } ?: throw IllegalStateException("فایل انتخاب‌شده قابل خواندن نیست.")
+                }
+            }
+            result.onSuccess {
+                available = true
+                refresh()
+                message = "«${it.displayName}» رمزنگاری و به گنجینه اضافه شد."
+            }.onFailure {
+                message = "افزودن ناموفق بود: ${it.message ?: "خطای نامشخص"}"
+            }
+        }
+    }
+
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/*")) { uri ->
+        val item = pendingExport
+        pendingExport = null
+        if (uri == null || item == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                        repository.export(item.id, output)
+                    } ?: false
+                }
+            }
+            message = if (result.getOrDefault(false)) {
+                "«${item.displayName}» رمزگشایی و ذخیره شد."
+            } else {
+                "خروجی گرفتن ناموفق بود. یکپارچگی فایل را بررسی کن."
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = OsDimens.screenPadding,
+            end = OsDimens.screenPadding,
+            top = 8.dp,
+            bottom = 110.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            StudioSubHeader(
+                title = "گنجینهٔ خصوصی",
+                subtitle = "رمزنگاری واقعی AES-256-GCM با کلید Android Keystore",
+                onBack = onBack
+            )
+        }
+        item {
+            StudioCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Lock, contentDescription = null, tint = OsPalette.accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when (available) {
+                            null -> "در حال بررسی کلید Keystore…"
+                            true -> "کلید امن در Keystore آماده است"
+                            false -> "Keystore روی این دستگاه در دسترس نیست"
+                        },
+                        color = if (available == false) OsPalette.error else OsPalette.textPrimary,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                Text(
+                    "فایل‌ها فقط روی همین دستگاه رمزنگاری می‌شوند و هیچ‌گاه بدون تأیید تو به سروری فرستاده نمی‌شوند. " +
+                        "اگر کلید Keystore از بین برود (مثلاً بازنشانی کارخانه)، بازیابی ممکن نیست.",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (message != null) {
+                    Text(message!!, color = OsPalette.accent, style = MaterialTheme.typography.bodySmall)
+                }
+                Button(
+                    onClick = { importer.launch(arrayOf("video/*")) },
+                    enabled = available == true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OsPalette.accent,
+                        contentColor = OsPalette.onAccent
+                    )
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("افزودن ویدیو به گنجینه")
+                }
+            }
+        }
+
+        if (items.isEmpty()) {
+            item { StudioEmpty("هنوز فایلی در گنجینه نیست. با دکمهٔ بالا یک ویدیو را رمزنگاری کن.") }
+        } else {
+            item {
+                Text(
+                    "${items.size} فایل • ${formatBytes(repository.totalCiphertextBytes())} روی حافظه",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            items(items, key = { it.id }) { item ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(OsPalette.card, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        item.displayName,
+                        color = OsPalette.textPrimary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        OsBidiText.metadata(
+                            formatBytes(item.plaintextSizeBytes),
+                            formatDate(item.createdAtEpochMillis),
+                            item.mimeType
+                        ),
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onPlayVault(item) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = OsPalette.accent)
+                            Spacer(Modifier.width(4.dp))
+                            Text("پخش")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val healthy = withContext(Dispatchers.IO) { repository.verify(item.id) }
+                                    message = if (healthy) {
+                                        "یکپارچگی «${item.displayName}» تأیید شد."
+                                    } else {
+                                        "یکپارچگی «${item.displayName}» تأیید نشد."
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Outlined.Verified, contentDescription = null, tint = OsPalette.accent)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                pendingExport = item
+                                exporter.launch(item.displayName)
+                            }
+                        ) {
+                            Icon(Icons.Outlined.SaveAlt, contentDescription = null, tint = OsPalette.textSecondary)
+                        }
+                        OutlinedButton(onClick = { deleteTarget = item }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = OsPalette.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("حذف از گنجینه") },
+            text = { Text("«${target.displayName}» برای همیشه حذف می‌شود. این کار برگشت‌پذیر نیست.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { repository.delete(target.id) }
+                        refresh()
+                        deleteTarget = null
+                        message = "فایل حذف شد."
+                    }
+                }) { Text("حذف", color = OsPalette.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("انصراف") }
+            },
+            containerColor = OsPalette.surfaceElevated
+        )
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return String.format(java.util.Locale.US, "%.0f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return String.format(java.util.Locale.US, "%.1f MB", mb)
+    return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+}
+
+private fun formatDate(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate().toString()

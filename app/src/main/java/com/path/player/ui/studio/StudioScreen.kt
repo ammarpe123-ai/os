@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Queue
@@ -70,6 +72,9 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.core.model.MediaIdentity
 import com.path.player.library.LibraryVideo
+import com.path.player.os4.OsExperienceMode
+import com.path.player.os4.OsExperiencePolicy
+import com.path.player.security.vault.VaultItem
 import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.StudioStore
 import com.path.player.ui.LibraryUiState
@@ -92,13 +97,16 @@ internal enum class StudioPage {
     ANALYTICS,
     BACKUP,
     HEALTH,
-    VAULT_INFO,
+    VAULT,
+    LEARNING,
+    CAPABILITIES,
     CAST_INFO
 }
 
 internal data class StudioActions(
     val onPlay: (LibraryVideo) -> Unit,
     val onJumpTo: (LibraryVideo, Long) -> Unit,
+    val onPlayVault: (VaultItem) -> Unit,
     /** Binds a saved subtitle to the exact media identity it was authored for. */
     val onAttachSubtitle: (mediaUri: String, fileName: String, bytes: ByteArray) -> Unit,
     val onLibraryRestored: () -> Unit
@@ -109,7 +117,8 @@ internal fun StudioScreen(
     state: LibraryUiState,
     playerUi: PlayerUiState,
     actions: StudioActions,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
     val context = LocalContext.current
     val store = remember { StudioStore(context) }
@@ -154,6 +163,7 @@ internal fun StudioScreen(
             StudioPage.HOME -> StudioHub(
                 state = state,
                 playerUi = playerUi,
+                experienceMode = experienceMode,
                 onOpen = { page = it }
             )
             StudioPage.AI -> AiStudioScreen(
@@ -240,10 +250,17 @@ internal fun StudioScreen(
                 state = state,
                 onBack = { page = StudioPage.HOME }
             )
-            StudioPage.VAULT_INFO -> DeferredFeatureScreen(
-                title = "گنجینهٔ خصوصی",
-                reason = "رمزنگاری واقعی فایل رسانه، مدیریت قفل بیومتریک/PIN و بازسازی مسیر فایل هنوز در این نسخه پیاده‌سازی نشده است. OS 2.0 Phase 1 فایل‌ها را فقط «پنهان» نمی‌کند و ادعای رمزنگاری نمی‌کند.",
-                nextStep = "در نسخهٔ بعد: استفاده از Android Keystore + EncryptedFile، انتقال صریح با تأیید کاربر، آزمون بازیابی و سیاست حذف امن.",
+            StudioPage.VAULT -> VaultScreen(
+                onPlayVault = actions.onPlayVault,
+                onBack = { page = StudioPage.HOME }
+            )
+            StudioPage.LEARNING -> LearningScreen(
+                videos = selectableVideos,
+                transcripts = transcripts,
+                onJumpTo = actions.onJumpTo,
+                onBack = { page = StudioPage.HOME }
+            )
+            StudioPage.CAPABILITIES -> CapabilityMatrixScreen(
                 onBack = { page = StudioPage.HOME }
             )
             StudioPage.CAST_INFO -> DeferredFeatureScreen(
@@ -260,6 +277,7 @@ internal fun StudioScreen(
 private fun StudioHub(
     state: LibraryUiState,
     playerUi: PlayerUiState,
+    experienceMode: OsExperienceMode,
     onOpen: (StudioPage) -> Unit
 ) {
     LazyColumn(
@@ -331,114 +349,138 @@ private fun StudioHub(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
-                    icon = Icons.AutoMirrored.Outlined.ManageSearch,
-                    title = "Transcript Editor",
-                    subtitle = "جست‌وجو در متن و پرش به زمان",
-                    badge = "فعال",
-                    onClick = { onOpen(StudioPage.SEARCH) },
-                    modifier = Modifier.weight(1f)
-                )
-                StudioFeatureCard(
-                    icon = Icons.Outlined.Queue,
-                    title = "Processing Queue",
-                    subtitle = "وضعیت زندهٔ رونویسی",
-                    badge = "زنده",
-                    onClick = { onOpen(StudioPage.QUEUE) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        item { OsSectionHeader("ابزارهای بیشتر", eyebrow = "MORE") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                StudioFeatureCard(
-                    icon = Icons.AutoMirrored.Outlined.Segment,
-                    title = "فصل‌بندی",
-                    subtitle = "بازه‌های زمانی",
-                    badge = "پایه",
-                    onClick = { onOpen(StudioPage.CHAPTERS) },
-                    modifier = Modifier.weight(1f)
-                )
-                StudioFeatureCard(
-                    icon = Icons.Outlined.Movie,
-                    title = "فراداده",
-                    subtitle = "عنوان، سال و ژانر",
-                    badge = "کاربر",
-                    onClick = { onOpen(StudioPage.METADATA) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                StudioFeatureCard(
-                    icon = Icons.Outlined.Bookmarks,
-                    title = "مجموعه‌ها",
-                    subtitle = "قانون‌محور",
-                    badge = "هوشمند",
-                    onClick = { onOpen(StudioPage.COLLECTIONS) },
-                    modifier = Modifier.weight(1f)
-                )
-                StudioFeatureCard(
-                    icon = Icons.Outlined.SdStorage,
-                    title = "ابزار حافظه",
-                    subtitle = "حجیم و تکراری",
-                    badge = "فقط خواندن",
-                    onClick = { onOpen(StudioPage.STORAGE) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                StudioFeatureCard(
-                    icon = Icons.Outlined.Analytics,
-                    title = "آمار تماشا",
-                    subtitle = "امروز و ۳۰ روز",
-                    badge = "محلی",
-                    onClick = { onOpen(StudioPage.ANALYTICS) },
-                    modifier = Modifier.weight(1f)
-                )
-                StudioFeatureCard(
-                    icon = Icons.Outlined.Backup,
-                    title = "پشتیبان",
-                    subtitle = "JSON و بازیابی",
-                    badge = "محلی",
-                    onClick = { onOpen(StudioPage.BACKUP) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        item {
-            StudioFeatureCard(
-                icon = Icons.Outlined.HealthAndSafety,
-                title = "سلامت دستگاه",
-                subtitle = "حافظه، کش و بررسی فایل",
-                badge = "تشخیص",
-                onClick = { onOpen(StudioPage.HEALTH) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        item { OsSectionHeader("قابلیت‌های به‌تعویق‌افتاده", eyebrow = "DEFERRED") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                StudioFeatureCard(
                     icon = Icons.Outlined.Lock,
                     title = "گنجینهٔ خصوصی",
-                    subtitle = "نیازمند رمزنگاری واقعی",
-                    badge = "غیرفعال",
-                    onClick = { onOpen(StudioPage.VAULT_INFO) },
+                    subtitle = "AES-256-GCM با Keystore",
+                    badge = "رمزنگاری واقعی",
+                    onClick = { onOpen(StudioPage.VAULT) },
                     modifier = Modifier.weight(1f)
                 )
                 StudioFeatureCard(
-                    icon = Icons.Outlined.Cast,
-                    title = "ارسال به TV",
-                    subtitle = "بدون پروتکل واقعی",
-                    badge = "غیرفعال",
-                    onClick = { onOpen(StudioPage.CAST_INFO) },
+                    icon = Icons.Outlined.School,
+                    title = "حالت یادگیری",
+                    subtitle = "کارت مرور و پرسش از متن",
+                    badge = "محلی",
+                    onClick = { onOpen(StudioPage.LEARNING) },
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+        if (OsExperiencePolicy.showsStudioTools(experienceMode)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    StudioFeatureCard(
+                        icon = Icons.AutoMirrored.Outlined.ManageSearch,
+                        title = "Transcript Editor",
+                        subtitle = "جست‌وجو در متن و پرش به زمان",
+                        badge = "فعال",
+                        onClick = { onOpen(StudioPage.SEARCH) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioFeatureCard(
+                        icon = Icons.Outlined.Queue,
+                        title = "Processing Queue",
+                        subtitle = "وضعیت زندهٔ رونویسی",
+                        badge = "زنده",
+                        onClick = { onOpen(StudioPage.QUEUE) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            item { OsSectionHeader("ابزارهای بیشتر", eyebrow = "MORE") }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    StudioFeatureCard(
+                        icon = Icons.AutoMirrored.Outlined.Segment,
+                        title = "فصل‌بندی",
+                        subtitle = "بازه‌های زمانی",
+                        badge = "پایه",
+                        onClick = { onOpen(StudioPage.CHAPTERS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioFeatureCard(
+                        icon = Icons.Outlined.Movie,
+                        title = "فراداده",
+                        subtitle = "عنوان، سال و ژانر",
+                        badge = "کاربر",
+                        onClick = { onOpen(StudioPage.METADATA) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    StudioFeatureCard(
+                        icon = Icons.Outlined.Bookmarks,
+                        title = "مجموعه‌ها",
+                        subtitle = "قانون‌محور",
+                        badge = "هوشمند",
+                        onClick = { onOpen(StudioPage.COLLECTIONS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioFeatureCard(
+                        icon = Icons.Outlined.SdStorage,
+                        title = "ابزار حافظه",
+                        subtitle = "حجیم و تکراری",
+                        badge = "فقط خواندن",
+                        onClick = { onOpen(StudioPage.STORAGE) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    StudioFeatureCard(
+                        icon = Icons.Outlined.Analytics,
+                        title = "آمار تماشا",
+                        subtitle = "امروز و ۳۰ روز",
+                        badge = "محلی",
+                        onClick = { onOpen(StudioPage.ANALYTICS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioFeatureCard(
+                        icon = Icons.Outlined.Backup,
+                        title = "پشتیبان",
+                        subtitle = "JSON و بازیابی",
+                        badge = "محلی",
+                        onClick = { onOpen(StudioPage.BACKUP) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            item {
+                StudioFeatureCard(
+                    icon = Icons.Outlined.HealthAndSafety,
+                    title = "سلامت دستگاه",
+                    subtitle = "حافظه، کش و بررسی فایل",
+                    badge = "تشخیص",
+                    onClick = { onOpen(StudioPage.HEALTH) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        if (OsExperiencePolicy.showsDiagnostics(experienceMode)) {
+            item {
+                StudioFeatureCard(
+                    icon = Icons.Outlined.VerifiedUser,
+                    title = "قابلیت‌های OS 4.0",
+                    subtitle = "وضعیت واقعی کد و توان دستگاه",
+                    badge = "حرفه‌ای",
+                    onClick = { onOpen(StudioPage.CAPABILITIES) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        item { OsSectionHeader("در دسترس نیست", eyebrow = "UNAVAILABLE") }
+        item {
+            StudioFeatureCard(
+                icon = Icons.Outlined.Cast,
+                title = "ارسال به TV",
+                subtitle = "بدون پروتکل واقعی",
+                badge = "غیرفعال",
+                onClick = { onOpen(StudioPage.CAST_INFO) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         item {
             Text(

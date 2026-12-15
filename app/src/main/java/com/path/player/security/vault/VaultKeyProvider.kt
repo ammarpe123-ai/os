@@ -1,0 +1,127 @@
+package com.path.player.security.vault
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/** Supplies the AES-256 content key used by the vault container. */
+interface VaultKeyProvider {
+    fun contentKey(): SecretKey
+}
+
+/** Thrown when the platform keystore cannot provide a usable key. */
+class VaultUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * Android Keystore backed key management.
+ *
+ * The Keystore holds a non-exportable AES-256 wrapping key. The vault content key (a random
+ * 256-bit data key) is wrapped by that key and stored as ciphertext in app-private prefs.
+ * Only the data key is used for chunk encryption, which lets the container choose its own
+ * per-chunk nonces while keeping the Keystore key randomized as required.
+ */
+class AndroidKeystoreVaultKeyProvider(context: Context) : VaultKeyProvider {
+    private val preferences = context.applicationContext
+        .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+    @Volatile
+    private var cached: SecretKey? = null
+
+    @Synchronized
+    override fun contentKey(): SecretKey {
+        cached?.let { return it }
+        val wrappingKey = try {
+            getOrCreateWrappingKey()
+        } catch (error: Throwable) {
+            throw VaultUnavailableException("Android Keystore is not available for the vault.", error)
+        }
+        val stored = preferences.getString(KEY_WRAPPED_DATA_KEY, null)
+        val dataKeyBytes = if (stored.isNullOrBlank()) {
+            createAndStoreDataKey(wrappingKey)
+        } else {
+            unwrapDataKey(stored, wrappingKey)
+        }
+        return SecretKeySpec(dataKeyBytes, "AES").also { cached = it }
+    }
+
+    /** Removes the wrapped data key. Ciphertexts become unrecoverable, which is intended. */
+    fun clearWrappedKey() {
+        preferences.edit().remove(KEY_WRAPPED_DATA_KEY).commit()
+        cached = null
+    }
+
+    private fun getOrCreateWrappingKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = (keyStore.getEntry(WRAPPING_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                WRAPPING_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun createAndStoreDataKey(wrappingKey: SecretKey): ByteArray {
+        val dataKey = ByteArray(32).also(SecureRandom()::nextBytes)
+        val cipher = Cipher.getInstance(WRAP_TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey)
+        val cipherText = cipher.doFinal(dataKey)
+        val encoded = "v1:" +
+            Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(cipherText, Base64.NO_WRAP)
+        preferences.edit().putString(KEY_WRAPPED_DATA_KEY, encoded).commit()
+        return dataKey
+    }
+
+    private fun unwrapDataKey(stored: String, wrappingKey: SecretKey): ByteArray {
+        val parts = stored.split(':')
+        if (parts.size != 3 || parts[0] != "v1") {
+            throw VaultUnavailableException("Stored vault key is malformed.")
+        }
+        return try {
+            val iv = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipherText = Base64.decode(parts[2], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance(WRAP_TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, wrappingKey, GCMParameterSpec(128, iv))
+            cipher.doFinal(cipherText)
+        } catch (error: Throwable) {
+            throw VaultUnavailableException("Stored vault key cannot be unwrapped on this device.", error)
+        }
+    }
+
+    companion object {
+        const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        const val WRAPPING_ALIAS = "os.vault.wrap"
+        const val PREFERENCES_NAME = "os_vault_keys"
+        const val KEY_WRAPPED_DATA_KEY = "wrapped_data_key"
+        private const val WRAP_TRANSFORMATION = "AES/GCM/NoPadding"
+    }
+}
+
+/** Deterministic test provider. Never used by the shipping app. */
+class SoftwareVaultKeyProvider(
+    private val keyBytes: ByteArray = ByteArray(32).also(SecureRandom()::nextBytes)
+) : VaultKeyProvider {
+    init {
+        require(keyBytes.size == 32) { "Software vault key must be 256-bit." }
+    }
+
+    override fun contentKey(): SecretKey = SecretKeySpec(keyBytes, "AES")
+}

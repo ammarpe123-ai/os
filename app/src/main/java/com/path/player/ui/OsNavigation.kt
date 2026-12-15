@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
+import com.path.player.os4.OsExperienceMode
 
 internal enum class OsMainDestination(
     val label: String,
@@ -87,6 +88,24 @@ internal object OsNavigationModel {
 
     fun isPrimary(destination: OsMainDestination): Boolean = destination in primaryDestinations
 
+    /** Primary tabs for an experience mode. Simple hides folder management. */
+    fun primaryFor(mode: OsExperienceMode): List<OsMainDestination> = primaryDestinations
+
+    /** Overflow rows for an experience mode. Simple hides folder management. */
+    fun overflowFor(mode: OsExperienceMode): List<OsMainDestination> =
+        if (mode == OsExperienceMode.SIMPLE) {
+            listOf(OsMainDestination.PLAYLISTS, OsMainDestination.SETTINGS)
+        } else {
+            overflowDestinations
+        }
+
+    fun isVisible(destination: OsMainDestination, mode: OsExperienceMode): Boolean =
+        destination in primaryFor(mode) || destination in overflowFor(mode)
+
+    /** Falls back to Home when the mode hides the current destination. */
+    fun effectiveDestination(destination: OsMainDestination, mode: OsExperienceMode): OsMainDestination =
+        if (isVisible(destination, mode)) destination else OsMainDestination.HOME
+
     /** The primary tab that should look active for the current destination. */
     fun activeTab(destination: OsMainDestination): OsMainDestination? =
         if (isPrimary(destination)) destination else null
@@ -97,7 +116,8 @@ internal fun OsBottomNavigationBar(
     selected: OsMainDestination,
     onSelect: (OsMainDestination) -> Unit,
     onOpenMore: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
     NavigationBar(
         modifier = modifier.fillMaxWidth(),
@@ -105,7 +125,7 @@ internal fun OsBottomNavigationBar(
         contentColor = OsPalette.textSecondary,
         tonalElevation = 0.dp
     ) {
-        OsNavigationModel.primaryDestinations.forEach { destination ->
+        OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
             NavigationBarItem(
                 selected = selected == destination,
                 onClick = { onSelect(destination) },
@@ -131,14 +151,15 @@ internal fun OsNavigationRail(
     selected: OsMainDestination,
     onSelect: (OsMainDestination) -> Unit,
     onOpenMore: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
     NavigationRail(
         modifier = modifier.fillMaxHeight(),
         containerColor = OsPalette.surface,
         contentColor = OsPalette.textSecondary
     ) {
-        OsNavigationModel.primaryDestinations.forEach { destination ->
+        OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
             NavigationRailItem(
                 selected = selected == destination,
                 onClick = { onSelect(destination) },
@@ -186,7 +207,8 @@ internal fun OsMoreSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     onSelect: (OsMainDestination) -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
     val motion = LocalOsMotion.current
     AnimatedVisibility(
@@ -239,7 +261,7 @@ internal fun OsMoreSheet(
                             }
                         }
                         Spacer(Modifier.height(4.dp))
-                        OsNavigationModel.overflowDestinations.forEach { destination ->
+                        OsNavigationModel.overflowFor(experienceMode).forEach { destination ->
                             OsMoreRow(
                                 icon = destination.icon,
                                 label = destination.label,

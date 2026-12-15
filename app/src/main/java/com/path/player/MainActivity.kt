@@ -145,6 +145,9 @@ import com.path.player.feature.player.PlaybackErrorClassifier
 import com.path.player.feature.player.TrackOption
 import com.path.player.feature.player.TrackSelectionPanel
 import com.path.player.feature.player.PlaybackSpeedPanel
+import com.path.player.os4.PlaybackEnginePolicy
+import com.path.player.security.vault.VaultItem
+import com.path.player.security.vault.VaultRepository
 import com.path.player.feature.player.PlaybackOverlayActions
 import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackUiState
@@ -405,7 +408,7 @@ private fun OsPlayerApp(
         context.getSharedPreferences("os_player_settings", Context.MODE_PRIVATE)
     }
     var playbackSpeed by remember {
-        mutableStateOf(playerPreferences.getFloat("speed", 1f).coerceIn(0.25f, 2f))
+        mutableStateOf(PlaybackEnginePolicy.clampSpeed(playerPreferences.getFloat("speed", 1f)))
     }
     var playbackUiState by remember { mutableStateOf(PlaybackUiState()) }
     val studioStore = remember { StudioStore(context) }
@@ -1095,7 +1098,9 @@ private fun OsPlayerApp(
         attachStoredSubtitle: Boolean = true,
         startPlaying: Boolean = true,
         /** Set only when the user just created/imported this subtitle. */
-        forceSubtitleVisible: Boolean = false
+        forceSubtitleVisible: Boolean = false,
+        /** Vault items have no provider name, so the caller supplies one. */
+        displayNameOverride: String? = null
     ) {
         // Save the outgoing item before replacing it; a user may switch videos
         // before the five-second autosave checkpoint runs.
@@ -1160,7 +1165,7 @@ private fun OsPlayerApp(
         playbackErrorCode = null
         queueLimitNoticeVisible = false
         recoveryAttemptsForCurrentMedia = 0
-        activeMedia = ActiveMedia(mediaUri.toString(), mediaDisplayName(mediaUri))
+        activeMedia = ActiveMedia(mediaUri.toString(), displayNameOverride ?: mediaDisplayName(mediaUri))
         selectedSubtitleUri = effectiveSubtitleUri
         selectedSubtitleSource = if (effectiveSubtitleUri == null) null else effectiveSubtitleSource
         subtitleOffsetMs = effectiveSubtitleUri?.let { effectiveUri ->
@@ -2146,6 +2151,7 @@ private fun OsPlayerApp(
                 showHistory = false
             },
             isInPictureInPicture = inPipMode,
+            experienceMode = appearance.experienceMode,
             personalization = OsPersonalizationState(
                 playerBehavior = playerBehavior,
                 playbackProfile = playbackProfile,
@@ -2385,6 +2391,16 @@ private fun OsPlayerApp(
                     isPlayerOpen = true
                     isFullscreen = true
                     startPlayback(Uri.parse(video.uri), null, "استودیو OS 2.0")
+                },
+                onPlayVault = { item: VaultItem ->
+                    isPlayerOpen = true
+                    isFullscreen = true
+                    startPlayback(
+                        mediaUri = Uri.parse("${VaultRepository.URI_SCHEME}://${item.id}"),
+                        subtitleUri = null,
+                        description = "گنجینهٔ خصوصی • رمزگشایی در حافظه",
+                        displayNameOverride = item.displayName
+                    )
                 },
                 onJumpTo = { video, position ->
                     val target = Uri.parse(video.uri)

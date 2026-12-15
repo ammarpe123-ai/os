@@ -1,0 +1,55 @@
+package com.path.player.os4
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OsFeatureCatalogTest {
+
+    @Test
+    fun `feature ids are unique`() {
+        val ids = OsFeatureCatalog.features.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+    }
+
+    @Test
+    fun `every non-runnable feature states a blocker`() {
+        OsFeatureCatalog.features
+            .filterNot { it.status.isRunnable }
+            .forEach { feature ->
+                assertFalse("missing blocker for ${feature.id}", feature.blocker.isNullOrBlank())
+            }
+    }
+
+    @Test
+    fun `every pillar has at least one feature`() {
+        OsFeaturePillar.entries.forEach { pillar ->
+            assertTrue("pillar ${pillar.name}", OsFeatureCatalog.byPillar(pillar).isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `status counts add up to the catalog size`() {
+        val total = OsFeatureStatus.entries.sumOf { OsFeatureCatalog.count(it) }
+        assertEquals(OsFeatureCatalog.features.size, total)
+    }
+
+    @Test
+    fun `vault and experience modes are reported as implemented`() {
+        val vault = OsFeatureCatalog.find("security.vault")
+        assertNotNull(vault)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, vault!!.status)
+
+        val modes = OsFeatureCatalog.find("ux.experience.modes")
+        assertNotNull(modes)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, modes!!.status)
+    }
+
+    @Test
+    fun `whisper and frame understanding are not claimed as runnable`() {
+        assertFalse(OsFeatureCatalog.find("subtitles.whisper")!!.status.isRunnable)
+        assertFalse(OsFeatureCatalog.find("assistant.frames")!!.status.isRunnable)
+    }
+}

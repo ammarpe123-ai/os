@@ -40,6 +40,7 @@ import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.TrackOption
 import com.path.player.library.LibraryVideo
+import com.path.player.os4.OsExperienceMode
 import com.path.player.ui.studio.StudioActions
 import com.path.player.ui.studio.StudioScreen
 
@@ -135,9 +136,11 @@ internal fun OsAppShell(
     personalization: OsPersonalizationState,
     personalizationActions: OsPersonalizationActions,
     modifier: Modifier = Modifier,
-    isInPictureInPicture: Boolean = false
+    isInPictureInPicture: Boolean = false,
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
     var moreOpen by remember { mutableStateOf(false) }
+    val effectiveDestination = OsNavigationModel.effectiveDestination(selectedDestination, experienceMode)
     val showChrome = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !isInPictureInPicture
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
@@ -159,7 +162,7 @@ internal fun OsAppShell(
                     player = player,
                     isPlayerOpen = isPlayerOpen,
                     showHistory = showHistory,
-                    selectedDestination = selectedDestination,
+                    selectedDestination = effectiveDestination,
                     appearance = appearance,
                     onSelectDestination = onSelectDestination,
                     onAppearanceChange = onAppearanceChange,
@@ -168,7 +171,8 @@ internal fun OsAppShell(
                     studioActions = studioActions,
                     personalization = personalization,
                     personalizationActions = personalizationActions,
-                    isInPictureInPicture = isInPictureInPicture
+                    isInPictureInPicture = isInPictureInPicture,
+                    experienceMode = experienceMode
                 )
             }
             return@BoxWithConstraints
@@ -177,7 +181,8 @@ internal fun OsAppShell(
         if (expanded) {
             Row(modifier = Modifier.fillMaxSize()) {
                 OsNavigationRail(
-                    selected = selectedDestination,
+                    selected = effectiveDestination,
+                    experienceMode = experienceMode,
                     onSelect = { destination ->
                         moreOpen = false
                         onSelectDestination(destination)
@@ -191,7 +196,7 @@ internal fun OsAppShell(
                         player = player,
                         isPlayerOpen = isPlayerOpen,
                         showHistory = showHistory,
-                        selectedDestination = selectedDestination,
+                        selectedDestination = effectiveDestination,
                         appearance = appearance,
                         onSelectDestination = onSelectDestination,
                         onAppearanceChange = onAppearanceChange,
@@ -200,7 +205,8 @@ internal fun OsAppShell(
                         studioActions = studioActions,
                         personalization = personalization,
                         personalizationActions = personalizationActions,
-                        isInPictureInPicture = isInPictureInPicture
+                        isInPictureInPicture = isInPictureInPicture,
+                        experienceMode = experienceMode
                     )
                 }
             }
@@ -210,7 +216,8 @@ internal fun OsAppShell(
                 containerColor = Color.Transparent,
                 bottomBar = {
                     OsBottomNavigationBar(
-                        selected = selectedDestination,
+                        selected = effectiveDestination,
+                        experienceMode = experienceMode,
                         onSelect = { destination ->
                             moreOpen = false
                             onSelectDestination(destination)
@@ -226,7 +233,7 @@ internal fun OsAppShell(
                         player = player,
                         isPlayerOpen = isPlayerOpen,
                         showHistory = showHistory,
-                        selectedDestination = selectedDestination,
+                        selectedDestination = effectiveDestination,
                         appearance = appearance,
                         onSelectDestination = onSelectDestination,
                         onAppearanceChange = onAppearanceChange,
@@ -235,7 +242,8 @@ internal fun OsAppShell(
                         studioActions = studioActions,
                         personalization = personalization,
                         personalizationActions = personalizationActions,
-                        isInPictureInPicture = isInPictureInPicture
+                        isInPictureInPicture = isInPictureInPicture,
+                        experienceMode = experienceMode
                     )
                 }
             }
@@ -251,7 +259,8 @@ internal fun OsAppShell(
             onOpenHistory = {
                 moreOpen = false
                 libraryActions.onOpenHistory()
-            }
+            },
+            experienceMode = experienceMode
         )
     }
 }
@@ -272,7 +281,8 @@ private fun OsDestinationContent(
     studioActions: StudioActions,
     personalization: OsPersonalizationState,
     personalizationActions: OsPersonalizationActions,
-    isInPictureInPicture: Boolean
+    isInPictureInPicture: Boolean,
+    experienceMode: OsExperienceMode
 ) {
     when {
         isPlayerOpen && player != null -> PlayerScreen(
@@ -344,7 +354,8 @@ private fun OsDestinationContent(
             OsMainDestination.STUDIO -> StudioScreen(
                 state = state,
                 playerUi = playerUi,
-                actions = studioActions
+                actions = studioActions,
+                experienceMode = experienceMode
             )
 
             OsMainDestination.LIBRARY -> LibraryScreen(
@@ -409,7 +420,8 @@ private fun OsDestinationContent(
                 onSaveTranslatedSubtitle = libraryActions.onSaveTranslatedSubtitle,
                 onSaveTranscript = libraryActions.onSaveTranscript,
                 personalization = personalization,
-                personalizationActions = personalizationActions
+                personalizationActions = personalizationActions,
+                experienceMode = experienceMode
             )
             }
         }
