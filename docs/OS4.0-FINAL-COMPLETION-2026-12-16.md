@@ -125,9 +125,9 @@ banner is intentionally 320×180 per Android TV guidance and suppresses `VectorR
 | Artifact | Package | Version | Min / Target | ABIs | Size | Signing | SHA-256 |
 |---|---|---|---|---|---|---|---|
 | `app-debug.apk` | `com.path.player` | 4.0.0 (8) | 26 / 36 | arm64-v8a, armeabi-v7a | 44,427,562 B | Android debug key | `0744e7d8ae7e008c00ae2e3d5785fcc0d9c7deb50296f7a93deb57bc57c4a8e9` |
-| `app-release-debugsigned.apk` | `com.path.player` | 4.0.0 (8) | 26 / 36 | arm64-v8a, armeabi-v7a | 35,895,514 B | Android debug key (not a production key) | `d213d8d69472b6127f544088908ed73dc8715750b9b80bf1bb033a92d87fc6ff` |
+| `app-release-debugsigned.apk` | `com.path.player` | 4.0.0 (8) | 26 / 36 | arm64-v8a, armeabi-v7a | 35,895,514 B | Android debug key (not a production key) | `17c14a4b40db291d92e735523b559351de360c85bd47f5723f2323922af68281` |
 
-`app-release-unsigned.apk` (35,866,011 B) is the unsigned release build. The debug-signed release
+`app-release-unsigned.apk` (35,866,011 B, SHA-256 `b8e00059d5f471b4f5e25c1d4e2140ae79045c28cfca3c96fe180af50b5cddd8`) is the unsigned release build. The debug-signed release
 is installable but must not be published as a production release; a real upload key is required.
 Debug and release APKs were built from the same code tree as this document.
 
