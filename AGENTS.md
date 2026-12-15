@@ -72,3 +72,28 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Do not add controls that are not wired to real behavior.
 - Preserve `com.path.player`, `minSdk 26`, backup schema and storage behavior.
 - Version lives in `gradle/libs.versions.toml` (`app-version-code`, `app-version-name`).
+
+## OS 4.0 foundation (branch `openhands/os-4.0-foundation-20261215`)
+
+- Version identity: `app-version-code = 7`, `app-version-name = 4.0.0`.
+- `com.path.player.os4` is the capability/experience layer:
+  `OsExperienceMode` + `OsExperiencePolicy` (Simple/Advanced/Professional gating, persisted in
+  `OsAppearance.experienceMode`), `OsFeatureCatalog` (the single truthful status list rendered
+  by `ui/studio/CapabilityMatrixScreen.kt`), `PlaybackEnginePolicy` (speed clamp, frame step,
+  decoder preference), `MediaCapabilityReport` + `AndroidMediaCapabilityProbe` (real
+  `MediaCodecList` probing; unknown report is conservative).
+- Private vault: `com.path.player.security.vault` implements a chunked AES-256-GCM container
+  (`VaultCrypto`, format `OSVLT4`), a Keystore-wrapped data key (`VaultKeyProvider`), an
+  authenticated index (`VaultRepository`) and a Media3 `DataSource` (`VaultDataSource`) wired
+  into `OsPlayerEngine` via `DefaultMediaSourceFactory`. Playback uses `osvault://<id>`.
+  UI: `ui/studio/VaultScreen.kt`. Device playback QA is still pending; never call the vault
+  "obfuscation" or claim recovery after Keystore loss.
+- Learning Mode: `studio/LearningMode.kt` derives cloze flashcards and multiple-choice
+  questions deterministically from transcript cues. `ui/studio/LearningScreen.kt` renders them.
+- Semantic search: `studio/SemanticTranscriptSearch.kt` is TF-IDF cosine over cues, labelled
+  "lexical" in the UI. It is not an embedding model.
+- Tests: `app/src/test/java/com/path/player/os4/*`, `security/vault/*`,
+  `studio/SemanticTranscriptSearchTest.kt`, `studio/LearningModeTest.kt`. Device-only:
+  `app/src/androidTest/java/com/path/player/security/vault/*`.
+- Docs: `docs/OS4.0-PRD-ARCHITECTURE-ROADMAP.md`, `OS4.0-CAPABILITY-MATRIX.md`,
+  `OS4.0-PRIVATE-VAULT-SECURITY.md`, `OS4.0-DECISION-LEDGER.md`.

@@ -1,0 +1,127 @@
+package com.path.player.security.vault
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.RandomAccessFile
+import javax.crypto.SecretKey
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class VaultRepositoryTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private fun repository(
+        provider: VaultKeyProvider = SoftwareVaultKeyProvider(),
+        root: File = temporaryFolder.newFolder()
+    ) = VaultRepository(root, provider, clock = { 1_700_000_000_000L })
+
+    @Test
+    fun `imports, lists and exports the exact plaintext`() {
+        val repository = repository()
+        val payload = ByteArray(120_000) { (it * 7 % 256).toByte() }
+        val item = repository.import(ByteArrayInputStream(payload), "clip.mp4", "video/mp4")
+
+        assertEquals("clip.mp4", item.displayName)
+        assertEquals(payload.size.toLong(), item.plaintextSizeBytes)
+        assertEquals(1, repository.list().size)
+
+        val output = ByteArrayOutputStream()
+        assertTrue(repository.export(item.id, output))
+        assertArrayEquals(payload, output.toByteArray())
+        assertTrue(repository.verify(item.id))
+    }
+
+    @Test
+    fun `metadata survives a new repository instance`() {
+        val root = temporaryFolder.newFolder()
+        val provider = SoftwareVaultKeyProvider()
+        val first = repository(provider, root)
+        val item = first.import(ByteArrayInputStream(ByteArray(2048)), "film.mkv", "video/x-matroska")
+
+        val second = repository(provider, root)
+        val listed = second.list()
+        assertEquals(1, listed.size)
+        assertEquals(item.id, listed.first().id)
+        assertEquals("film.mkv", listed.first().displayName)
+    }
+
+    @Test
+    fun `deleting removes the blob and the index entry`() {
+        val repository = repository()
+        val item = repository.import(ByteArrayInputStream(ByteArray(4096)), "a.mp4", null)
+        assertTrue(repository.fileFor(item.id).isFile)
+        assertTrue(repository.delete(item.id))
+        assertFalse(repository.fileFor(item.id).exists())
+        assertTrue(repository.list().isEmpty())
+    }
+
+    @Test
+    fun `tampering is detected by verify and export fails`() {
+        val repository = repository()
+        val item = repository.import(ByteArrayInputStream(ByteArray(10_000) { it.toByte() }), "b.mp4", null)
+        RandomAccessFile(repository.fileFor(item.id), "rw").use { raf ->
+            raf.seek(VaultFormat.HEADER_SIZE + 32L)
+            val value = raf.read()
+            raf.seek(VaultFormat.HEADER_SIZE + 32L)
+            raf.write(value xor 0x02)
+        }
+        assertFalse(repository.verify(item.id))
+        assertThrows(Exception::class.java) {
+            repository.export(item.id, ByteArrayOutputStream())
+        }
+    }
+
+    @Test
+    fun `invalid ids are rejected`() {
+        val repository = repository()
+        assertFalse(repository.delete("../escape"))
+        assertEquals(null, repository.openReader("../escape"))
+        assertThrows(IllegalArgumentException::class.java) { repository.fileFor("bad/id") }
+    }
+
+    @Test
+    fun `a failing key provider makes the vault unavailable`() {
+        val repository = repository(provider = object : VaultKeyProvider {
+            override fun contentKey(): SecretKey = throw VaultUnavailableException("no keystore")
+        })
+        assertFalse(repository.isAvailable())
+        assertThrows(VaultUnavailableException::class.java) {
+            repository.import(ByteArrayInputStream(ByteArray(10)), "x.mp4", null)
+        }
+    }
+
+    @Test
+    fun `totals reflect stored items`() {
+        val repository = repository()
+        repository.import(ByteArrayInputStream(ByteArray(1000)), "one.mp4", null)
+        repository.import(ByteArrayInputStream(ByteArray(2000)), "two.mp4", null)
+        assertEquals(3000L, repository.totalPlaintextBytes())
+        assertTrue(repository.totalCiphertextBytes() > 3000L)
+    }
+
+    @Test
+    fun `blank names fall back to a safe default`() {
+        val repository = repository()
+        val item = repository.import(ByteArrayInputStream(ByteArray(10)), "   ", null)
+        assertEquals("video", item.displayName)
+    }
+
+    @Test
+    fun `open reader exposes the plaintext length`() {
+        val repository = repository()
+        val item = repository.import(ByteArrayInputStream(ByteArray(5000)), "c.mp4", null)
+        val reader = repository.openReader(item.id)
+        assertNotNull(reader)
+        reader!!.use { assertEquals(5000L, it.plaintextLength) }
+    }
+}

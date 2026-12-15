@@ -39,6 +39,8 @@ import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.ChapterDetector
 import com.path.player.studio.DetectedChapter
+import com.path.player.studio.SemanticTranscriptIndex
+import com.path.player.studio.TranscriptHit
 import com.path.player.studio.TranscriptSearchIndex
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
@@ -56,9 +58,19 @@ internal fun TranscriptSearchScreen(
         mutableStateOf(transcripts.keys.firstOrNull() ?: "")
     }
     var query by remember { mutableStateOf("") }
+    var semanticRanking by remember { mutableStateOf(false) }
     val transcript = transcripts[selectedUri]
     val index = remember(transcript) { transcript?.let { TranscriptSearchIndex(it) } }
-    val hits = remember(index, query) { index?.search(query) ?: emptyList() }
+    val semanticIndex = remember(transcript) { transcript?.let { SemanticTranscriptIndex(it) } }
+    val hits: List<TranscriptHit> = remember(index, semanticIndex, query, semanticRanking) {
+        if (semanticRanking) {
+            semanticIndex?.search(query)?.map {
+                TranscriptHit(it.cueIndex, it.startMs, it.endMs, it.text, (it.score * 100).toInt())
+            } ?: emptyList()
+        } else {
+            index?.search(query) ?: emptyList()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -112,6 +124,27 @@ internal fun TranscriptSearchScreen(
                         }
                     }
                 }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { semanticRanking = false },
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (!semanticRanking) OsPalette.accent else OsPalette.textMuted
+                        )
+                    ) { Text("تطبیق دقیق") }
+                    OutlinedButton(
+                        onClick = { semanticRanking = true },
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (semanticRanking) OsPalette.accent else OsPalette.textMuted
+                        )
+                    ) { Text("رتبه‌بندی معنایی") }
+                }
+                Text(
+                    "رتبه‌بندی معنایی در این نسخه واژگانی (TF-IDF) است؛ مدل برداری همراه برنامه نیست.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             item {
                 OutlinedTextField(

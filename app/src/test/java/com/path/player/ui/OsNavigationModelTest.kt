@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.path.player.os4.OsExperienceMode
 
 class OsNavigationModelTest {
     @Test
@@ -50,6 +51,28 @@ class OsNavigationModelTest {
             assertFalse(OsNavigationModel.isPrimary(destination))
             assertNull(OsNavigationModel.activeTab(destination))
         }
+    }
+
+    @Test
+    fun `simple mode hides folder management and falls back to home`() {
+        val overflow = OsNavigationModel.overflowFor(OsExperienceMode.SIMPLE)
+        assertFalse(overflow.contains(OsMainDestination.FOLDERS))
+        assertTrue(overflow.contains(OsMainDestination.SETTINGS))
+        assertEquals(
+            OsMainDestination.HOME,
+            OsNavigationModel.effectiveDestination(OsMainDestination.FOLDERS, OsExperienceMode.SIMPLE)
+        )
+        assertEquals(
+            OsMainDestination.LIBRARY,
+            OsNavigationModel.effectiveDestination(OsMainDestination.LIBRARY, OsExperienceMode.SIMPLE)
+        )
+    }
+
+    @Test
+    fun `advanced mode keeps every destination reachable`() {
+        val reachable = OsNavigationModel.primaryFor(OsExperienceMode.ADVANCED) +
+            OsNavigationModel.overflowFor(OsExperienceMode.ADVANCED)
+        assertEquals(OsMainDestination.entries.toSet(), reachable.toSet())
     }
 
     @Test

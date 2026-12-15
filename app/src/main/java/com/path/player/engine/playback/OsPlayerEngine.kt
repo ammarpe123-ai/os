@@ -6,6 +6,9 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.path.player.security.vault.VaultDataSourceFactory
+import com.path.player.security.vault.VaultRepository
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -18,11 +21,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 class OsPlayerEngine(context: Context) {
     private val released = AtomicBoolean(false)
 
+    private val vaultRepository: VaultRepository = VaultRepository.create(context)
+
     val player: ExoPlayer = ExoPlayer.Builder(
         context.applicationContext,
         DefaultRenderersFactory(context.applicationContext)
             .setEnableDecoderFallback(true)
     )
+        // Decrypts osvault:// media inside the service; other schemes pass through.
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(VaultDataSourceFactory(context.applicationContext, vaultRepository))
+        )
         .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
         .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
         .setAudioAttributes(

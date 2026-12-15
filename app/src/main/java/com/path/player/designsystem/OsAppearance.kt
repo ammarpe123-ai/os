@@ -1,5 +1,7 @@
 package com.path.player.designsystem
 
+import com.path.player.os4.OsExperienceMode
+
 /**
  * Persisted presentation preferences. The mapping is deliberately free of Android types so
  * the defaults, validation and round-trip behaviour stay unit-testable on the JVM.
@@ -59,7 +61,8 @@ data class OsAppearance(
     val density: OsDensity = OsDensity.COMFORTABLE,
     val libraryView: OsLibraryView = OsLibraryView.GRID,
     val reducedMotion: Boolean = false,
-    val showHiddenFolders: Boolean = false
+    val showHiddenFolders: Boolean = false,
+    val experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
     companion object {
         val DEFAULT = OsAppearance()
@@ -81,7 +84,8 @@ class OsAppearanceStore(private val store: OsPreferenceStore) {
         density = OsDensity.fromStorage(store.getString(KEY_DENSITY, null)),
         libraryView = OsLibraryView.fromStorage(store.getString(KEY_LIBRARY_VIEW, null)),
         reducedMotion = store.getBoolean(KEY_REDUCED_MOTION, false),
-        showHiddenFolders = store.getBoolean(KEY_HIDDEN_FOLDERS, false)
+        showHiddenFolders = store.getBoolean(KEY_HIDDEN_FOLDERS, false),
+        experienceMode = OsExperienceMode.fromStorage(store.getString(KEY_EXPERIENCE_MODE, null))
     )
 
     fun save(appearance: OsAppearance) {
@@ -91,6 +95,7 @@ class OsAppearanceStore(private val store: OsPreferenceStore) {
         store.putString(KEY_LIBRARY_VIEW, appearance.libraryView.storageValue)
         store.putBoolean(KEY_REDUCED_MOTION, appearance.reducedMotion)
         store.putBoolean(KEY_HIDDEN_FOLDERS, appearance.showHiddenFolders)
+        store.putString(KEY_EXPERIENCE_MODE, appearance.experienceMode.storageValue)
     }
 
     companion object {
@@ -101,5 +106,6 @@ class OsAppearanceStore(private val store: OsPreferenceStore) {
         const val KEY_LIBRARY_VIEW = "library_view"
         const val KEY_REDUCED_MOTION = "reduced_motion"
         const val KEY_HIDDEN_FOLDERS = "show_hidden_folders"
+        const val KEY_EXPERIENCE_MODE = "experience_mode"
     }
 }
