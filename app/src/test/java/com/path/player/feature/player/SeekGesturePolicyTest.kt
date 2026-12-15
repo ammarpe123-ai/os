@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class SeekGesturePolicyTest {
     @Test
@@ -65,6 +66,18 @@ class SeekGesturePolicyTest {
         assertNull(tracker.onMove(105f, 300f, widthPx = 1_000, slopPx = 8f))
         assertNull(tracker.onUp())
         assertFalse(tracker.isTracking)
+    }
+
+    @Test
+    fun `seek feedback uses ascii digits under persian locale`() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("fa"))
+            assertEquals("01:05", SeekGesturePolicy.clock(65_000L))
+            assertTrue(SeekGesturePolicy.feedback(65_000L, 65_000L).contains("01:05"))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test

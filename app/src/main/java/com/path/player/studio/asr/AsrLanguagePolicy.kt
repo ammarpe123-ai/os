@@ -87,7 +87,10 @@ object AsrLanguagePolicy {
         catalog: List<ModelDefinition>
     ): String? {
         val voskInstalled = installed.filter { it.format == LocalModelFormat.VOSK_DIRECTORY }
-        return voskInstalled.firstOrNull { languageOf(it.languageTag) == AsrLanguage.PERSIAN }?.id
+        fun installedLanguage(model: InstalledLocalModel): AsrLanguage = languageOf(
+            model.languageTag ?: catalog.firstOrNull { it.id == model.id }?.languageTag
+        )
+        return voskInstalled.firstOrNull { installedLanguage(it) == AsrLanguage.PERSIAN }?.id
             ?: voskInstalled.firstOrNull()?.id
             ?: catalog.firstOrNull { languageOf(it.languageTag) == AsrLanguage.PERSIAN }?.id
             ?: catalog.firstOrNull()?.id

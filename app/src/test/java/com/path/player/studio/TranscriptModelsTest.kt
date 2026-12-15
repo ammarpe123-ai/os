@@ -1,11 +1,13 @@
 package com.path.player.studio
 
+import com.path.player.subtitles.SrtWriter
 import com.path.player.subtitles.SubtitleCue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class TranscriptModelsTest {
 
@@ -84,6 +86,43 @@ class TranscriptModelsTest {
 
         assertNull(merged.single().rawText)
         assertNull(merged.single().confidence)
+    }
+
+    @Test
+    fun `timestamp editor round trip stays parseable under persian locale`() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("fa"))
+            val formatted = formatTimestamp(65_000L)
+            assertEquals("01:05", formatted)
+            assertEquals(65_000L, parseTimestampInput(formatted))
+            assertEquals(65_000L, parseTimestampInput("۰۱:۰۵"))
+            assertEquals(65_000L, parseTimestampInput("٠١:٠٥"))
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `timestamp parser rejects negative and overflowing values`() {
+        assertNull(parseTimestampInput("-1"))
+        assertNull(parseTimestampInput("1:-2"))
+        assertNull(parseTimestampInput("1:2:-3"))
+        assertNull(parseTimestampInput("999999999999999999"))
+        assertNull(parseTimestampInput("9999999999999:00:00"))
+    }
+
+    @Test
+    fun `splitting an overlapping cue keeps document order exportable`() {
+        val cues = listOf(
+            SubtitleCue(0L, 10_000L, "one two three"),
+            SubtitleCue(5_000L, 6_000L, "overlap")
+        )
+
+        val split = SubtitleStudioEditor.splitCue(cues, 0, 8_000L)
+
+        assertEquals(listOf(0L, 5_000L, 8_000L), split.map { it.startMs })
+        assertTrue(SrtWriter.write(split).isNotBlank())
     }
 
     @Test

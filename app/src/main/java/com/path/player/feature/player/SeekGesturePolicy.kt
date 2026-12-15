@@ -1,5 +1,6 @@
 package com.path.player.feature.player
 
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -61,8 +62,11 @@ internal object SeekGesturePolicy {
         val hours = safe / 3_600_000L
         val minutes = (safe % 3_600_000L) / 60_000L
         val seconds = (safe % 60_000L) / 1_000L
-        return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
-        else "%02d:%02d".format(minutes, seconds)
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        }
     }
 
     private fun isolate(value: String): String = "\u2066$value\u2069"

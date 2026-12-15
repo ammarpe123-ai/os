@@ -3,6 +3,7 @@ package com.path.player.studio
 import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaKind
 import com.path.player.library.MediaTitleParser
+import java.util.Locale
 
 enum class LocalMediaKind { MOVIE, SERIES_EPISODE, EDUCATIONAL, OTHER }
 
@@ -72,7 +73,7 @@ object LocalMetadataRules {
     }
 
     fun looksEducational(title: String): Boolean {
-        val normalized = title.lowercase()
+        val normalized = title.lowercase(Locale.ROOT)
         return educationalTokens.any { normalized.contains(it) }
     }
 

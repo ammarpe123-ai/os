@@ -3,6 +3,7 @@ package com.path.player.subtitles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class SubtitleDocumentParserTest {
     @Test fun parsesSrtAndPreservesDialogue() {
@@ -33,6 +34,36 @@ class SubtitleDocumentParserTest {
     @Test fun writerProducesValidSrtTimestamps() {
         val output = SrtWriter.write(listOf(SubtitleCue(1001L, 2500L, "Test")))
         assertTrue(output.contains("00:00:01,001 --> 00:00:02,500"))
+    }
+
+    @Test fun writerTimestampsStayAsciiUnderPersianLocale() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("fa"))
+            val cue = SubtitleCue(1001L, 2500L, "Test")
+            assertTrue(
+                SrtWriter.write(listOf(cue)).contains("00:00:01,001 --> 00:00:02,500")
+            )
+            assertTrue(
+                WebVttWriter.write(listOf(cue)).contains("00:00:01.001 --> 00:00:02.500")
+            )
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test fun rejectsNegativeTimestampComponents() {
+        listOf(
+            "-1:00:00,000",
+            "00:-1:00,000",
+            "00:00:-1,000"
+        ).forEach { timestamp ->
+            val source = "1\n$timestamp --> 00:00:05,000\nInvalid"
+            assertTrue(
+                timestamp,
+                runCatching { SubtitleDocumentParser.parse(source, SubtitleFormat.SRT) }.isFailure
+            )
+        }
     }
 
     @Test fun parsesWebVttMinuteSecondTimestamp() {

@@ -47,7 +47,8 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   in `AsrLanguagePolicy.kt`, Persian orthographic normalization in `PersianTextNormalizer.kt`,
   WER/CER evaluation in `PersianWerEvaluator.kt`, and the GGML header boundary in
   `WhisperGgmlModelProbe.kt`. Full status, limitations and verification:
-  `docs/OS3.1-PERSIAN-SUBTITLE-INTELLIGENCE.md`.
+  `docs/OS3.1-PERSIAN-SUBTITLE-INTELLIGENCE.md`. The 2026-12-15 cross-cutting bugfix
+  ledger is `docs/OS3.1-COMPREHENSIVE-BUGFIX-2026-12-15.md`.
 - Persian strings are inline and the app is RTL. Use `OsBidiText` for clocks, sizes and
   technical values so LTR runs stay intact.
 - OS 3.0 personalization lives in `feature/player/PlayerBehaviorPreferences.kt` (control

@@ -90,6 +90,18 @@ class AsrLanguagePolicyTest {
     }
 
     @Test
+    fun `preferred model resolves catalog language for older untagged installs`() {
+        val installed = listOf(
+            installed("vosk-small-en-us-0.15", "en-US"),
+            installed("vosk-small-fa-0.42", null)
+        )
+        assertEquals(
+            "vosk-small-fa-0.42",
+            AsrLanguagePolicy.preferredModelId(installed, LocalModelCatalog.downloadable)
+        )
+    }
+
+    @Test
     fun `prefers the persian catalog model when nothing is installed`() {
         assertEquals(
             "vosk-small-fa-0.42",
