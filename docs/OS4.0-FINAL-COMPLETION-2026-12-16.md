@@ -61,7 +61,7 @@ QA still need a real TV device.
 - `subtitles/` remains pure Kotlin: quality, glossary, turns, merge and fixes have no Android
   dependencies and are unit-tested on the JVM.
 - `studio/MediaExportPlan.kt` is a pure range/format policy object; `services/MediaTrimExporter.kt`
-  is the only Android media I/O layer and returns a sealed result. The Compose screen calls it
+  is the only Android media I/O layer; it returns an `ExportResult` and raises `IOException` with a clear Persian message when the source cannot be remuxed. The Compose screen calls it
   from `Dispatchers.IO` and saves through `CreateDocument`, so the UI owns no file handles.
 - `ui/studio/SubtitleQualityScreen.kt` and `ui/studio/MediaExportScreen.kt` are callback-driven.
   Transcript mutation still goes through the existing Studio store and `VideoTranscript`; no
@@ -134,6 +134,9 @@ intentionally pinned), `UseKtx` suggestions, `InlinedApi` constants that are gua
 capability checks, the exported transcription service, backup/data-extraction rules, missing
 ChromeOS x86_64, and storage allocation advice. This pass added no new lint warnings. The TV
 banner is intentionally 320×180 per Android TV guidance and suppresses `VectorRaster`.
+
+GitHub Actions Android CI passed for the same code commit on both the push and pull-request
+runs (`49670051092` and `49670063249`).
 
 ## 4.1 APK metadata
 
