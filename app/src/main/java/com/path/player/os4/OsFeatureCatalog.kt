@@ -76,7 +76,7 @@ object OsFeatureCatalog {
         feature(
             "playback.containers", "پوشش ظرف‌ها و کدک‌ها", OsFeaturePillar.PLAYBACK,
             OsFeatureStatus.PARTIAL,
-            "MP4/MKV/WebM/MOV/AVI با تجزیه‌گر Media3؛ پخش هر کدک به سخت‌افزار دستگاه بستگی دارد.",
+            "MP4/MKV/WebM/MOV با تجزیه‌گر Media3؛ AVI تجزیه‌گر ندارد و پخش هر کدک به سخت‌افزار دستگاه بستگی دارد.",
             "Media3 extractors + capability probe",
             blocker = null,
             dependencies = listOf("playback.capability.probe")
@@ -169,7 +169,7 @@ object OsFeatureCatalog {
         feature(
             "security.vault", "گنجینهٔ خصوصی", OsFeaturePillar.SECURITY,
             OsFeatureStatus.IMPLEMENTED,
-            "رمزنگاری معتبر AES-256-GCM با کلید Android Keystore و پخش بدون فایل موقت.",
+            "رمزنگاری AES-256-GCM با کلید Android Keystore و پخش بدون فایل موقت؛ پخش انتها به انتها هنوز QA دستگاه نشده است.",
             "security/vault/* + VaultCryptoTest + VaultRepositoryTest"
         ),
         feature(
