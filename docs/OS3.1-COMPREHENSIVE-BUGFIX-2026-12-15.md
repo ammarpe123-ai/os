@@ -30,6 +30,7 @@ instrumentation-only.
 | 14 | Low | Track fingerprints used default-locale lowercasing, so the same track could get a different persisted preference key on a Turkish locale. | `trackOptions` called `.lowercase()` on the fingerprint. | Locale-sensitive identity string. | Extract `trackFingerprint` and lower-case with `Locale.ROOT`. | `TrackFingerprintTest.fingerprint lowercasing is locale independent` | Existing preferences created under a Turkish locale are not migrated; the new key is stable going forward. |
 | 15 | Low | The split-cue midpoint calculation could overflow for near-`Long.MAX_VALUE` cues. | `(cue.startMs + cue.endMs) / 2`. | Addition before division. | Compute `start + (end - start) / 2`. | Covered indirectly by split tests; the parser bounds realistic cue sizes. | No realistic subtitle reaches this range. |
 | 16 | Low | Merge/split icon buttons had no accessible names. | `contentDescription = null` on `CallMerge` and `ContentCut`. | Decorative treatment applied to actionable controls. | Added Persian content descriptions. | Lint/compilation; no TalkBack device run. | TalkBack reading order and verbosity are not device-verified. |
+| 17 | Low | Educational-title detection failed for uppercase English titles on a Turkish locale. | `LocalMetadataRules.looksEducational` used default-locale `lowercase()`, turning `EDUCATIONAL` into `educatıonal`. | Locale-sensitive normalization of a search token. | Normalize with `Locale.ROOT`. | `StudioCoreTest.educational classification is locale independent` | User-entered mixed-script titles still depend on the token list, not on locale casing. |
 
 ## Verification
 
@@ -37,8 +38,8 @@ Executed on 2026-12-15 with JDK 17, Android SDK build-tools 35, and Gradle 8.13:
 
 | Command | Result |
 |---|---|
-| `:app:testDebugUnitTest` | PASS — 497 tests, 0 failures |
-| `test` (debug + release unit tests) | PASS — 497 tests per variant, 0 failures |
+| `:app:testDebugUnitTest` | PASS — 498 tests, 0 failures |
+| `test` (debug + release unit tests) | PASS — 498 tests per variant, 0 failures |
 | `:app:lintDebug` | PASS — 0 errors, 60 warnings, 7 hints (existing deprecation/KTX/Compose advisories) |
 | `:app:assembleDebug` | PASS |
 | `:app:assembleRelease` | PASS (unsigned; no release signing configuration in the repository) |

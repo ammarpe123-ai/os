@@ -13,6 +13,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
+import java.util.Locale
 
 class StudioCoreTest {
 
@@ -137,6 +138,17 @@ class StudioCoreTest {
         assertEquals("نام دلخواه", edited.title)
         assertEquals(2021, edited.year)
         assertTrue(edited.userEdited)
+    }
+
+    @Test
+    fun `educational classification is locale independent`() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr"))
+            assertTrue(LocalMetadataRules.looksEducational("EDUCATIONAL LECTURE"))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test
