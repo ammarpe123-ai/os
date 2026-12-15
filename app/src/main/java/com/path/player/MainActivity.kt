@@ -71,9 +71,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -133,6 +135,7 @@ import com.path.player.ui.OsPersonalizationActions
 import com.path.player.ui.OsPersonalizationState
 import com.path.player.ui.LibraryUiState
 import com.path.player.ui.OsAppShell
+import com.path.player.ui.AppLockScreen
 import com.path.player.ui.OsMainDestination
 import com.path.player.ui.PlayerActions
 import com.path.player.ui.PlayerUiState
@@ -185,11 +188,16 @@ import com.path.player.library.MediaStorageEvent
 import com.path.player.library.MediaStorageLifecycleReceiver
 import com.path.player.library.MediaPreviewExtractor
 import com.path.player.library.MediaPreviewFormatter
+import com.path.player.security.lock.AppLockPolicy
+import com.path.player.security.lock.AppLockSettings
+import com.path.player.security.lock.AppLockStore
 import com.path.player.feature.player.PlaybackResumePolicy
 import com.path.player.feature.player.PlaybackProfile
 import com.path.player.feature.player.PlaybackProfilePolicy
 import com.path.player.feature.player.PlayerBehaviorPreferences
 import com.path.player.feature.player.PlayerBehaviorStore
+import com.path.player.feature.player.SmartTimeline
+import com.path.player.feature.player.SmartTimelineBuilder
 import com.path.player.feature.player.SleepTimerOption
 import com.path.player.feature.player.SleepTimerPolicy
 import com.path.player.feature.player.SleepTimerState
@@ -228,6 +236,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Survives configuration changes but not process death. The saved lock state carries this
+ * id, so a restored process starts locked instead of trusting a stale "unlocked" flag.
+ */
+private object ProcessSession {
+    val id: String = java.util.UUID.randomUUID().toString()
+}
+
+private val AppLockedStateSaver = listSaver<Boolean, Any>(
+    save = { listOf(it, ProcessSession.id) },
+    restore = { saved ->
+        if (saved.getOrNull(1) == ProcessSession.id) saved[0] as? Boolean else null
+    }
+)
 
 private object PipController {
     var eligible = false
@@ -412,6 +435,21 @@ private fun OsPlayerApp(
     }
     var playbackUiState by remember { mutableStateOf(PlaybackUiState()) }
     val studioStore = remember { StudioStore(context) }
+    val appLockStore = remember { AppLockStore.create(context) }
+    var appLock by remember { mutableStateOf(appLockStore.load()) }
+    var appLocked by rememberSaveable(stateSaver = AppLockedStateSaver) {
+        mutableStateOf(AppLockPolicy.requiresAppGate(appLock))
+    }
+    var appBackgroundedAtMs by remember { mutableLongStateOf(0L) }
+    var lockScreenShownAtStop by remember { mutableStateOf(false) }
+    fun updateAppLock(next: AppLockSettings) {
+        val safe = next.normalized()
+        appLock = safe
+        appLockStore.save(safe)
+        if (!safe.isEnabled) appLocked = false
+    }
+    var smartTimeline by remember { mutableStateOf(SmartTimelineBuilder.empty()) }
+    var timelineRefresh by remember { mutableIntStateOf(0) }
     val subtitleAttachments = remember(context) { SubtitleAttachmentStore.create(context) }
     val localModelStore = remember(context) { LocalModelPackageStore(context) }
     val modelInstallManager = remember(context) { ModelInstallManager.get(context) }
@@ -441,6 +479,41 @@ private fun OsPlayerApp(
             }
         } finally {
             if (pendingMs > 0L) studioStore.recordWatch(media, pendingMs)
+        }
+    }
+    val activityForLock = (context as? ComponentActivity)?.lifecycle
+    DisposableEffect(activityForLock, appLock) {
+        if (activityForLock == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> {
+                        appBackgroundedAtMs = SystemClock.elapsedRealtime()
+                        lockScreenShownAtStop = appLocked
+                    }
+                    Lifecycle.Event.ON_START -> {
+                        val backgroundedAt = appBackgroundedAtMs
+                        val wasLocked = lockScreenShownAtStop
+                        lockScreenShownAtStop = false
+                        // The keyguard prompt itself stops and starts the activity. Do not
+                        // treat that round trip as a user backgrounding, or an immediate
+                        // timeout would relock right after a successful unlock.
+                        if (!wasLocked && backgroundedAt > 0L) {
+                            val elapsed = SystemClock.elapsedRealtime() - backgroundedAt
+                            if (appLock.gatesEntireApp &&
+                                AppLockPolicy.shouldLockOnReturn(appLock, elapsed)
+                            ) {
+                                appLocked = true
+                            }
+                        }
+                        appBackgroundedAtMs = 0L
+                    }
+                    else -> Unit
+                }
+            }
+            activityForLock.addObserver(observer)
+            onDispose { activityForLock.removeObserver(observer) }
         }
     }
     var isFullscreen by rememberSaveable { mutableStateOf(false) }
@@ -588,6 +661,24 @@ private fun OsPlayerApp(
     }
     val historyCoordinator = remember(libraryRepository) {
         PlaybackHistoryCoordinator(libraryRepository)
+    }
+    LaunchedEffect(currentMediaUri, playbackUiState.durationMs, isPlayerOpen, timelineRefresh) {
+        val uri = currentMediaUri?.toString()
+        val duration = playbackUiState.durationMs
+        if (uri == null || duration <= 0L) {
+            smartTimeline = SmartTimelineBuilder.empty(duration)
+            return@LaunchedEffect
+        }
+        val transcript = withContext(Dispatchers.IO) {
+            runCatching { studioStore.transcript(uri) }.getOrNull()
+        }
+        val resumeMs = historyCoordinator.entries
+            .firstOrNull { MediaIdentity.same(it.uri, uri) }
+            ?.lastPositionMs
+            ?.takeIf { it > 0L }
+        smartTimeline = withContext(Dispatchers.Default) {
+            SmartTimelineBuilder.fromTranscript(transcript, duration, resumeMs)
+        }
     }
     val folderPreferences = remember { context.getSharedPreferences("os_media_folder", Context.MODE_PRIVATE) }
     val folderScanGate = remember { MediaFolderScanGate() }
@@ -772,6 +863,10 @@ private fun OsPlayerApp(
             }
         }
         return
+    }
+
+    LaunchedEffect(appLocked) {
+        if (appLocked) runCatching { player.pause() }
     }
 
     fun remainingQueueUris(): List<Uri> =
@@ -1957,6 +2052,7 @@ private fun OsPlayerApp(
                 clearSubtitlesDisabledPreference(mediaUri)
                 if (playerUri != null && MediaIdentity.same(playerUri, mediaUri)) {
                     pendingSubtitleAutoSelect = true
+                    timelineRefresh++
                     startPlayback(
                         mediaUri = Uri.parse(mediaUri),
                         subtitleUri = attached.toUri(),
@@ -2135,8 +2231,21 @@ private fun OsPlayerApp(
             gestureMode = playerBehavior.gestureMode,
             oneHandMode = playerBehavior.oneHandMode,
             autoHideControls = playerBehavior.autoHideControls,
-            keepScreenOn = playerBehavior.keepScreenOn
+            keepScreenOn = playerBehavior.keepScreenOn,
+            smartTimeline = smartTimeline
         )
+        if (appLocked && appLock.gatesEntireApp && !inPipMode) {
+            AppLockScreen(
+                title = "OS قفل است",
+                subtitle = "برای ادامه، قفل صفحهٔ دستگاه را تأیید کن.",
+                onUnlocked = {
+                    appLocked = false
+                    // The keyguard prompt is a separate Activity; returning from it must
+                    // not count as backgrounding and immediately re-lock.
+                    appBackgroundedAtMs = 0L
+                }
+            )
+        } else {
         OsAppShell(
             state = libraryUiState,
             playerUi = playerUiState,
@@ -2152,6 +2261,8 @@ private fun OsPlayerApp(
             },
             isInPictureInPicture = inPipMode,
             experienceMode = appearance.experienceMode,
+            appLock = appLock,
+            onAppLockChange = ::updateAppLock,
             personalization = OsPersonalizationState(
                 playerBehavior = playerBehavior,
                 playbackProfile = playbackProfile,
@@ -2462,6 +2573,7 @@ private fun OsPlayerApp(
                 }
             )
         )
+        }
         pendingPlaylistVideo?.let { video ->
             AddToPlaylistDialog(
                 video = video,

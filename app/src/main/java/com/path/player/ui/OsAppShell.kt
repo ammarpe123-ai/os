@@ -41,6 +41,7 @@ import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.TrackOption
 import com.path.player.library.LibraryVideo
 import com.path.player.os4.OsExperienceMode
+import com.path.player.security.lock.AppLockSettings
 import com.path.player.ui.studio.StudioActions
 import com.path.player.ui.studio.StudioScreen
 
@@ -137,7 +138,9 @@ internal fun OsAppShell(
     personalizationActions: OsPersonalizationActions,
     modifier: Modifier = Modifier,
     isInPictureInPicture: Boolean = false,
-    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
+    appLock: AppLockSettings = AppLockSettings.DEFAULT,
+    onAppLockChange: (AppLockSettings) -> Unit = {}
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val effectiveDestination = OsNavigationModel.effectiveDestination(selectedDestination, experienceMode)
@@ -172,6 +175,8 @@ internal fun OsAppShell(
                     personalization = personalization,
                     personalizationActions = personalizationActions,
                     isInPictureInPicture = isInPictureInPicture,
+                    appLock = appLock,
+                    onAppLockChange = onAppLockChange,
                     experienceMode = experienceMode
                 )
             }
@@ -206,6 +211,8 @@ internal fun OsAppShell(
                         personalization = personalization,
                         personalizationActions = personalizationActions,
                         isInPictureInPicture = isInPictureInPicture,
+                        appLock = appLock,
+                        onAppLockChange = onAppLockChange,
                         experienceMode = experienceMode
                     )
                 }
@@ -243,6 +250,8 @@ internal fun OsAppShell(
                         personalization = personalization,
                         personalizationActions = personalizationActions,
                         isInPictureInPicture = isInPictureInPicture,
+                        appLock = appLock,
+                        onAppLockChange = onAppLockChange,
                         experienceMode = experienceMode
                     )
                 }
@@ -282,7 +291,9 @@ private fun OsDestinationContent(
     personalization: OsPersonalizationState,
     personalizationActions: OsPersonalizationActions,
     isInPictureInPicture: Boolean,
-    experienceMode: OsExperienceMode
+    experienceMode: OsExperienceMode,
+    appLock: AppLockSettings,
+    onAppLockChange: (AppLockSettings) -> Unit
 ) {
     when {
         isPlayerOpen && player != null -> PlayerScreen(
@@ -355,7 +366,8 @@ private fun OsDestinationContent(
                 state = state,
                 playerUi = playerUi,
                 actions = studioActions,
-                experienceMode = experienceMode
+                experienceMode = experienceMode,
+                appLock = appLock
             )
 
             OsMainDestination.LIBRARY -> LibraryScreen(
@@ -419,6 +431,8 @@ private fun OsDestinationContent(
                 onDownloadSubtitle = libraryActions.onDownloadSubtitle,
                 onSaveTranslatedSubtitle = libraryActions.onSaveTranslatedSubtitle,
                 onSaveTranscript = libraryActions.onSaveTranscript,
+                appLock = appLock,
+                onAppLockChange = onAppLockChange,
                 personalization = personalization,
                 personalizationActions = personalizationActions,
                 experienceMode = experienceMode

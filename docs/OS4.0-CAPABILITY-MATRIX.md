@@ -12,7 +12,7 @@ code does.
 
 | Capability | Status | Evidence / dependency |
 |---|---|---|
-| Container breadth (MP4/MKV/AVI/MOV/WebM) | PARTIAL | Media3 + device codecs. Report is probed, not promised. |
+| Container breadth (MP4/MKV/MOV/WebM) | PARTIAL | Media3 extractors + device codecs. AVI is not advertised; the report is probed, not promised. |
 | Codec H.264/H.265/HEVC/AV1 | PARTIAL | `AndroidMediaCapabilityProbe` reads `MediaCodecList`; AV1 only when the device lists it. |
 | Decoder selection (hardware→software fallback) | IMPLEMENTED | `PlaybackEnginePolicy.decoderPreference` + `DefaultRenderersFactory.setEnableDecoderFallback(true)`. |
 | Speed 0.25×–4.0× | IMPLEMENTED | `PlaybackEnginePolicy.clampSpeed`; `MainActivity` persists clamped value. |
@@ -24,6 +24,7 @@ code does.
 | Multi audio + internal/external subtitles + delay | IMPLEMENTED | `TrackSelectionPanel`, `SubtitleAttachmentStore`. |
 | HDR | PARTIAL | Reported from codec capabilities; no tone-mapping UI. |
 | Large-file resume + clear errors | IMPLEMENTED | `PlaybackResumePolicy`, `PlaybackErrorClassifier`, recovery history. |
+| Smart Timeline (chapters/silence/resume) | IMPLEMENTED | `feature/player/SmartTimeline.kt` derives chapters from transcript pauses and silence spans from cue gaps; seekable bar in the player. Empty without a transcript. |
 
 ## 2. Smart media library
 
@@ -63,7 +64,8 @@ code does.
 | Capability | Status | Evidence |
 |---|---|---|
 | Q&A grounded in transcript | IMPLEMENTED | `studio/AiProviders.kt` + transcript retrieval (lexical). |
-| Summary/chapters/glossary | IMPLEMENTED (extractive) | `TranscriptInsights`. |
+| Summary/chapters | IMPLEMENTED (extractive) | `TranscriptInsights` (cue frequency + gaps). |
+| Glossary | PLANNED | No glossary/term builder exists; not claimed in the UI. |
 | Quizzes / flashcards | IMPLEMENTED (deterministic derivation) | `studio/LearningMode.kt`. |
 | Semantic transcript search | PARTIAL | `studio/SemanticTranscriptSearch.kt` TF-IDF; embeddings unavailable. |
 | Frame/audio understanding | UNAVAILABLE | No multimodal model; never claimed. |
@@ -96,7 +98,7 @@ code does.
 |---|---|---|
 | Movie/Series/Learning/Custom profiles | IMPLEMENTED | `PlaybackProfile`. |
 | Sleep timer | IMPLEMENTED | `SleepTimer`. |
-| Subtitle-size suggestions | PLANNED | — |
+| Subtitle-size suggestions | IMPLEMENTED | `OsLayoutMetrics.subtitleScaleForWidth` + Settings "اعمال" button; heuristic from screen width only, never auto-applied. |
 | Transparent opt-out | IMPLEMENTED | Every adaptive toggle is user-controlled. |
 
 ## 8. Security & privacy
@@ -105,7 +107,7 @@ code does.
 |---|---|---|
 | Private Media Vault (real AES-256-GCM) | IMPLEMENTED (device playback QA pending) | `security/vault/*` + tests. |
 | Keystore key management | IMPLEMENTED | `AndroidKeystoreVaultKeyProvider`. |
-| App lock | PLANNED | No biometric prompt library added in this milestone. |
+| App lock (whole app or vault) | PARTIAL | `security/lock/*` + `ui/AppLockScreen.kt` delegate verification to `KeyguardManager`; no secret is stored. Real prompt needs a device with a secure lock screen. |
 | Data clearing | IMPLEMENTED | Studio health/storage screens. |
 | No media upload without consent | IMPLEMENTED | Local-first; vault is local-only. |
 

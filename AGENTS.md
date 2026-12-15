@@ -95,5 +95,23 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Tests: `app/src/test/java/com/path/player/os4/*`, `security/vault/*`,
   `studio/SemanticTranscriptSearchTest.kt`, `studio/LearningModeTest.kt`. Device-only:
   `app/src/androidTest/java/com/path/player/security/vault/*`.
+- App lock: `security/lock/AppLockPolicy.kt` is the pure scope/timeout policy,
+  `AppLockStore.kt` persists only `scope` + `timeout` in `os_app_lock`, and
+  `DeviceCredentialGate.kt` delegates verification to `KeyguardManager`
+  (`createConfirmDeviceCredentialIntent`). UI: `ui/AppLockScreen.kt`; the root gate is in
+  `MainActivity` and the vault gate is in `VaultScreen`. OS never stores a PIN/biometric.
+  A device without a secure lock screen is told the truth and cannot enable the lock.
+  The saved lock flag carries a per-process id, so process death restores locked, while
+  rotation keeps the session. The keyguard prompt's own stop/start is not counted as
+  backgrounding, so an immediate timeout does not relock right after a successful unlock.
+- Smart Timeline: `feature/player/SmartTimeline.kt` derives chapters from transcript pauses
+  and silence spans from cue gaps (no scene detection). `ui/SmartTimelineBar.kt` draws the
+  seekable bar and the chapter transport in the playback sheet. No transcript means no bar.
+- Tests: `app/src/test/java/com/path/player/os4/*`, `security/vault/*`, `security/lock/*`,
+  `feature/player/SmartTimelineTest.kt`, `studio/SemanticTranscriptSearchTest.kt`,
+  `studio/LearningModeTest.kt`. Device-only: `app/src/androidTest/java/com/path/player/security/vault/*`.
 - Docs: `docs/OS4.0-PRD-ARCHITECTURE-ROADMAP.md`, `OS4.0-CAPABILITY-MATRIX.md`,
-  `OS4.0-PRIVATE-VAULT-SECURITY.md`, `OS4.0-DECISION-LEDGER.md`.
+  `OS4.0-PRIVATE-VAULT-SECURITY.md`, `OS4.0-DECISION-LEDGER.md`,
+  `OS4.0-COMPLETION-2026-12-15.md`.
+- Completion branch: `openhands/os-4.0-completion-20261215` continues the foundation branch;
+  PR #7 and its branch must stay untouched.

@@ -95,3 +95,43 @@ OS 4.0 foundation milestone.
 - Debug APK: `com.path.player` 4.0.0 (code 7), minSdk 26, targetSdk 36,
   signed with the Android debug certificate. Exact size/hash are recorded in the PR and
   release notes because the APK is rebuilt from the final docs commit.
+
+## D-008 — App lock delegates to the platform keyguard
+- **Decision:** implement the lock with `KeyguardManager.createConfirmDeviceCredentialIntent`
+  instead of adding `androidx.biometric` and a custom prompt.
+- **Why:** the platform already owns the PIN/pattern/password/biometric secret. A custom
+  prompt would either duplicate that secret handling or need a new dependency that the
+  catalog could not honestly mark as shipped.
+- **Behaviour:** scope is `OFF` / `ENTIRE_APP` / `VAULT_ONLY`; the grace window is
+  immediate/30s/1m/5m. `AppLockPolicy` is pure and tested; `AppLockStore` persists only the
+  scope and timeout. On a device with no secure lock screen the UI blocks the promise and
+  opens Android security settings.
+- **Limit:** the lock gates the UI, not the encrypted vault key. Vault confidentiality still
+  comes from AES-256-GCM + Keystore; library metadata is not encrypted. Stated in the UI.
+
+## D-009 — Smart Timeline is derived, never inferred
+- **Decision:** build chapters from long transcript pauses and silence spans from cue gaps
+  using the existing `TranscriptInsights` rules; draw them on a seekable bar.
+- **Why:** the app has transcript timing but no scene detector. Reusing the same pure
+  derivation keeps the timeline honest and testable.
+- **Consequence:** a video with no transcript shows no timeline. No frame or audio analysis
+  is implied.
+
+## D-010 — Completion branch isolation
+- **Decision:** continue on `openhands/os-4.0-completion-20261215` from
+  `b02dca858131e10387a2f9ed13e48ee9da96629b`, leave PR #7 and its branch untouched, and
+  open a Draft PR back to the foundation branch only.
+- **Why:** the user required a reversible continuation that preserves the delivered
+  milestone and never merges.
+
+## F-002 — Completion toolchain
+- **Finding:** the sandbox had JDK 21 only; Gradle toolchains require Java 17.
+- **Action:** installed Temurin 17 at `/workspace/tools/jdk17` and ran all checks with
+  `JAVA_HOME` pointed there. No build file changed for the toolchain.
+
+## D-011 — Subtitle size suggestion is a width heuristic, not a model
+- **Decision:** `OsLayoutMetrics.subtitleScaleForWidth` maps screen width (320–1280 dp) to a
+  0.95–1.30 scale and the Settings card shows it with an explicit «اعمال» button.
+- **Why:** a real readability model would need viewing distance and vision data the app does
+  not have. A monotonic width heuristic is honest, testable, and never auto-applied.
+- **Consequence:** the catalog and matrix call it a suggestion; the user keeps final control.

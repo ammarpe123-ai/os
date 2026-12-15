@@ -86,7 +86,9 @@ internal data class PlayerUiState(
         com.path.player.feature.player.OsGestureMode.ALL,
     val oneHandMode: Boolean = false,
     val autoHideControls: Boolean = true,
-    val keepScreenOn: Boolean = true
+    val keepScreenOn: Boolean = true,
+    val smartTimeline: com.path.player.feature.player.SmartTimeline =
+        com.path.player.feature.player.SmartTimeline(0L)
 ) {
     val hasMedia: Boolean get() = mediaUri != null
     val supportsTimingOffset: Boolean get() = subtitleSource?.supportsTimingOffset == true
