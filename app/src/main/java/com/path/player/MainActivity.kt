@@ -151,6 +151,7 @@ import com.path.player.feature.player.PlaybackUiState
 import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.MediaRequestGate
 import com.path.player.feature.player.PlaybackHistoryCoordinator
+import com.path.player.feature.player.PlaybackTransitionHistoryPolicy
 import com.path.player.feature.library.MediaFolderScanGate
 import com.path.player.feature.player.trackOptions
 import com.path.player.feature.player.selectedTrackFormat
@@ -218,6 +219,7 @@ import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
 import com.path.player.studio.asr.transcriptionCompletionKey
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1033,7 +1035,12 @@ private fun OsPlayerApp(
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesDisabled)
                     .build()
-                saveCurrentToHistory(0L, player.duration.coerceAtLeast(0L))
+                val existingHistory = historyCoordinator.entries.firstOrNull {
+                    MediaIdentity.same(it.uri, uri.toString())
+                }
+                if (PlaybackTransitionHistoryPolicy.shouldRecordBaseline(existingHistory)) {
+                    saveCurrentToHistory(0L, player.duration.coerceAtLeast(0L))
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -1331,7 +1338,7 @@ private fun OsPlayerApp(
         coroutineScope.launch {
             val result = try {
                 Result.success(withContext(Dispatchers.IO) {
-                    val format = selectedSubtitleSource?.format ?: when (sourceUri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()) {
+                    val format = selectedSubtitleSource?.format ?: when (sourceUri.lastPathSegment?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)) {
                         "srt" -> SubtitleFormat.SRT
                         "vtt" -> SubtitleFormat.WEBVTT
                         else -> throw IllegalArgumentException("تنظیم زمان فقط برای زیرنویس‌های SRT و VTT فعال است.")
@@ -1801,7 +1808,7 @@ private fun OsPlayerApp(
     }
 
     var pendingTranslatedSubtitle by remember { mutableStateOf<ByteArray?>(null) }
-    fun saveTranslatedSubtitle(uri: Uri?, bytes: ByteArray?) {
+    fun saveTranslatedSubtitle(uri: Uri?, bytes: ByteArray?, requestedFormat: SubtitleFormat) {
         if (uri == null || bytes == null) {
             pendingTranslatedSubtitle = null
             return
@@ -1815,12 +1822,9 @@ private fun OsPlayerApp(
                 }
                 keepReadPermission(uri)
                 playbackError = null
-                val extension = uri.lastPathSegment
-                    ?.substringAfterLast('.', "srt")
-                    ?.lowercase()
-                    ?.takeIf { it == "vtt" } ?: "srt"
-                val format = if (extension == "vtt") SubtitleFormat.WEBVTT else SubtitleFormat.SRT
-                val mimeType = if (extension == "vtt") "text/vtt" else "application/x-subrip"
+                val format = requestedFormat
+                val extension = if (format == SubtitleFormat.WEBVTT) "vtt" else "srt"
+                val mimeType = if (format == SubtitleFormat.WEBVTT) "text/vtt" else "application/x-subrip"
                 val mediaUri = currentMediaUri
                 val attached = if (mediaUri != null) {
                     withContext(Dispatchers.IO) {
@@ -1850,9 +1854,10 @@ private fun OsPlayerApp(
                     )
                 } else {
                     selectedSubtitleUri = uri
-                    selectedSubtitleSource = SubtitleSourceResolver.resolve(
-                        uri.lastPathSegment,
-                        context.contentResolver.getType(uri)
+                    selectedSubtitleSource = SubtitleSourceDescriptor(
+                        extension = extension,
+                        media3MimeType = mimeType,
+                        format = format
                     )
                     subtitleOffsetMs = 0
                     sourceDescription = "زیرنویس ترجمه‌شده ذخیره شد؛ حالا ویدیو را انتخاب کن."
@@ -1866,10 +1871,10 @@ private fun OsPlayerApp(
     }
     val translatedSrtSaveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/x-subrip")
-    ) { uri -> saveTranslatedSubtitle(uri, pendingTranslatedSubtitle) }
+    ) { uri -> saveTranslatedSubtitle(uri, pendingTranslatedSubtitle, SubtitleFormat.SRT) }
     val translatedVttSaveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/vtt")
-    ) { uri -> saveTranslatedSubtitle(uri, pendingTranslatedSubtitle) }
+    ) { uri -> saveTranslatedSubtitle(uri, pendingTranslatedSubtitle, SubtitleFormat.WEBVTT) }
 
     fun selectAudioTrack(option: TrackOption) {
         currentMediaUri?.toString()?.let { mediaKey ->

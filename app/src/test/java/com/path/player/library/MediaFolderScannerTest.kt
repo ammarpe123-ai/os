@@ -3,6 +3,7 @@ package com.path.player.library
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class MediaFolderScannerTest {
     @Test
@@ -16,6 +17,18 @@ class MediaFolderScannerTest {
     fun recognizesVideoMimeWhenExtensionIsMissingOrUnknown() {
         assertTrue(MediaFolderScanner.isSupportedVideo("recording", "video/mp4"))
         assertTrue(MediaFolderScanner.isSupportedVideo("recording.bin", "VIDEO/MP2T"))
+    }
+
+    @Test
+    fun extensionMatchingIsLocaleIndependent() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr"))
+            assertTrue(MediaFolderScanner.isSupportedVideo("clip.AVI", null))
+            assertTrue(MediaFolderScanner.isSupportedVideo("movie.MKV", null))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test

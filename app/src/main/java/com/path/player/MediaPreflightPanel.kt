@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 @Composable
 fun MediaPreflightPanel(report: MediaPreflightReport?, loading: Boolean, error: String?) {
@@ -35,7 +36,7 @@ fun MediaPreflightPanel(report: MediaPreflightReport?, loading: Boolean, error: 
                 else -> {
                     val duration = report.durationMs?.let { ms ->
                         val seconds = ms / 1000
-                        "%02d:%02d:%02d".format(seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+                        String.format(Locale.US, "%02d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
                     } ?: "نامشخص"
                     Text(
                         "مدت: ${duration}   •   تصویر: ${report.videoTracks}   •   صدا: ${report.audioTracks}",
@@ -73,7 +74,9 @@ fun MediaPreflightPanel(report: MediaPreflightReport?, loading: Boolean, error: 
                             val details = buildList {
                                 add(track.mimeType.ifBlank { "نوع نامشخص" })
                                 if (track.width != null && track.height != null) add("${track.width}×${track.height}")
-                                track.frameRate?.takeIf { it > 0f }?.let { add("${"%.2f".format(it)} fps") }
+                                track.frameRate?.takeIf { it > 0f }?.let {
+                                    add("${String.format(Locale.US, "%.2f", it)} fps")
+                                }
                                 track.sampleRate?.let { add("${it / 1000} kHz") }
                                 track.channelCount?.let { add("${it} کانال") }
                                 track.bitRate?.takeIf { it > 0 }?.let { add("${it / 1000} kbps") }

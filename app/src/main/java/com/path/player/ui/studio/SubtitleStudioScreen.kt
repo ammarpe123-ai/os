@@ -80,6 +80,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @Composable
 internal fun SubtitleStudioScreen(
@@ -151,7 +152,10 @@ internal fun SubtitleStudioScreen(
         scope.launch {
             try {
                 val text = withContext(Dispatchers.IO) { readBoundedSubtitleText(context, uri) }
-                val isVtt = uri.lastPathSegment.orEmpty().lowercase().endsWith(".vtt")
+                val declaredMime = context.contentResolver.getType(uri)
+                val isVtt = uri.lastPathSegment.orEmpty().lowercase(Locale.ROOT).endsWith(".vtt") ||
+                    declaredMime == "text/vtt" ||
+                    text.trimStart().startsWith("WEBVTT", ignoreCase = true)
                 val parsed = withContext(Dispatchers.Default) {
                     if (isVtt) SubtitleStudioEditor.parseVtt(text) else SubtitleStudioEditor.parseSrt(text)
                 }
@@ -554,10 +558,14 @@ internal fun SubtitleStudioScreen(
                                         }
                                         .onFailure { error = it.message }
                                 }) {
-                                    Icon(Icons.Outlined.CallMerge, contentDescription = null, tint = OsPalette.accent)
+                                    Icon(
+                                        Icons.Outlined.CallMerge,
+                                        contentDescription = "ادغام با دیالوگ بعدی",
+                                        tint = OsPalette.accent
+                                    )
                                 }
                                 TextButton(onClick = {
-                                    val midpoint = (cue.startMs + cue.endMs) / 2
+                                    val midpoint = cue.startMs + (cue.endMs - cue.startMs) / 2
                                     runCatching { SubtitleStudioEditor.splitCue(cues, index, midpoint) }
                                         .onSuccess {
                                             persist(it, "دیالوگ از میان زمان به دو بخش تقسیم شد.")
@@ -565,7 +573,11 @@ internal fun SubtitleStudioScreen(
                                         }
                                         .onFailure { error = it.message }
                                 }) {
-                                    Icon(Icons.Outlined.ContentCut, contentDescription = null, tint = OsPalette.accent)
+                                    Icon(
+                                        Icons.Outlined.ContentCut,
+                                        contentDescription = "تقسیم دیالوگ",
+                                        tint = OsPalette.accent
+                                    )
                                 }
                                 TextButton(onClick = {
                                     runCatching { SubtitleStudioEditor.deleteCue(cues, index) }

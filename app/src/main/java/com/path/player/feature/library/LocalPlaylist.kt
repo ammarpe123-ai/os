@@ -28,9 +28,9 @@ object LocalPlaylistPolicy {
     const val MAX_URI_LENGTH = 2_048
 
     private fun nextUpdatedAt(playlist: LocalPlaylist, nowMs: Long): Long {
-        require(nowMs >= playlist.createdAtMs) { "زمان ویرایش فهرست نمی‌تواند قبل از ساخت آن باشد." }
-        // Wall-clock corrections must never make the persisted modification time regress.
-        return maxOf(nowMs, playlist.updatedAtMs)
+        // Wall-clock corrections must never block edits or make the persisted
+        // modification time regress below the playlist's creation time.
+        return maxOf(nowMs.coerceAtLeast(0L), playlist.updatedAtMs)
     }
 
     fun normalizeName(raw: String): String {

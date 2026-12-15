@@ -99,11 +99,9 @@ class LocalPlaylistPolicyTest {
         }
     }
 
-    @Test fun timestampsCannotMoveBeforeCreation() {
-        val original = playlist()
-        assertThrows(IllegalArgumentException::class.java) {
-            LocalPlaylistPolicy.addVideo(original, "content://media/1", 9L)
-        }
+    @Test fun wallClockBeforeCreationIsClampedInsteadOfBlockingEdits() {
+        val updated = LocalPlaylistPolicy.addVideo(playlist(), "content://media/1", 9L)
+        assertEquals(10L, updated.updatedAtMs)
     }
 
     @Test fun wallClockRollbackNeverRegressesModificationTimestamp() {

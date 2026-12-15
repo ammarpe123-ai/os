@@ -1,5 +1,7 @@
 package com.path.player.subtitles
 
+import java.util.Locale
+
 data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String, val identifier: String? = null, val settings: String? = null)
 data class SubtitleDocument(val cues: List<SubtitleCue>, val sourceFormat: SubtitleFormat, val headerBlocks: List<String> = emptyList())
 enum class SubtitleFormat { SRT, WEBVTT }
@@ -87,7 +89,9 @@ object SubtitleDocumentParser {
         if (secondParts.size != 2 || secondParts[0].length != 2 || secondParts[1].length != 3) return null
         val seconds = secondParts[0].toLongOrNull() ?: return null
         val millis = secondParts[1].toLongOrNull() ?: return null
-        if (minutes > 59 || seconds > 59 || hours < 0L) return null
+        if (hours < 0L || minutes < 0L || minutes > 59 || seconds < 0L || seconds > 59 ||
+            millis < 0L
+        ) return null
         return runCatching {
             val totalMinutes = Math.addExact(Math.multiplyExact(hours, 60L), minutes)
             val totalSeconds = Math.addExact(Math.multiplyExact(totalMinutes, 60L), seconds)
@@ -151,7 +155,7 @@ object WebVttWriter {
         val minutes = (safe % 3_600_000) / 60_000
         val seconds = (safe % 60_000) / 1_000
         val millis = safe % 1_000
-        return "%02d:%02d:%02d.%03d".format(hours, minutes, seconds, millis)
+        return String.format(Locale.US, "%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
     }
 }
 
@@ -169,6 +173,6 @@ object SrtWriter {
         val minutes = (safe % 3_600_000) / 60_000
         val seconds = (safe % 60_000) / 1_000
         val millis = safe % 1_000
-        return "%02d:%02d:%02d,%03d".format(hours, minutes, seconds, millis)
+        return String.format(Locale.US, "%02d:%02d:%02d,%03d", hours, minutes, seconds, millis)
     }
 }

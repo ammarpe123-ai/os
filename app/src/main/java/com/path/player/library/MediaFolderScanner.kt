@@ -3,6 +3,7 @@ package com.path.player.library
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import java.util.Locale
 
 data class LibraryVideo(
     val uri: String,
@@ -20,7 +21,7 @@ object MediaFolderScanner {
     )
 
     fun isSupportedVideo(displayName: String, mimeType: String?): Boolean {
-        val extension = displayName.substringAfterLast('.', "").lowercase()
+        val extension = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return extension in videoExtensions || mimeType?.startsWith("video/", ignoreCase = true) == true
     }
 
@@ -160,7 +161,7 @@ object MediaFolderScanner {
         visit(root, 0)
         return videos.sortedWith(
             compareByDescending<LibraryVideo> { it.lastModified }
-                .thenBy { it.displayName.lowercase() }
+                .thenBy { it.displayName.lowercase(Locale.ROOT) }
                 .thenBy { it.uri }
         )
     }

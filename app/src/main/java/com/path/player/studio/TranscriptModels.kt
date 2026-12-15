@@ -7,6 +7,7 @@ import com.path.player.subtitles.SubtitleDocumentParser
 import com.path.player.subtitles.SubtitleFormat
 import com.path.player.subtitles.SubtitleTiming
 import com.path.player.subtitles.WebVttWriter
+import java.util.Locale
 
 enum class TranscriptSource { IMPORTED, MANUAL, LOCAL_ASR, REMOTE_ASR }
 
@@ -315,7 +316,7 @@ object SubtitleStudioEditor {
         val updated = cues.toMutableList()
         updated[index] = cue.copy(endMs = atMs, text = firstText)
         updated.add(index + 1, SubtitleCue(atMs, cue.endMs, secondText))
-        return updated
+        return updated.sortedBy { it.startMs }
     }
 
     fun validate(cues: List<SubtitleCue>): SubtitleValidation {
@@ -360,19 +361,45 @@ fun formatTimestamp(milliseconds: Long): String {
     val minutes = (safe % 3_600_000) / 60_000
     val seconds = (safe % 60_000) / 1_000
     return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
     } else {
-        "%02d:%02d".format(minutes, seconds)
+        String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }
 }
 
 fun parseTimestampInput(value: String): Long? {
-    val parts = value.trim().split(':')
-    if (parts.isEmpty() || parts.size > 3) return null
+    val normalized = normalizeTimestampDigits(value.trim())
+    val parts = normalized.split(':')
+    if (parts.size > 3) return null
     val numbers = parts.map { it.trim().toLongOrNull() ?: return null }
-    return when (numbers.size) {
-        1 -> numbers[0] * 1_000L
-        2 -> numbers[0] * 60_000L + numbers[1] * 1_000L
-        else -> numbers[0] * 3_600_000L + numbers[1] * 60_000L + numbers[2] * 1_000L
+    if (numbers.any { it < 0L }) return null
+    return runCatching {
+        when (numbers.size) {
+            1 -> Math.multiplyExact(numbers[0], 1_000L)
+            2 -> Math.addExact(
+                Math.multiplyExact(numbers[0], 60_000L),
+                Math.multiplyExact(numbers[1], 1_000L)
+            )
+            else -> Math.addExact(
+                Math.addExact(
+                    Math.multiplyExact(numbers[0], 3_600_000L),
+                    Math.multiplyExact(numbers[1], 60_000L)
+                ),
+                Math.multiplyExact(numbers[2], 1_000L)
+            )
+        }
+    }.getOrNull()
+}
+
+/** Persian and Arabic-Indic digits are common in Persian input fields; normalize them for parsing. */
+private fun normalizeTimestampDigits(value: String): String = buildString(value.length) {
+    value.forEach { character ->
+        append(
+            when (character) {
+                in '\u06F0'..'\u06F9' -> '0' + (character - '\u06F0')
+                in '\u0660'..'\u0669' -> '0' + (character - '\u0660')
+                else -> character
+            }
+        )
     }
 }

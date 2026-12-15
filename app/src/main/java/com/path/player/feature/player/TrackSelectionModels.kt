@@ -2,6 +2,7 @@ package com.path.player.feature.player
 
 import androidx.media3.common.Format
 import androidx.media3.common.Tracks
+import java.util.Locale
 
 /** Stable UI model and helpers for selecting audio/video/subtitle tracks. */
 internal data class TrackOption(
@@ -27,14 +28,29 @@ internal fun trackPreferenceDisabledKey(mediaUri: String): String {
     return "track.subtitles.disabled.$digest"
 }
 
-internal fun selectedTrackFormat(tracks: Tracks, type: Int): Format? {
-    val selectedGroup = tracks.groups.firstOrNull { it.type == type }
-        ?: return null
-    val selectedIndex = (0 until selectedGroup.length)
-        .firstOrNull { selectedGroup.isTrackSelected(it) }
-        ?: return null
-    return selectedGroup.getTrackFormat(selectedIndex)
-}
+internal fun selectedTrackFormat(tracks: Tracks, type: Int): Format? =
+    tracks.groups.asSequence()
+        .filter { it.type == type }
+        .mapNotNull { group ->
+            (0 until group.length)
+                .firstOrNull { group.isTrackSelected(it) }
+                ?.let { group.getTrackFormat(it) }
+        }
+        .firstOrNull()
+
+internal fun trackFingerprint(
+    language: String?,
+    label: String?,
+    sampleMimeType: String?,
+    codecs: String?,
+    channelCount: Int
+): String = listOfNotNull(
+    language,
+    label,
+    sampleMimeType,
+    codecs,
+    channelCount.takeIf { it > 0 }?.toString()
+).joinToString("|").lowercase(Locale.ROOT)
 
 internal fun trackOptions(tracks: Tracks, type: Int): List<TrackOption> =
     tracks.groups.flatMapIndexed { groupIndex, group ->
@@ -50,7 +66,13 @@ internal fun trackOptions(tracks: Tracks, type: Int): List<TrackOption> =
                 label = listOfNotNull(description, language).distinct().joinToString(" • ").ifBlank { fallback },
                 group = group,
                 trackIndex = trackIndex,
-                fingerprint = listOfNotNull(language, description, format.sampleMimeType, format.codecs, format.channelCount.takeIf { it > 0 }?.toString()).joinToString("|").lowercase(),
+                fingerprint = trackFingerprint(
+                    language = language,
+                    label = description,
+                    sampleMimeType = format.sampleMimeType,
+                    codecs = format.codecs,
+                    channelCount = format.channelCount
+                ),
                 selected = group.isTrackSelected(trackIndex)
             )
         }

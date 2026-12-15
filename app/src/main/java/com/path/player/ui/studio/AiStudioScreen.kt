@@ -84,6 +84,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @Composable
 internal fun AiStudioScreen(
@@ -313,9 +314,12 @@ internal fun AiStudioScreen(
         scope.launch {
             try {
                 val text = withContext(Dispatchers.IO) { readBoundedSubtitleText(context, uri) }
-                val name = uri.lastPathSegment.orEmpty().lowercase()
+                val name = uri.lastPathSegment.orEmpty().lowercase(Locale.ROOT)
+                val declaredMime = context.contentResolver.getType(uri)
                 val format = when {
-                    name.endsWith(".vtt") -> SubtitleFormat.WEBVTT
+                    name.endsWith(".vtt") ||
+                        declaredMime == "text/vtt" ||
+                        text.trimStart().startsWith("WEBVTT", ignoreCase = true) -> SubtitleFormat.WEBVTT
                     else -> SubtitleFormat.SRT
                 }
                 val transcript = withContext(Dispatchers.Default) {
