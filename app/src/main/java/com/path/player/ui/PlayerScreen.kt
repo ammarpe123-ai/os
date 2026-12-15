@@ -83,6 +83,10 @@ import com.path.player.SubtitleAppearance
 import com.path.player.applySubtitleAppearance
 import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsGlassPanel
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.feature.player.PlaybackProgressPanel
@@ -97,6 +101,8 @@ import com.path.player.ui.studio.AutoSubtitlePanel
 import com.path.player.subtitles.SubtitleDelayPolicy
 import com.path.player.ui.components.MediaTechnicalInfoCard
 import com.path.player.ui.components.OsErrorCard
+import com.path.player.ui.components.OsPrimaryButton
+import com.path.player.ui.components.OsSecondaryButton
 import com.path.player.ui.components.OsFilterChip
 
 private enum class PlayerSheetKind { NONE, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP }
@@ -333,7 +339,7 @@ internal fun PlayerScreen(
                             Icon(Icons.Outlined.SkipPrevious, contentDescription = "قبلی", tint = OsPalette.textMuted)
                         }
                         Text(
-                            "صف پخش: ${OsBidiText.isolateLtr("${ui.queueIndex + 1}")} از ${OsBidiText.isolateLtr("${ui.queueSize}")}",
+                            "صف پخش: ${OsNumbers.count(ui.queueIndex + 1)} از ${OsNumbers.count(ui.queueSize)}",
                             color = OsPalette.accent,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f)
@@ -673,11 +679,11 @@ private fun ToolTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick),
         shape = MaterialTheme.shapes.small,
-        color = OsPalette.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.surface
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
@@ -706,10 +712,9 @@ private fun PlayerSheet(
             exit = if (motion.animated) slideOutVertically(targetOffsetY = { it }) + fadeOut() else fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Surface(
+            OsGlassPanel(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = {}),
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                color = OsPalette.surfaceElevated
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -719,6 +724,14 @@ private fun PlayerSheet(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(38.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(OsPalette.glassBorder)
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             title,
@@ -750,11 +763,11 @@ private fun SubtitleSheet(
         onChanged = {},
         onTranscriptGenerated = {}
     )
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = OsPalette.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -778,24 +791,17 @@ private fun SubtitleSheet(
                     )
                 }
             }
-            Button(
+            OsPrimaryButton(
+                text = when {
+                    ui.isValidatingSubtitle -> "در حال بررسی فایل…"
+                    ui.subtitleUri == null -> "افزودن زیرنویس از گوشی"
+                    else -> "تغییر فایل زیرنویس"
+                },
                 onClick = onPickSubtitle,
                 enabled = !ui.isValidatingSubtitle,
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = OsPalette.accent,
-                    contentColor = OsPalette.onAccent
-                )
-            ) {
-                Text(
-                    when {
-                        ui.isValidatingSubtitle -> "در حال بررسی فایل…"
-                        ui.subtitleUri == null -> "افزودن زیرنویس از گوشی"
-                        else -> "تغییر فایل زیرنویس"
-                    }
-                )
-            }
+                icon = Icons.Outlined.Subtitles
+            )
         }
     }
     SubtitleAppearanceSettings(
@@ -955,11 +961,11 @@ private fun SubtitleTimingCard(
     onChange: (Int) -> Unit,
     onApply: () -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = OsPalette.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -991,16 +997,11 @@ private fun SubtitleTimingCard(
                     enabled = offsetMs < SubtitleDelayPolicy.MAX_OFFSET_MS
                 ) { Text("+ ۲۵۰") }
                 Spacer(Modifier.weight(1f))
-                Button(
+                OsPrimaryButton(
+                    text = if (isApplying) "در حال اعمال…" else "اعمال",
                     onClick = onApply,
-                    enabled = !isApplying,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = OsPalette.accent,
-                        contentColor = OsPalette.onAccent
-                    )
-                ) {
-                    Text(if (isApplying) "در حال اعمال…" else "اعمال")
-                }
+                    enabled = !isApplying
+                )
             }
             Text(
                 "مثبت: نمایش دیرتر • منفی: نمایش زودتر • بازه: ±۱۰ ثانیه. یک نسخهٔ موقت با زمان اصلاح‌شده ساخته می‌شود و فایل اصلی دست‌نخورده می‌ماند.",
@@ -1049,8 +1050,10 @@ private fun SleepTimerPanel(
             color = OsPalette.accent,
             style = MaterialTheme.typography.bodySmall
         )
-        OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
-            Text("لغو تایمر خواب")
-        }
+        OsSecondaryButton(
+            text = "لغو تایمر خواب",
+            onClick = onCancel,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

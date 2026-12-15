@@ -16,6 +16,13 @@ class OsBidiTextTest {
     }
 
     @Test
+    fun `technical tokens and filenames use strong LTR isolation`() {
+        assertEquals("\u2066video_01.mp4\u2069", OsBidiText.isolateTechnical("video_01.mp4"))
+        assertEquals("\u2066فیلم 2026.mkv\u2069", OsBidiText.filename("فیلم 2026.mkv"))
+        assertEquals("", OsBidiText.isolateTechnical(""))
+    }
+
+    @Test
     fun `clock formats minutes and hours with LTR isolation`() {
         assertEquals("$lrm" + "0:05" + "$lrm", OsBidiText.clock(5_000))
         assertEquals("$lrm" + "2:03" + "$lrm", OsBidiText.clock(123_000))

@@ -48,6 +48,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,9 +121,19 @@ internal fun OsBottomNavigationBar(
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
+    val topBorder = OsPalette.glassBorder
     NavigationBar(
-        modifier = modifier.fillMaxWidth(),
-        containerColor = OsPalette.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                drawLine(
+                    color = topBorder,
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = 1.dp.toPx()
+                )
+            },
+        containerColor = OsPalette.surface.copy(alpha = 0.97f),
         contentColor = OsPalette.textSecondary,
         tonalElevation = 0.dp
     ) {
@@ -154,9 +166,19 @@ internal fun OsNavigationRail(
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
+    val edgeBorder = OsPalette.border
     NavigationRail(
-        modifier = modifier.fillMaxHeight(),
-        containerColor = OsPalette.surface,
+        modifier = modifier
+            .fillMaxHeight()
+            .drawBehind {
+                drawLine(
+                    color = edgeBorder,
+                    start = Offset(0f, 0f),
+                    end = Offset(0f, size.height),
+                    strokeWidth = 1.dp.toPx()
+                )
+            },
+        containerColor = OsPalette.surface.copy(alpha = 0.97f),
         contentColor = OsPalette.textSecondary
     ) {
         OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
@@ -236,14 +258,12 @@ internal fun OsMoreSheet(
                 },
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                Surface(
+                com.path.player.designsystem.OsGlassPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp)
                         .clickable(onClick = {}),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = OsPalette.surfaceElevated,
-                    border = BorderStroke(1.dp, OsPalette.border)
+                    shape = MaterialTheme.shapes.extraLarge
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -293,10 +313,14 @@ private fun OsMoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
-            modifier = Modifier.size(38.dp).clip(CircleShape).background(OsPalette.accentContainer),
+            modifier = Modifier.size(38.dp).clip(CircleShape).background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(OsPalette.accent, OsPalette.accentSecondary)
+                )
+            ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(20.dp))
         }
         Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.weight(1f))

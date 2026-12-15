@@ -3,10 +3,11 @@ package com.path.player.designsystem
 import androidx.compose.ui.unit.dp
 
 /**
- * Shared spacing, elevation and component-state tokens for OS 2.2. Screens compose from
- * these instead of ad-hoc dp values so density and rhythm stay consistent across the app.
+ * AURORA spacing scale. Screens compose from these instead of ad-hoc dp values so the
+ * density preference and the visual rhythm stay consistent across every surface.
  */
 object OsSpacing {
+    val xxs = 2.dp
     val xs = 4.dp
     val sm = 8.dp
     val md = 12.dp
@@ -14,6 +15,7 @@ object OsSpacing {
     val xl = 20.dp
     val xxl = 24.dp
     val xxxl = 32.dp
+    val huge = 40.dp
 
     /** Compact inner padding for dense rows and chips. */
     val rowHorizontal = 12.dp
@@ -21,19 +23,49 @@ object OsSpacing {
 }
 
 /**
- * Elevation is expressed as surface level + hairline border, not heavy shadows, so the
- * "quiet cinema" identity survives in both themes.
+ * AURORA radius scale. Surfaces use the larger steps, controls the smaller ones, so a
+ * floating sheet reads as a distinct layer instead of a slightly rounder card.
  */
+object OsRadius {
+    val xs = 10.dp
+    val sm = 14.dp
+    val md = 20.dp
+    val lg = 26.dp
+    val xl = 32.dp
+    val pill = 999.dp
+}
+
+/**
+ * Depth is expressed as surface level + hairline border + restrained edge highlight, not
+ * heavy shadows, so the layered "refined spatial" identity survives in both themes.
+ */
+enum class OsDepth(val elevationDp: Int, val borderAlpha: Float, val highlightAlpha: Float) {
+    SUNKEN(0, 0.55f, 0.00f),
+    BASE(0, 0.75f, 0.00f),
+    RAISED(1, 0.85f, 0.10f),
+    ELEVATED(3, 1.00f, 0.16f),
+    FLOATING(8, 1.00f, 0.22f)
+}
+
 object OsElevation {
     val FLAT = 0.dp
     val RAISED = 1.dp
     val OVERLAY = 3.dp
+    val FLOATING = 8.dp
 }
 
 /**
- * Named interaction states used by shared components. A disabled control is never a
- * decorative element: it must reflect a real precondition.
+ * Glass is deliberately restrained: a low-alpha tint plus a hairline border and a single
+ * top edge highlight. There is no realtime blur, so the effect stays cheap on low-end
+ * devices and remains readable over video.
  */
+object OsGlass {
+    const val SURFACE_ALPHA = 0.72f
+    const val BORDER_ALPHA = 0.26f
+    const val HIGHLIGHT_ALPHA = 0.18f
+}
+
+/** Named interaction states used by shared components. */
 data class OsComponentState(
     val enabled: Boolean = true,
     val selected: Boolean = false,
@@ -43,10 +75,11 @@ data class OsComponentState(
     val interactive: Boolean get() = enabled && !busy
 }
 
-/** Visual tokens for compact dashboard tiles and list rows. */
+/** Visual tokens for compact dashboard tiles, list rows and navigation. */
 object OsSizing {
-    val topBarHeight = 56.dp
-    val navBarHeight = 64.dp
+    val topBarHeight = 60.dp
+    val navBarHeight = 72.dp
+    val railWidth = 92.dp
     val thumbnailWidth = 112.dp
     val thumbnailHeight = 63.dp
     val heroMinHeight = 132.dp
@@ -54,4 +87,14 @@ object OsSizing {
     val controlButton = 48.dp
     val iconSmall = 18.dp
     val iconMedium = 20.dp
+    val iconLarge = 24.dp
+    val avatar = 50.dp
+    val statusDot = 8.dp
+}
+
+/** Ambient light intensity for the layered app background. */
+object OsAmbient {
+    const val PRIMARY_ALPHA = 0.20f
+    const val SECONDARY_ALPHA = 0.15f
+    const val VIGNETTE_ALPHA = 0.35f
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.LocalMediaMetadata
 import com.path.player.studio.SmartCollection
@@ -130,7 +131,7 @@ internal fun CollectionsScreen(
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف", tint = OsPalette.error)
                                 }
                             }
-                            OsStatusPill("$count")
+                            OsStatusPill(OsNumbers.count(count))
                         }
                     }
                 }
@@ -145,7 +146,7 @@ internal fun CollectionsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            "${selectedVideos.size} مورد",
+                            "${OsNumbers.count(selectedVideos.size)} مورد",
                             color = OsPalette.textMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -173,7 +174,7 @@ internal fun CollectionsScreen(
                                 )
                                 Text(
                                     buildString {
-                                        append(com.path.player.studio.StorageAnalyzer.formatBytes(video.sizeBytes))
+                                        append(OsNumbers.size(video.sizeBytes))
                                         history?.let {
                                             append(" • ادامه از ")
                                             append(formatTimestamp(it.lastPositionMs))

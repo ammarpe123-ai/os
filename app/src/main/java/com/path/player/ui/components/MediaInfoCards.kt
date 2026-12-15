@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,8 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Format
+import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
-import java.util.Locale
+import com.path.player.designsystem.OsSpatialSurface
 
 @Composable
 internal fun MediaTechnicalInfoCard(
@@ -39,36 +40,36 @@ internal fun MediaTechnicalInfoCard(
     var expanded by remember { mutableStateOf(false) }
     val videoDetails = buildList {
         videoFormat?.let { format ->
-            if (format.width > 0 && format.height > 0) add("ابعاد" to "${format.width} × ${format.height}")
-            if (format.frameRate > 0f) add("نرخ فریم" to String.format(java.util.Locale.US, "%.2f FPS", format.frameRate))
-            format.sampleMimeType?.let { add("کدک تصویر" to it) }
-            format.codecs?.takeIf { it.isNotBlank() }?.let { add("شناسهٔ کدک" to it) }
-            if (format.bitrate > 0) add("بیت‌ریت تصویر" to "${format.bitrate / 1000} kbps")
+            if (format.width > 0 && format.height > 0) add("ابعاد" to OsBidiText.isolateTechnical("${format.width} × ${format.height}"))
+            if (format.frameRate > 0f) add("نرخ فریم" to OsBidiText.isolateTechnical(String.format(java.util.Locale.US, "%.2f FPS", format.frameRate)))
+            format.sampleMimeType?.let { add("کدک تصویر" to OsBidiText.isolateTechnical(it)) }
+            format.codecs?.takeIf { it.isNotBlank() }?.let { add("شناسهٔ کدک" to OsBidiText.isolateTechnical(it)) }
+            if (format.bitrate > 0) add("بیت‌ریت تصویر" to OsBidiText.isolateTechnical("${format.bitrate / 1000} kbps"))
         }
     }
     val audioDetails = buildList {
         audioFormat?.let { format ->
-            format.sampleMimeType?.let { add("کدک صدا" to it) }
-            if (format.sampleRate > 0) add("نرخ نمونه" to "${format.sampleRate} Hz")
+            format.sampleMimeType?.let { add("کدک صدا" to OsBidiText.isolateTechnical(it)) }
+            if (format.sampleRate > 0) add("نرخ نمونه" to OsBidiText.isolateTechnical("${format.sampleRate} Hz"))
             if (format.channelCount > 0) {
                 add(
                     "کانال" to when (format.channelCount) {
-                        1 -> "Mono"
-                        2 -> "Stereo"
-                        else -> "${format.channelCount} کانال"
+                        1 -> "تک‌کانال"
+                        2 -> "استریو"
+                        else -> "${OsNumbers.count(format.channelCount)} کانال"
                     }
                 )
             }
-            format.language?.takeIf { it.isNotBlank() && it != "und" }?.let { add("زبان صدا" to it) }
-            if (format.bitrate > 0) add("بیت‌ریت صدا" to "${format.bitrate / 1000} kbps")
+            format.language?.takeIf { it.isNotBlank() && it != "und" }?.let { add("زبان صدا" to OsBidiText.isolateTechnical(it)) }
+            if (format.bitrate > 0) add("بیت‌ریت صدا" to OsBidiText.isolateTechnical("${format.bitrate / 1000} kbps"))
         }
     }
 
-    Card(
+    OsSpatialSurface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -76,7 +77,7 @@ internal fun MediaTechnicalInfoCard(
                 Column(Modifier.weight(1f).padding(start = 9.dp)) {
                     Text("اطلاعات فنی رسانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        mediaName,
+                        OsBidiText.filename(mediaName),
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
@@ -89,7 +90,7 @@ internal fun MediaTechnicalInfoCard(
             }
             if (expanded) {
                 if (durationMs != null && durationMs > 0L) {
-                    InfoRow("مدت", formatDuration(durationMs))
+                    InfoRow("مدت", OsBidiText.clock(durationMs))
                 }
                 Text("تصویر", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
                 if (videoDetails.isEmpty()) {
@@ -132,14 +133,3 @@ private fun InfoRow(label: String, value: String) {
     }
 }
 
-private fun formatDuration(ms: Long): String {
-    val totalSeconds = ms.coerceAtLeast(0L) / 1000L
-    val hours = totalSeconds / 3600
-    val minutes = (totalSeconds % 3600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%02d:%02d", minutes, seconds)
-    }
-}

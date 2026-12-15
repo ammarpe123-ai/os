@@ -275,6 +275,16 @@ private object PipController {
 }
 
 class MainActivity : ComponentActivity() {
+    /** OS ships a Persian-first UI; pin the app locale so RTL and Persian typography are deterministic. */
+    override fun attachBaseContext(newBase: Context) {
+        val persian = Locale.forLanguageTag("fa-IR")
+        Locale.setDefault(persian)
+        val configuration = Configuration(newBase.resources.configuration)
+        configuration.setLocale(persian)
+        configuration.setLayoutDirection(persian)
+        super.attachBaseContext(newBase.createConfigurationContext(configuration))
+    }
+
     private var incomingMedia by mutableStateOf<Pair<Uri, Long>?>(null)
     private var inPipMode by mutableStateOf(false)
     private val appContainer: OsAppContainer
@@ -853,11 +863,11 @@ private fun OsPlayerApp(
     val player = mediaController
     if (player == null) {
         OsTheme(appearance = appearance, systemAnimatorScale = systemAnimatorScale) {
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            com.path.player.designsystem.OsAmbientBackground(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        controllerConnectionError ?: "در حال اتصال به موتور پخش OS Ultimate…",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        controllerConnectionError ?: "در حال اتصال به موتور پخش OS…",
+                        color = com.path.player.designsystem.OsPalette.textSecondary
                     )
                 }
             }

@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CallMerge
+import androidx.compose.material.icons.automirrored.outlined.CallMerge
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Save
@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.SubtitleStudioEditor
 import com.path.player.studio.StudioStore
@@ -159,7 +160,7 @@ internal fun SubtitleStudioScreen(
                 val parsed = withContext(Dispatchers.Default) {
                     if (isVtt) SubtitleStudioEditor.parseVtt(text) else SubtitleStudioEditor.parseSrt(text)
                 }
-                persist(parsed, "زیرنویس با ${parsed.size} دیالوگ وارد شد.")
+                persist(parsed, "زیرنویس با ${OsNumbers.count(parsed.size)} دیالوگ وارد شد.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -245,7 +246,7 @@ internal fun SubtitleStudioScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("Subtitle Studio", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+        item { StudioSubHeader("استودیوی زیرنویس", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
         currentTranscript?.let { transcript ->
             if (transcript.providerId != null || transcript.hasRawText || transcript.lowConfidenceCueCount > 0) {
                 item {
@@ -307,7 +308,7 @@ internal fun SubtitleStudioScreen(
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f)
                         )
-                        OsStatusPill(text = "${attachmentVersions.size} نسخه", positive = true)
+                        OsStatusPill(text = "${OsNumbers.count(attachmentVersions.size)} نسخه", positive = true)
                     }
                     Text(
                         "با هر بار جایگزینی یا اتصال دوباره، فایل قبلی به‌عنوان نسخه نگه داشته می‌شود. بازیابی، نسخهٔ فعلی را هم به تاریخچه اضافه می‌کند.",
@@ -378,11 +379,11 @@ internal fun SubtitleStudioScreen(
                 VideoSelector(videos, selectedVideo, onSelectVideo)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OsStatusPill(
-                        text = "${cues.size} دیالوگ",
+                        text = "${OsNumbers.count(cues.size)} دیالوگ",
                         positive = cues.isNotEmpty()
                     )
                     OsStatusPill(
-                        text = if (validation.isValid) "ساختار معتبر" else "${validation.errors.size} خطا",
+                        text = if (validation.isValid) "ساختار معتبر" else "${OsNumbers.count(validation.errors.size)} خطا",
                         positive = validation.isValid
                     )
                     Spacer(Modifier.weight(1f))
@@ -482,7 +483,7 @@ internal fun SubtitleStudioScreen(
                 if (cue != null) {
                     item {
                         StudioCard {
-                            Text("ویرایش دیالوگ ${index + 1}", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                            Text("ویرایش دیالوگ ${OsNumbers.count(index + 1)}", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = startDraft,
@@ -559,7 +560,7 @@ internal fun SubtitleStudioScreen(
                                         .onFailure { error = it.message }
                                 }) {
                                     Icon(
-                                        Icons.Outlined.CallMerge,
+                                        Icons.AutoMirrored.Outlined.CallMerge,
                                         contentDescription = "ادغام با دیالوگ بعدی",
                                         tint = OsPalette.accent
                                     )
@@ -606,10 +607,10 @@ internal fun SubtitleStudioScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    Text("${filtered.size}", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
+                    Text(OsNumbers.count(filtered.size), color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            if (cues.size >= 2 && selectedVideo != null) {
+            if (cues.size >= 2) {
                 item {
                     StudioCard {
                         Text(
@@ -618,7 +619,7 @@ internal fun SubtitleStudioScreen(
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            "${chapters.size} فصل از روی مکث‌های بلند • ${silences.size} بازهٔ سکوت • " +
+                            "${OsNumbers.count(chapters.size)} فصل از روی مکث‌های بلند • ${OsNumbers.count(silences.size)} بازهٔ سکوت • " +
                                 "گفتار: ${formatTimestamp(speechDuration)}",
                             color = OsPalette.textMuted,
                             style = MaterialTheme.typography.bodySmall
@@ -750,7 +751,7 @@ internal fun SubtitleStudioScreen(
                     }
                     evaluationReport?.let { report ->
                         val percent = { value: Double ->
-                            String.format(java.util.Locale.US, "%.2f%%", value * 100.0)
+                            OsNumbers.toPersian(String.format(java.util.Locale.US, "%.2f", value * 100.0)).replace('.', '٫') + "٪"
                         }
                         Text(
                             evaluationName ?: "فایل ارزیابی",

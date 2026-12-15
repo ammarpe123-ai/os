@@ -15,8 +15,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ManageSearch
-import androidx.compose.material.icons.outlined.Segment
+import androidx.compose.material.icons.automirrored.outlined.ManageSearch
+import androidx.compose.material.icons.automirrored.outlined.Segment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.ChapterDetector
 import com.path.player.studio.DetectedChapter
@@ -115,7 +116,7 @@ internal fun TranscriptSearchScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "${transcripts[uri]?.cues?.size ?: 0} دیالوگ • ${transcripts[uri]?.source?.name ?: "IMPORTED"}",
+                                    "${transcripts[uri]?.cues?.size ?: 0} دیالوگ • ${transcripts[uri]?.source?.name ?: "واردشده"}",
                                     color = OsPalette.textMuted,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -152,7 +153,7 @@ internal fun TranscriptSearchScreen(
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.ManageSearch, contentDescription = null, tint = OsPalette.accent) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.ManageSearch, contentDescription = null, tint = OsPalette.accent) },
                     label = { Text("عبارت را وارد کن") },
                     placeholder = { Text("مثلاً: نام شخصیت یا موضوع") }
                 )
@@ -162,7 +163,7 @@ internal fun TranscriptSearchScreen(
             } else if (hits.isEmpty()) {
                 item { StudioEmpty("در این متن، نتیجه‌ای برای «$query» پیدا نشد.") }
             } else {
-                item { Text("${hits.size} نتیجه", color = OsPalette.accent, style = MaterialTheme.typography.bodySmall) }
+                item { Text("${OsNumbers.count(hits.size)} نتیجه", color = OsPalette.accent, style = MaterialTheme.typography.bodySmall) }
                 items(hits, key = { it.cueIndex }) { hit ->
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -251,7 +252,7 @@ internal fun ChapterScreen(
             }
             item {
                 StudioCard {
-                    Text("حداقل فاصلهٔ سکوت: $gapSeconds ثانیه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text("حداقل فاصلهٔ سکوت: ${OsNumbers.count(gapSeconds)} ثانیه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Slider(
                         value = gapSeconds.toFloat(),
                         onValueChange = { gapSeconds = it.toInt() },
@@ -267,10 +268,10 @@ internal fun ChapterScreen(
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Segment, contentDescription = null, tint = OsPalette.accent)
+                    Icon(Icons.AutoMirrored.Outlined.Segment, contentDescription = null, tint = OsPalette.accent)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "${chapters.size} بازه پیدا شد",
+                        "${OsNumbers.count(chapters.size)} بازه پیدا شد",
                         color = OsPalette.textPrimary,
                         style = MaterialTheme.typography.titleSmall
                     )
@@ -303,7 +304,7 @@ private fun ChapterRow(chapter: DetectedChapter, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
-            "${chapter.index}",
+            OsNumbers.count(chapter.index),
             color = OsPalette.accent,
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.width(24.dp)

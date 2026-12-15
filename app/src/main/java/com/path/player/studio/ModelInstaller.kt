@@ -280,14 +280,7 @@ class ModelInstaller(
 
     private fun File.lengthOrZero(): Long = if (isFile) length() else 0L
 
-    private fun formatBytes(bytes: Long): String = when {
-        bytes >= 1024L * 1024L -> String.format(
-            java.util.Locale.US,
-            "%.0f MB",
-            bytes / (1024.0 * 1024.0)
-        )
-        else -> "${bytes / 1024L} KB"
-    }
+    private fun formatBytes(bytes: Long): String = StorageAnalyzer.formatBytes(bytes)
 
     private companion object {
         const val STORAGE_MARGIN_BYTES = 16L * 1024L * 1024L

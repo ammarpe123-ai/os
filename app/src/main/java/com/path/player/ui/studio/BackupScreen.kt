@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.BuildConfig
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.data.library.SharedPreferencesLocalPlaylistStore
 import com.path.player.data.library.SharedPreferencesMediaLibraryRepository
 import com.path.player.studio.BackupCodec
@@ -173,7 +174,7 @@ internal fun BackupScreen(
             val favorites = if (replace) importedFavorites.toSet() else currentFavorites + importedFavorites
             favoritesPreferences.edit().putStringSet("uris", favorites).apply()
 
-            notice = "بازیابی انجام شد: ${history.size} تاریخچه، ${playlists.size} فهرست، ${mergedMetadata.size} فراداده، ${mergedTranscripts.size} زیرنویس."
+            notice = "بازیابی انجام شد: ${OsNumbers.count(history.size)} تاریخچه، ${OsNumbers.count(playlists.size)} فهرست، ${OsNumbers.count(mergedMetadata.size)} فراداده، ${OsNumbers.count(mergedTranscripts.size)} زیرنویس."
             pendingImport = null
             onChanged()
             onRestored()
@@ -203,9 +204,9 @@ internal fun BackupScreen(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OsStatusPill("${state.history.size} تاریخچه")
-                    OsStatusPill("${state.playlists.size} فهرست")
-                    OsStatusPill("${transcripts.size} زیرنویس")
+                    OsStatusPill("${OsNumbers.count(state.history.size)} تاریخچه")
+                    OsStatusPill("${OsNumbers.count(state.playlists.size)} فهرست")
+                    OsStatusPill("${OsNumbers.count(transcripts.size)} زیرنویس")
                 }
                 Button(
                     onClick = {
@@ -262,12 +263,12 @@ internal fun BackupScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OsStatusPill("${backup.history.size} تاریخچه")
-                        OsStatusPill("${backup.playlists.size} فهرست")
-                        OsStatusPill("${backup.metadata.size} فراداده")
+                        OsStatusPill("${OsNumbers.count(backup.history.size)} تاریخچه")
+                        OsStatusPill("${OsNumbers.count(backup.playlists.size)} فهرست")
+                        OsStatusPill("${OsNumbers.count(backup.metadata.size)} فراداده")
                     }
                     Text(
-                        "${backup.transcripts.size} زیرنویس • ${backup.collections.size} مجموعه",
+                        "${OsNumbers.count(backup.transcripts.size)} زیرنویس • ${OsNumbers.count(backup.collections.size)} مجموعه",
                         color = OsPalette.textSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )

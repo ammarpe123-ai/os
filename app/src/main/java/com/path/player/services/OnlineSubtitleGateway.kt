@@ -45,10 +45,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URI
 import java.net.URLEncoder
+import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
 
-private val GatewayAccent = Color(0xFFB9A5FF)
-private val GatewayText = Color(0xFFF4F2FA)
-private val GatewayMuted = Color(0xFF929BAE)
 
 data class OnlineSubtitle(
     val id: String,
@@ -228,15 +229,16 @@ fun OnlineSubtitleSearchPanel(
     var isSearching by remember { mutableStateOf(false) }
     var downloadingId by remember { mutableStateOf<Long?>(null) }
 
-    Card(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(19.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF121722)),
-        border = BorderStroke(1.dp, Color(0xFF343047))
+        depth = OsDepth.RAISED,
+        color = OsPalette.card,
+        borderColor = OsPalette.border
     ) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("جست‌وجوی آنلاین زیرنویس", color = GatewayText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("اتصال امن به درگاه زیرنویس OS؛ کلید سرویس فقط روی سرور نگهداری می‌شود.", color = GatewayMuted, fontSize = 10.sp)
+            Text("جست‌وجوی آنلاین زیرنویس", color = OsPalette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("اتصال امن به درگاه زیرنویس OS؛ کلید سرویس فقط روی سرور نگهداری می‌شود.", color = OsPalette.textMuted, fontSize = 10.sp)
             OutlinedTextField(
                 value = gatewayUrl,
                 onValueChange = { gatewayUrl = it },
@@ -247,12 +249,12 @@ fun OnlineSubtitleSearchPanel(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = GatewayAccent,
-                    unfocusedBorderColor = Color(0xFF394154),
-                    focusedLabelColor = GatewayAccent,
-                    cursorColor = GatewayAccent,
-                    focusedTextColor = GatewayText,
-                    unfocusedTextColor = GatewayText
+                    focusedBorderColor = OsPalette.accent,
+                    unfocusedBorderColor = OsPalette.border,
+                    focusedLabelColor = OsPalette.accent,
+                    cursorColor = OsPalette.accent,
+                    focusedTextColor = OsPalette.textPrimary,
+                    unfocusedTextColor = OsPalette.textPrimary
                 )
             )
             OutlinedButton(
@@ -267,7 +269,7 @@ fun OnlineSubtitleSearchPanel(
                 },
                 modifier = Modifier.fillMaxWidth().height(42.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = GatewayAccent)
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = OsPalette.accent)
             ) { Text("ذخیرهٔ آدرس سرور") }
 
             OutlinedTextField(
@@ -278,12 +280,12 @@ fun OnlineSubtitleSearchPanel(
                 label = { Text("نام فیلم یا سریال") },
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = GatewayAccent,
-                    unfocusedBorderColor = Color(0xFF394154),
-                    focusedLabelColor = GatewayAccent,
-                    cursorColor = GatewayAccent,
-                    focusedTextColor = GatewayText,
-                    unfocusedTextColor = GatewayText
+                    focusedBorderColor = OsPalette.accent,
+                    unfocusedBorderColor = OsPalette.border,
+                    focusedLabelColor = OsPalette.accent,
+                    cursorColor = OsPalette.accent,
+                    focusedTextColor = OsPalette.textPrimary,
+                    unfocusedTextColor = OsPalette.textPrimary
                 )
             )
             OutlinedTextField(
@@ -295,12 +297,12 @@ fun OnlineSubtitleSearchPanel(
                 placeholder = { Text("fa,en") },
                 shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = GatewayAccent,
-                    unfocusedBorderColor = Color(0xFF394154),
-                    focusedLabelColor = GatewayAccent,
-                    cursorColor = GatewayAccent,
-                    focusedTextColor = GatewayText,
-                    unfocusedTextColor = GatewayText
+                    focusedBorderColor = OsPalette.accent,
+                    unfocusedBorderColor = OsPalette.border,
+                    focusedLabelColor = OsPalette.accent,
+                    cursorColor = OsPalette.accent,
+                    focusedTextColor = OsPalette.textPrimary,
+                    unfocusedTextColor = OsPalette.textPrimary
                 )
             )
             Button(
@@ -311,7 +313,7 @@ fun OnlineSubtitleSearchPanel(
                     scope.launch {
                         try {
                             results = SubtitleGatewayClient.search(gatewayUrl, query, languages)
-                            message = if (results.isEmpty()) "نتیجه‌ای پیدا نشد؛ عنوان یا زبان را تغییر بده." else "${results.size} نتیجه پیدا شد."
+                            message = if (results.isEmpty()) "نتیجه‌ای پیدا نشد؛ عنوان یا زبان را تغییر بده." else "${OsNumbers.count(results.size)} نتیجه پیدا شد."
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -324,16 +326,16 @@ fun OnlineSubtitleSearchPanel(
                 enabled = !isSearching && downloadingId == null,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(13.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GatewayAccent, contentColor = Color(0xFF15111F))
+                colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
             ) { Text(if (isSearching) "در حال جست‌وجو…" else "جست‌وجوی زیرنویس", fontWeight = FontWeight.Bold) }
 
-            Text(message, color = GatewayMuted, fontSize = 10.sp)
+            Text(message, color = OsPalette.textMuted, fontSize = 10.sp)
             results.take(8).forEach { subtitle ->
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         listOf(subtitle.title.ifBlank { subtitle.fileName }, subtitle.year?.toString(), subtitle.language.uppercase())
                             .filter { !it.isNullOrBlank() }.joinToString(" • "),
-                        color = GatewayText,
+                        color = OsPalette.textPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
@@ -347,7 +349,7 @@ fun OnlineSubtitleSearchPanel(
                             if (subtitle.hearingImpaired) "ویژهٔ کم‌شنوایان" else null,
                             if (subtitle.aiTranslated) "ترجمهٔ هوش مصنوعی" else null
                         ).joinToString(" • "),
-                        color = GatewayMuted,
+                        color = OsPalette.textMuted,
                         fontSize = 9.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -373,8 +375,8 @@ fun OnlineSubtitleSearchPanel(
                         enabled = downloadingId == null && !isSearching,
                         modifier = Modifier.fillMaxWidth().height(40.dp),
                         shape = RoundedCornerShape(11.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GatewayAccent),
-                        border = BorderStroke(1.dp, Color(0xFF51466F))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = OsPalette.accent),
+                        border = BorderStroke(1.dp, OsPalette.border),
                     ) {
                         Text(if (downloadingId == subtitle.fileId) "در حال دریافت…" else "دریافت و افزودن به پلیر", fontSize = 10.sp)
                     }

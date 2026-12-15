@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.feature.player.SmartTimeline
 import com.path.player.feature.player.formatPlaybackTime
 
@@ -75,7 +76,7 @@ internal fun SmartTimelineBar(
             .height(height)
             .clip(RoundedCornerShape(6.dp))
             .semantics {
-                contentDescription = "خط زمان هوشمند؛ ${OsBidiText.isolateLtr("$chapterCount")} فصل"
+                contentDescription = "خط زمان هوشمند؛ ${OsNumbers.count(chapterCount)} فصل"
             }
             .pointerInput(duration) {
                 detectTapGestures { offset ->
@@ -172,8 +173,8 @@ internal fun SmartTimelinePanel(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "${OsBidiText.clock(positionMs)} • ${OsBidiText.isolateLtr("${timeline.markers.size}")} فصل • " +
-                        "${OsBidiText.isolateLtr("${timeline.silences.size}")} سکوت",
+                    "${OsBidiText.clock(positionMs)} • ${OsNumbers.count(timeline.markers.size)} فصل • " +
+                        "${OsNumbers.count(timeline.silences.size)} سکوت",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -215,7 +216,7 @@ internal fun SmartTimelinePanel(
             ) {
                 timeline.markers.take(6).forEachIndexed { index, marker ->
                     Text(
-                        "${index + 1}. ${marker.label}",
+                        "${OsNumbers.count(index + 1)}. ${marker.label}",
                         color = if (marker == current) OsPalette.accent else OsPalette.textSecondary,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,

@@ -25,6 +25,13 @@ android {
         buildConfig = true
     }
 
+    bundle {
+        language {
+            // The app ships Persian copy inline; do not strip it from language-split bundles.
+            enableSplit = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.toVersion(libs.versions.java.get())
         targetCompatibility = JavaVersion.toVersion(libs.versions.java.get())

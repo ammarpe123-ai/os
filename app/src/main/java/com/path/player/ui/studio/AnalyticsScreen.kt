@@ -30,7 +30,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.WatchAnalytics
 import com.path.player.studio.WatchEvent
@@ -168,14 +171,19 @@ internal fun AnalyticsScreen(
 
 @Composable
 private fun WatchStatCard(label: String, valueMs: Long, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .background(OsPalette.card, RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    OsSpatialSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        depth = OsDepth.BASE,
+        color = OsPalette.card
     ) {
-        Text(label, color = OsPalette.textMuted, style = MaterialTheme.typography.labelSmall)
-        Text(formatWatchDuration(valueMs), color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(label, color = OsPalette.textMuted, style = MaterialTheme.typography.labelSmall)
+            Text(formatWatchDuration(valueMs), color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
+        }
     }
 }
 
@@ -184,5 +192,9 @@ internal fun formatWatchDuration(milliseconds: Long): String {
     if (totalMinutes < 1L) return "کمتر از ۱ دقیقه"
     val hours = totalMinutes / 60L
     val minutes = totalMinutes % 60L
-    return if (hours > 0L) "$hours ساعت $minutes دقیقه" else "$minutes دقیقه"
+    return if (hours > 0L) {
+        "${OsNumbers.count(hours)} ساعت ${OsNumbers.count(minutes)} دقیقه"
+    } else {
+        "${OsNumbers.count(minutes)} دقیقه"
+    }
 }

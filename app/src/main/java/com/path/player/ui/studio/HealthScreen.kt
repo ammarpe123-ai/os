@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsNumbers
 import com.path.player.studio.StorageAnalyzer
 import com.path.player.ui.LibraryUiState
 import com.path.player.ui.components.OsStatusPill
@@ -81,11 +82,11 @@ internal fun HealthScreen(
                 Text("حافظهٔ دستگاه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OsStatusPill(
-                        "RAM آزاد: ${StorageAnalyzer.formatBytes(memoryInfo.availMem)}",
+                        "RAM آزاد: ${OsNumbers.size(memoryInfo.availMem)}",
                         positive = !memoryInfo.lowMemory
                     )
                     OsStatusPill(
-                        "کل: ${StorageAnalyzer.formatBytes(memoryInfo.totalMem)}"
+                        "کل: ${OsNumbers.size(memoryInfo.totalMem)}"
                     )
                 }
                 if (memoryInfo.lowMemory) {
@@ -96,7 +97,7 @@ internal fun HealthScreen(
                     )
                 }
                 Text(
-                    "JVM: ${StorageAnalyzer.formatBytes(runtime.totalMemory() - runtime.freeMemory())} استفاده‌شده از ${StorageAnalyzer.formatBytes(runtime.maxMemory())}",
+                    "JVM: ${OsNumbers.size(runtime.totalMemory() - runtime.freeMemory())} استفاده‌شده از ${OsNumbers.size(runtime.maxMemory())}",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -134,12 +135,12 @@ internal fun HealthScreen(
             StudioCard {
                 Text("کتابخانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OsStatusPill("${state.videos.size} ویدیو")
-                    OsStatusPill("${state.history.size} تاریخچه")
-                    OsStatusPill("${state.favorites.size} علاقه‌مندی")
+                    OsStatusPill("${OsNumbers.count(state.videos.size)} ویدیو")
+                    OsStatusPill("${OsNumbers.count(state.history.size)} تاریخچه")
+                    OsStatusPill("${OsNumbers.count(state.favorites.size)} علاقه‌مندی")
                 }
                 Text(
-                    "کل حجم نمایه‌شده: ${StorageAnalyzer.formatBytes(state.videos.sumOf { it.sizeBytes })}",
+                    "کل حجم نمایه‌شده: ${OsNumbers.size(state.videos.sumOf { it.sizeBytes })}",
                     color = OsPalette.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )

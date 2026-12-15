@@ -69,7 +69,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.osAccentBrush
 import com.path.player.core.model.MediaIdentity
 import com.path.player.library.LibraryVideo
 import com.path.player.os4.OsExperienceMode
@@ -295,15 +299,16 @@ private fun StudioHub(
     ) {
         item {
             OsScreenHeader(
-                title = "استودیو OS 2.2",
+                title = "استودیو OS ۴٫۰",
                 subtitle = "ابزارهای آفلاین روی همین دستگاه"
             )
         }
         item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
+            OsSpatialSurface(
+                shape = RoundedCornerShape(18.dp),
+                depth = OsDepth.BASE,
                 color = OsPalette.accentContainer,
-                border = BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.35f))
+                borderColor = OsPalette.accent.copy(alpha = 0.35f)
             ) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
@@ -328,12 +333,12 @@ private fun StudioHub(
                 }
             }
         }
-        item { OsSectionHeader("ابزارهای اصلی", eyebrow = "TOOLS") }
+        item { OsSectionHeader("ابزارهای اصلی", eyebrow = "ابزارها") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
                     icon = Icons.Outlined.Subtitles,
-                    title = "Subtitle Studio",
+                    title = "استودیوی زیرنویس",
                     subtitle = "ساخت خودکار، ویرایش و خروجی",
                     badge = "فعال",
                     onClick = { onOpen(StudioPage.SUBTITLES) },
@@ -341,7 +346,7 @@ private fun StudioHub(
                 )
                 StudioFeatureCard(
                     icon = Icons.Outlined.AutoAwesome,
-                    title = "AI Model Center",
+                    title = "مرکز مدل هوش مصنوعی",
                     subtitle = "نصب یک‌ضربه‌ای مدل Vosk",
                     badge = "مدل‌محور",
                     onClick = { onOpen(StudioPage.AI) },
@@ -374,7 +379,7 @@ private fun StudioHub(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     StudioFeatureCard(
                         icon = Icons.AutoMirrored.Outlined.ManageSearch,
-                        title = "Transcript Editor",
+                        title = "ویرایشگر رونویسی",
                         subtitle = "جست‌وجو در متن و پرش به زمان",
                         badge = "فعال",
                         onClick = { onOpen(StudioPage.SEARCH) },
@@ -382,7 +387,7 @@ private fun StudioHub(
                     )
                     StudioFeatureCard(
                         icon = Icons.Outlined.Queue,
-                        title = "Processing Queue",
+                        title = "صف پردازش",
                         subtitle = "وضعیت زندهٔ رونویسی",
                         badge = "زنده",
                         onClick = { onOpen(StudioPage.QUEUE) },
@@ -390,7 +395,7 @@ private fun StudioHub(
                     )
                 }
             }
-            item { OsSectionHeader("ابزارهای بیشتر", eyebrow = "MORE") }
+            item { OsSectionHeader("ابزارهای بیشتر", eyebrow = "بیشتر") }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     StudioFeatureCard(
@@ -474,7 +479,7 @@ private fun StudioHub(
                 )
             }
         }
-        item { OsSectionHeader("در دسترس نیست", eyebrow = "UNAVAILABLE") }
+        item { OsSectionHeader("در دسترس نیست", eyebrow = "در دسترس نیست") }
         item {
             StudioFeatureCard(
                 icon = Icons.Outlined.Cast,
@@ -487,7 +492,7 @@ private fun StudioHub(
         }
         item {
             Text(
-                "وضعیت پخش: ${if (playerUi.hasMedia) playerUi.displayName else "ویدیویی انتخاب نشده"} • ${state.videos.size} ویدیو",
+                "وضعیت پخش: ${if (playerUi.hasMedia) playerUi.displayName else "ویدیویی انتخاب نشده"} • ${OsNumbers.count(state.videos.size)} ویدیو",
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -504,19 +509,19 @@ internal fun StudioFeatureCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.card,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier.size(38.dp).background(OsPalette.accentContainer, CircleShape),
+                    modifier = Modifier.size(38.dp).background(osAccentBrush(), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(20.dp))
+                    Icon(icon, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 StudioBadge(badge)
@@ -545,11 +550,11 @@ internal fun StudioCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = OsPalette.card,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             content()
@@ -595,7 +600,7 @@ internal fun VideoSelector(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Text("${videos.size}", color = OsPalette.textMuted, style = MaterialTheme.typography.labelMedium)
+            Text(OsNumbers.count(videos.size), color = OsPalette.textMuted, style = MaterialTheme.typography.labelMedium)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             videos.take(200).forEach { video ->
@@ -683,10 +688,10 @@ internal fun writeTextToUri(context: Context, uri: Uri, text: String) {
 
 @Composable
 internal fun StudioEmpty(message: String) {
-    Surface(
+    OsSpatialSurface(
         shape = RoundedCornerShape(16.dp),
-        color = OsPalette.surface,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.BASE,
+        color = OsPalette.surface
     ) {
         Text(
             message,

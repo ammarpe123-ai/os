@@ -42,7 +42,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.path.player.designsystem.OsAmbientBackground
+import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.osAccentBrush
+import com.path.player.ui.components.OsPrimaryButton
+import com.path.player.ui.components.OsSecondaryButton
 import com.path.player.security.lock.DeviceCredentialGate
 
 /**
@@ -108,7 +114,7 @@ internal fun AppLockScreen(
         }
     }
 
-    Surface(modifier = modifier.fillMaxSize(), color = OsPalette.background) {
+    OsAmbientBackground(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             contentAlignment = Alignment.Center
@@ -120,16 +126,16 @@ internal fun AppLockScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(76.dp)
+                        .size(80.dp)
                         .clip(CircleShape)
-                        .background(OsPalette.accentContainer),
+                        .background(osAccentBrush()),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Outlined.Lock,
                         contentDescription = null,
-                        tint = OsPalette.accent,
-                        modifier = Modifier.size(34.dp)
+                        tint = OsPalette.onAccent,
+                        modifier = Modifier.size(36.dp)
                     )
                 }
                 Text(
@@ -145,10 +151,11 @@ internal fun AppLockScreen(
                     textAlign = TextAlign.Center
                 )
                 if (!deviceSecure) {
-                    Surface(
+                    OsSpatialSurface(
                         shape = RoundedCornerShape(14.dp),
+                        depth = OsDepth.BASE,
                         color = OsPalette.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.warning)
+                        borderColor = OsPalette.warning.copy(alpha = 0.6f)
                     ) {
                         Text(
                             "این دستگاه قفل صفحه ندارد. بدون PIN، الگو یا رمز، قفل برنامه قابل اجرا نیست.",
@@ -167,33 +174,22 @@ internal fun AppLockScreen(
                     )
                 }
                 if (deviceSecure) {
-                    Button(
+                    OsPrimaryButton(
+                        text = "بازکردن قفل",
                         onClick = { requestUnlock() },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.small,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OsPalette.accent,
-                            contentColor = OsPalette.onAccent
-                        )
-                    ) {
-                        Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("  بازکردن قفل")
-                    }
+                        icon = Icons.Outlined.Key
+                    )
                 } else {
-                    Button(
+                    OsPrimaryButton(
+                        text = "ورود؛ قفل دستگاه تنظیم نشده",
                         onClick = onUnlocked,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.small,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OsPalette.accent,
-                            contentColor = OsPalette.onAccent
-                        )
-                    ) {
-                        Text("ورود؛ قفل دستگاه تنظیم نشده")
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 if (!deviceSecure) {
-                    OutlinedButton(
+                    OsSecondaryButton(
+                        text = "بازکردن تنظیمات امنیتی اندروید",
                         onClick = {
                             runCatching {
                                 context.startActivity(
@@ -203,7 +199,7 @@ internal fun AppLockScreen(
                             }.onFailure { error = "تنظیمات امنیتی باز نشد." }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("بازکردن تنظیمات امنیتی اندروید") }
+                    )
                 }
                 if (onBack != null) {
                     TextButton(onClick = onBack) { Text("بازگشت", color = OsPalette.textSecondary) }

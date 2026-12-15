@@ -54,10 +54,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.feature.library.LocalPlaylistPolicy
 import com.path.player.feature.library.PlaylistQueuePolicy
 import com.path.player.library.LibraryVideo
 import com.path.player.ui.components.OsEmptyState
+import com.path.player.ui.components.OsInputField
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsTopBar
 import com.path.player.ui.components.OsSectionHeader
@@ -102,22 +106,20 @@ internal fun PlaylistsScreen(
         }
 
         item {
-            Card(
+            OsSpatialSurface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-                border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+                depth = OsDepth.RAISED,
+                color = OsPalette.card
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("فهرست تازه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                        OsInputField(
                             value = newName,
                             onValueChange = { newName = it.take(LocalPlaylistPolicy.MAX_NAME_LENGTH + 4) },
                             modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            placeholder = { Text("مثلاً آخر هفته", color = OsPalette.textMuted) },
-                            shape = RoundedCornerShape(12.dp)
+                            placeholder = "مثلاً آخر هفته"
                         )
                         Button(
                             onClick = {
@@ -145,17 +147,15 @@ internal fun PlaylistsScreen(
                 )
             }
         } else {
-            item { OsSectionHeader("فهرست‌های من", eyebrow = "PLAYLISTS") }
+            item { OsSectionHeader("فهرست‌های من", eyebrow = "فهرست‌ها") }
             items(state.playlists, key = { it.id }) { playlist ->
                 val active = playlist.id == state.selectedPlaylistId
-                Surface(
+                OsSpatialSurface(
                     modifier = Modifier.fillMaxWidth().clickable { onSelectPlaylist(if (active) null else playlist.id) },
                     shape = RoundedCornerShape(16.dp),
+                    depth = if (active) OsDepth.ELEVATED else OsDepth.RAISED,
                     color = if (active) OsPalette.accentContainer else OsPalette.card,
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (active) OsPalette.accent.copy(alpha = 0.5f) else OsPalette.border
-                    )
+                    borderColor = if (active) OsPalette.accent.copy(alpha = 0.5f) else OsPalette.border
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -175,7 +175,7 @@ internal fun PlaylistsScreen(
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(playlist.name, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                            Text("${playlist.videoUris.size} ویدیو", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
+                            Text("${OsNumbers.count(playlist.videoUris.size)} ویدیو", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
                         IconButton(onClick = { renameTarget = playlist.id to playlist.name }) {
                             Icon(Icons.Outlined.Edit, contentDescription = "تغییر نام", tint = OsPalette.textMuted)
@@ -190,18 +190,18 @@ internal fun PlaylistsScreen(
 
         if (selected != null) {
             item {
-                Card(
+                OsSpatialSurface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = OsPalette.card),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+                    depth = OsDepth.RAISED,
+                    color = OsPalette.card
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(selected.name, color = OsPalette.accent, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "${selected.videoUris.size} ویدیو • صف پخش حداکثر ${PlaylistQueuePolicy.MAX_QUEUE_ITEMS} مورد",
+                                    "${OsNumbers.count(selected.videoUris.size)} ویدیو • صف پخش حداکثر ${OsNumbers.count(PlaylistQueuePolicy.MAX_QUEUE_ITEMS)} مورد",
                                     color = OsPalette.textMuted,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -230,7 +230,7 @@ internal fun PlaylistsScreen(
                         ) {
                             Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("پخش همه (${playable.size})")
+                            Text("پخش همه (${OsNumbers.count(playable.size)})")
                         }
                         if (selected.videoUris.isEmpty()) {
                             Text(
@@ -309,10 +309,10 @@ internal fun PlaylistsScreen(
             onDismissRequest = { renameTarget = null },
             title = { Text("تغییر نام فهرست") },
             text = {
-                OutlinedTextField(
+                OsInputField(
                     value = value,
                     onValueChange = { value = it.take(LocalPlaylistPolicy.MAX_NAME_LENGTH + 4) },
-                    singleLine = true
+                    label = "نام تازهٔ فهرست"
                 )
             },
             confirmButton = {
@@ -375,12 +375,11 @@ private fun AddVideosDialog(
         title = { Text("افزودن ویدیو از کتابخانه") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                OsInputField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text("جست‌وجو") }
+                    placeholder = "جست‌وجو"
                 )
                 LazyColumn(modifier = Modifier.height(320.dp)) {
                     items(filtered, key = { it.uri }) { video ->
@@ -410,7 +409,7 @@ private fun AddVideosDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(selected.toList()) }, enabled = selected.isNotEmpty()) {
-                Text("افزودن ${selected.size} مورد")
+                Text("افزودن ${OsNumbers.count(selected.size)} مورد")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } }

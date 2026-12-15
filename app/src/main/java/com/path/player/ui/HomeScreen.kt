@@ -58,9 +58,12 @@ import androidx.compose.ui.unit.dp
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.osAccentBrush
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
-import com.path.player.feature.player.formatPlaybackTime
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
@@ -214,7 +217,7 @@ internal fun HomeScreen(
             item {
                 OsSectionHeader(
                     title = "ادامهٔ تماشا",
-                    eyebrow = "CONTINUE",
+                    eyebrow = "ادامه",
                     action = {
                         TextButton(onClick = onOpenHistory) {
                             Text("تاریخچه", color = OsPalette.accent)
@@ -239,7 +242,7 @@ internal fun HomeScreen(
         item {
             OsSectionHeader(
                 title = "به‌تازگی اضافه شده",
-                eyebrow = "NEW",
+                eyebrow = "تازه",
                 action = {
                     TextButton(onClick = { onOpenDestination(OsMainDestination.LIBRARY) }) {
                         Text("همه", color = OsPalette.accent)
@@ -280,7 +283,7 @@ internal fun HomeScreen(
             item {
                 OsSectionHeader(
                     title = "پوشه‌ها",
-                    eyebrow = "FOLDERS",
+                    eyebrow = "پوشه‌ها",
                     action = {
                         TextButton(onClick = { onOpenDestination(OsMainDestination.FOLDERS) }) {
                             Text("مدیریت", color = OsPalette.accent)
@@ -306,7 +309,7 @@ internal fun HomeScreen(
             item {
                 OsSectionHeader(
                     title = "علاقه‌مندی‌ها",
-                    eyebrow = "FAVORITES",
+                    eyebrow = "علاقه‌مندی‌ها",
                     action = {
                         TextButton(onClick = { onOpenDestination(OsMainDestination.LIBRARY) }) {
                             Text("همه", color = OsPalette.accent)
@@ -335,7 +338,7 @@ internal fun HomeScreen(
             item {
                 OsSectionHeader(
                     title = "فهرست‌های پخش",
-                    eyebrow = "PLAYLISTS",
+                    eyebrow = "فهرست‌ها",
                     action = {
                         TextButton(onClick = { onOpenDestination(OsMainDestination.PLAYLISTS) }) {
                             Text("مدیریت", color = OsPalette.accent)
@@ -346,14 +349,14 @@ internal fun HomeScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     state.playlists.take(3).forEach { playlist ->
-                        Surface(
+                        OsSpatialSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
                                 .clickable { onOpenDestination(OsMainDestination.PLAYLISTS) },
                             shape = MaterialTheme.shapes.medium,
-                            color = OsPalette.surface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+                            depth = OsDepth.BASE,
+                            color = OsPalette.card
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(13.dp),
@@ -369,7 +372,7 @@ internal fun HomeScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(playlist.name, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "${playlist.videoUris.size} ویدیو",
+                                        "${OsNumbers.count(playlist.videoUris.size)} ویدیو",
                                         color = OsPalette.textMuted,
                                         style = MaterialTheme.typography.bodySmall
                                     )
@@ -383,7 +386,7 @@ internal fun HomeScreen(
 
         item {
             Text(
-                "OS PLAYER • OFFLINE FIRST • YOUR LIBRARY, YOUR RULES",
+                "OS پلیر • آفلاین‌محور • کتابخانهٔ تو، قواعد تو",
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
@@ -401,18 +404,20 @@ private fun HomeHeader(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(17.dp)).background(
-                Brush.linearGradient(listOf(OsPalette.accent, OsPalette.accentPressed))
-            ),
+            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(17.dp)).background(osAccentBrush()),
             contentAlignment = Alignment.Center
         ) {
             Text("OS", color = OsPalette.onAccent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
         }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("OS PLAYER", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineSmall)
+            Text("OS پلیر", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineSmall)
             Text(
-                if (videoCount == 0) "کتابخانه‌ات را آمادهٔ تماشا کن" else "$videoCount ویدیو • $playlistCount فهرست پخش",
+                if (videoCount == 0) {
+                    "کتابخانه‌ات را آمادهٔ تماشا کن"
+                } else {
+                    "${OsNumbers.count(videoCount)} ویدیو • ${OsNumbers.count(playlistCount)} فهرست پخش"
+                },
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -442,16 +447,18 @@ private fun HeroCard(
 ) {
     val hasActive = player.hasMedia
     val fraction = progressFraction(player.playback.positionMs, player.playback.durationMs)
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        color = if (OsPalette.isDark) Color(0xFF0D111A) else OsPalette.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.FLOATING,
+        color = OsPalette.card
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().height(150.dp).background(
+            modifier = Modifier.fillMaxWidth().height(158.dp).background(
                 if (OsPalette.isDark) {
-                    Brush.linearGradient(listOf(Color(0xFF2B2345), Color(0xFF111722), Color(0xFF080A10)))
+                    Brush.linearGradient(
+                        listOf(OsPalette.accentContainer, OsPalette.surfaceRaised, OsPalette.surfaceSunken)
+                    )
                 } else {
                     Brush.linearGradient(listOf(OsPalette.accentContainer, OsPalette.surface, OsPalette.surfaceRaised))
                 }
@@ -537,7 +544,7 @@ private fun HeroCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "تا ${formatPlaybackTime(latestHistory.lastPositionMs)} تماشا شده",
+                            "تا ${OsBidiText.clock(latestHistory.lastPositionMs)} تماشا شده",
                             color = OsPalette.textSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -565,7 +572,7 @@ private fun HeroCard(
                         Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(28.dp))
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("YOUR SCREEN. YOUR STORY.", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text("صفحهٔ تو، داستان تو", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
                         "یک ویدیو انتخاب کن یا کتابخانه را اسکن کن",
                         color = OsPalette.textSecondary,
@@ -594,11 +601,11 @@ private fun HistoryCard(
     onRemove: () -> Unit
 ) {
     val fraction = progressFraction(entry.lastPositionMs, entry.durationMs)
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.width(214.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onResume),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column {
             Box {
@@ -652,11 +659,11 @@ private fun FolderPreviewRow(
     sizeBytes: Long,
     onClick: () -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.BASE,
+        color = OsPalette.card
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -688,11 +695,11 @@ private fun QuickAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp),
@@ -711,11 +718,12 @@ private fun ActiveProcessingCard(
     words: Int,
     onOpenStudio: () -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onOpenStudio),
         shape = MaterialTheme.shapes.medium,
+        depth = OsDepth.ELEVATED,
         color = OsPalette.accentContainer,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.4f))
+        borderColor = OsPalette.accent.copy(alpha = 0.5f)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -725,7 +733,7 @@ private fun ActiveProcessingCard(
             Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("رونویسی آفلاین در حال اجرا", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Text("$percent٪ • $words کلمه", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+                Text("${OsNumbers.percent(percent)} • ${OsNumbers.count(words)} کلمه", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
                 OsProgressBar(fraction = percent / 100f, height = 4)
             }
             Text("استودیو", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
@@ -738,11 +746,12 @@ private fun OnboardingCard(
     onDismiss: () -> Unit,
     onStart: () -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
+        depth = OsDepth.ELEVATED,
         color = OsPalette.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.35f))
+        borderColor = OsPalette.accent.copy(alpha = 0.45f)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

@@ -37,10 +37,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsSpatialSurface
 
-private val TranslationAccent = Color(0xFFB9A5FF)
-private val TranslationText = Color(0xFFF4F2FA)
-private val TranslationMuted = Color(0xFF929BAE)
 
 @Composable
 fun OsSubtitleTranslationPanel(
@@ -57,19 +57,20 @@ fun OsSubtitleTranslationPanel(
     var translated by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     val scope = rememberCoroutineScope()
 
-    Card(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF121722))
+        depth = OsDepth.RAISED,
+        color = OsPalette.card,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("ترجمهٔ هوشمند زیرنویس", color = TranslationText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("ترجمهٔ هوشمند زیرنویس", color = OsPalette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(
                 "ترجمه از طریق سرور OS انجام می‌شود؛ کلید سرویس ترجمه داخل برنامه قرار نمی‌گیرد.",
-                color = TranslationMuted, fontSize = 10.sp
+                color = OsPalette.textMuted, fontSize = 10.sp
             )
             OutlinedTextField(
                 value = serverUrl,
@@ -80,12 +81,12 @@ fun OsSubtitleTranslationPanel(
                 placeholder = { Text("https://your-os-server.example") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TranslationAccent,
-                    unfocusedBorderColor = Color(0xFF394154),
-                    focusedLabelColor = TranslationAccent,
-                    cursorColor = TranslationAccent,
-                    focusedTextColor = TranslationText,
-                    unfocusedTextColor = TranslationText
+                    focusedBorderColor = OsPalette.accent,
+                    unfocusedBorderColor = OsPalette.border,
+                    focusedLabelColor = OsPalette.accent,
+                    cursorColor = OsPalette.accent,
+                    focusedTextColor = OsPalette.textPrimary,
+                    unfocusedTextColor = OsPalette.textPrimary
                 )
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,21 +163,21 @@ fun OsSubtitleTranslationPanel(
                 enabled = !isTranslating && sourceUri != null && serverUrl.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(13.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = TranslationAccent, contentColor = Color(0xFF15111F))
+                colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
             ) {
                 Text(if (isTranslating) "در حال ترجمه…" else "شروع ترجمه", fontWeight = FontWeight.Bold)
             }
             if (isTranslating) {
-                Text("دیالوگ‌ها به بسته‌های کوچک تقسیم می‌شوند؛ زمان‌بندی اصلی حفظ خواهد شد.", color = TranslationMuted, fontSize = 10.sp)
+                Text("دیالوگ‌ها به بسته‌های کوچک تقسیم می‌شوند؛ زمان‌بندی اصلی حفظ خواهد شد.", color = OsPalette.textMuted, fontSize = 10.sp)
             }
-            error?.let { Text(it, color = Color(0xFFFF858F), fontSize = 11.sp) }
+            error?.let { Text(it, color = OsPalette.error, fontSize = 11.sp) }
             translated?.let { result ->
-                Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = Color(0xFF9CE2B0), fontSize = 11.sp)
+                Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = OsPalette.success, fontSize = 11.sp)
                 Button(
                     onClick = { onSave(result.first, result.second) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29364A))
-                ) { Text("ذخیرهٔ زیرنویس ترجمه‌شده", color = TranslationText) }
+                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.surfaceRaised)
+                ) { Text("ذخیرهٔ زیرنویس ترجمه‌شده", color = OsPalette.textPrimary) }
             }
         }
     }

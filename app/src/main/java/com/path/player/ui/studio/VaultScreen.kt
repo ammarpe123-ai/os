@@ -48,12 +48,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.security.lock.AppLockScope
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.vault.VaultItem
 import com.path.player.security.vault.VaultRepository
 import com.path.player.ui.AppLockScreen
+import com.path.player.ui.components.OsPrimaryButton
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +129,7 @@ internal fun VaultScreen(
                         null
                     )?.use { cursor ->
                         if (cursor.moveToFirst()) cursor.getString(0) else null
-                    } ?: "video"
+                    } ?: "ویدیو"
                     val mime = context.contentResolver.getType(uri)
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         repository.import(input, name, mime)
@@ -203,20 +207,13 @@ internal fun VaultScreen(
                 if (message != null) {
                     Text(message!!, color = OsPalette.accent, style = MaterialTheme.typography.bodySmall)
                 }
-                Button(
+                OsPrimaryButton(
+                    text = "افزودن ویدیو به گنجینه",
                     onClick = { importer.launch(arrayOf("video/*")) },
                     enabled = available == true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = OsPalette.accent,
-                        contentColor = OsPalette.onAccent
-                    )
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("افزودن ویدیو به گنجینه")
-                }
+                    icon = Icons.Outlined.Add
+                )
             }
         }
 
@@ -225,19 +222,22 @@ internal fun VaultScreen(
         } else {
             item {
                 Text(
-                    "${items.size} فایل • ${formatBytes(repository.totalCiphertextBytes())} روی حافظه",
+                    "${OsNumbers.count(items.size)} فایل • ${formatBytes(repository.totalCiphertextBytes())} روی حافظه",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
             items(items, key = { it.id }) { item ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(OsPalette.card, RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                OsSpatialSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    depth = OsDepth.RAISED,
+                    color = OsPalette.card
                 ) {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
                     Text(
                         item.displayName,
                         color = OsPalette.textPrimary,
@@ -275,7 +275,7 @@ internal fun VaultScreen(
                                 }
                             }
                         ) {
-                            Icon(Icons.Outlined.Verified, contentDescription = null, tint = OsPalette.accent)
+                            Icon(Icons.Outlined.Verified, contentDescription = "بررسی یکپارچگی", tint = OsPalette.accent)
                         }
                         OutlinedButton(
                             onClick = {
@@ -283,12 +283,13 @@ internal fun VaultScreen(
                                 exporter.launch(item.displayName)
                             }
                         ) {
-                            Icon(Icons.Outlined.SaveAlt, contentDescription = null, tint = OsPalette.textSecondary)
+                            Icon(Icons.Outlined.SaveAlt, contentDescription = "خروجی رمزگشایی‌شده", tint = OsPalette.textSecondary)
                         }
                         OutlinedButton(onClick = { deleteTarget = item }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = OsPalette.error)
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "حذف از گنجینه", tint = OsPalette.error)
                         }
                     }
+                  }
                 }
             }
         }
@@ -318,13 +319,15 @@ internal fun VaultScreen(
 }
 
 private fun formatBytes(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
+    if (bytes < 1024) return "${OsNumbers.count(bytes)} بایت"
     val kb = bytes / 1024.0
-    if (kb < 1024) return String.format(java.util.Locale.US, "%.0f KB", kb)
+    if (kb < 1024) return OsNumbers.count(kb.toLong()) + " کیلوبایت"
     val mb = kb / 1024.0
-    if (mb < 1024) return String.format(java.util.Locale.US, "%.1f MB", mb)
-    return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
+    if (mb < 1024) return String.format(java.util.Locale.US, "%.1f", mb).let { OsNumbers.count(it) } + " مگابایت"
+    return String.format(java.util.Locale.US, "%.2f", mb / 1024.0).let { OsNumbers.count(it) } + " گیگابایت"
 }
 
 private fun formatDate(epochMillis: Long): String =
-    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+    Instant.ofEpochMilli(epochMillis)
+        .atZone(ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.forLanguageTag("fa-IR")))

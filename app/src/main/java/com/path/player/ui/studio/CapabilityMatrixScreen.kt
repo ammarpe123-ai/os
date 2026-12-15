@@ -97,7 +97,7 @@ internal fun CapabilityMatrixScreen(onBack: () -> Unit) {
             }
         }
 
-        item { OsSectionHeader("دستگاه", eyebrow = "DEVICE") }
+        item { OsSectionHeader("دستگاه", eyebrow = "دستگاه") }
         item {
             StudioCard {
                 val lines = report?.summaryLines() ?: listOf("در حال خواندن قابلیت‌های دستگاه…")

@@ -37,10 +37,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpatialSurface
 
-private val SpeechAccent = Color(0xFFB9A5FF)
-private val SpeechText = Color(0xFFF4F2FA)
-private val SpeechMuted = Color(0xFF929BAE)
 
 @Composable
 fun OsSpeechRecognitionPanel(
@@ -69,19 +70,20 @@ fun OsSpeechRecognitionPanel(
         }
     }
 
-    Card(
+    OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF121722))
+        depth = OsDepth.RAISED,
+        color = OsPalette.card,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("ساخت خودکار زیرنویس از گفتار", color = SpeechText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("ساخت خودکار زیرنویس از گفتار", color = OsPalette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(
                 "فایل صوتی یا ویدیویی را انتخاب کن؛ AAC بدون تبدیل مجدد استخراج می‌شود و کدک‌های دیگر در صورت پشتیبانی گوشی به AAC تبدیل می‌شوند. سپس زیرنویس زمان‌بندی‌شده ساخته می‌شود.",
-                color = SpeechMuted, fontSize = 10.sp
+                color = OsPalette.textMuted, fontSize = 10.sp
             )
             OutlinedTextField(
                 value = serverUrl,
@@ -104,7 +106,7 @@ fun OsSpeechRecognitionPanel(
                 onClick = { audioPicker.launch(arrayOf("audio/*", "video/*")) },
                 modifier = Modifier.fillMaxWidth().height(46.dp),
                 shape = RoundedCornerShape(12.dp)
-            ) { Text(audioName ?: "انتخاب فایل صوتی یا ویدیو", color = SpeechText) }
+            ) { Text(audioName ?: "انتخاب فایل صوتی یا ویدیو", color = OsPalette.textPrimary) }
 
             Button(
                 onClick = {
@@ -194,19 +196,19 @@ fun OsSpeechRecognitionPanel(
                 enabled = !isProcessing && audioUri != null && serverUrl.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(13.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SpeechAccent, contentColor = Color(0xFF15111F))
+                colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
             ) {
                 Text(if (isProcessing) "در حال تشخیص گفتار…" else "تبدیل گفتار به زیرنویس", fontWeight = FontWeight.Bold)
             }
-            if (isProcessing) Text("پردازش ممکن است بسته به طول صدا و سرویس تشخیص گفتار چند دقیقه طول بکشد.", color = SpeechMuted, fontSize = 10.sp)
-            error?.let { Text(it, color = Color(0xFFFF858F), fontSize = 11.sp) }
+            if (isProcessing) Text("پردازش ممکن است بسته به طول صدا و سرویس تشخیص گفتار چند دقیقه طول بکشد.", color = OsPalette.textMuted, fontSize = 10.sp)
+            error?.let { Text(it, color = OsPalette.error, fontSize = 11.sp) }
             generated?.let { output ->
-                Text("$cueCount دیالوگ زمان‌بندی‌شده ساخته شد.", color = Color(0xFF9CE2B0), fontSize = 11.sp)
+                Text("${OsNumbers.count(cueCount)} دیالوگ زمان‌بندی‌شده ساخته شد.", color = OsPalette.success, fontSize = 11.sp)
                 Button(
                     onClick = { onSave(output.first, output.second) },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF29364A))
-                ) { Text("ذخیرهٔ زیرنویس SRT", color = SpeechText) }
+                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.surfaceRaised)
+                ) { Text("ذخیرهٔ زیرنویس SRT", color = OsPalette.textPrimary) }
             }
         }
     }

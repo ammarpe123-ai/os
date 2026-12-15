@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,8 +87,14 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsLayoutMetrics
+import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.auroraPressScale
+import com.path.player.designsystem.osAccentBrush
 import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaPreview
 import com.path.player.library.MediaPreviewExtractor
@@ -101,42 +108,13 @@ internal fun OsTopBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "بازگشت",
-                    tint = OsPalette.textPrimary
-                )
-            }
-        }
-        Column(
-            modifier = Modifier.weight(1f).padding(start = if (onBack != null) 2.dp else 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                title,
-                color = OsPalette.textPrimary,
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        actions()
-    }
+    OsAuroraToolbar(
+        title = title,
+        modifier = modifier,
+        subtitle = subtitle,
+        onBack = onBack,
+        actions = actions
+    )
 }
 
 @Composable
@@ -162,15 +140,7 @@ internal fun OsSectionHeader(
     eyebrow: String? = null,
     action: (@Composable () -> Unit)? = null
 ) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (eyebrow != null) {
-                Text(eyebrow, color = OsPalette.accent, style = MaterialTheme.typography.labelSmall)
-            }
-            Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
-        }
-        action?.invoke()
-    }
+    OsAuroraSectionHeader(title = title, modifier = modifier, eyebrow = eyebrow, action = action)
 }
 
 @Composable
@@ -182,11 +152,11 @@ internal fun OsSectionCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = OsPalette.card,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(OsDimens.cardPadding),
@@ -195,10 +165,10 @@ internal fun OsSectionCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) {
                     Box(
-                        modifier = Modifier.size(38.dp).clip(CircleShape).background(OsPalette.accentContainer),
+                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(OsRadius.xs)).background(osAccentBrush()),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(20.dp))
+                        Icon(icon, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(20.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                 }
@@ -263,7 +233,8 @@ internal fun <T> OsSegmentedControl(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
-            .background(OsPalette.surfaceRaised)
+            .background(OsPalette.surfaceSunken)
+            .border(1.dp, OsPalette.divider, MaterialTheme.shapes.small)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -272,18 +243,19 @@ internal fun <T> OsSegmentedControl(
             Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 40.dp)
+                    .defaultMinSize(minHeight = 42.dp)
                     .clip(MaterialTheme.shapes.small)
                     .selectable(
                         selected = isSelected,
                         onClick = { onSelect(option) },
                         role = Role.RadioButton
                     ),
-                color = if (isSelected) OsPalette.accentContainer else Color.Transparent,
-                shape = MaterialTheme.shapes.small
+                color = if (isSelected) OsPalette.surfaceElevated else Color.Transparent,
+                shape = MaterialTheme.shapes.small,
+                border = if (isSelected) BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.55f)) else null
             ) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -309,7 +281,7 @@ internal fun OsFilterChip(
 ) {
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 36.dp)
+            .defaultMinSize(minHeight = 38.dp)
             .clip(CircleShape)
             .selectable(
                 selected = selected,
@@ -317,13 +289,13 @@ internal fun OsFilterChip(
                 role = Role.Tab
             ),
         shape = CircleShape,
-        color = if (selected) OsPalette.accentContainer else OsPalette.surface,
-        border = BorderStroke(1.dp, if (selected) OsPalette.accent.copy(alpha = 0.5f) else OsPalette.border)
+        color = if (selected) OsPalette.accent else OsPalette.surfaceRaised,
+        border = BorderStroke(1.dp, if (selected) OsPalette.accent else OsPalette.border)
     ) {
         Text(
             text,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-            color = if (selected) OsPalette.accent else OsPalette.textSecondary,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            color = if (selected) OsPalette.onAccent else OsPalette.textSecondary,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1
         )
@@ -339,22 +311,22 @@ internal fun OsEmptyState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = OsPalette.surface,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.ELEVATED,
+        color = OsPalette.card
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
-                modifier = Modifier.size(58.dp).clip(CircleShape).background(OsPalette.accentContainer),
+                modifier = Modifier.size(62.dp).clip(CircleShape).background(osAccentBrush()),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(28.dp))
+                Icon(icon, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(30.dp))
             }
             Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Text(
@@ -364,11 +336,7 @@ internal fun OsEmptyState(
                 textAlign = TextAlign.Center
             )
             if (actionLabel != null && onAction != null) {
-                Button(
-                    onClick = onAction,
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
-                ) { Text(actionLabel) }
+                OsPrimaryButton(text = actionLabel, onClick = onAction)
             }
         }
     }
@@ -384,7 +352,7 @@ internal fun OsErrorCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.error.copy(alpha = if (OsPalette.isDark) 0.14f else 0.08f),
+        color = OsPalette.errorContainer,
         border = BorderStroke(1.dp, OsPalette.error.copy(alpha = 0.35f))
     ) {
         Row(
@@ -405,11 +373,11 @@ internal fun OsErrorCard(
 
 @Composable
 internal fun OsLoadingCard(message: String, modifier: Modifier = Modifier) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.surface,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.BASE,
+        color = OsPalette.surface
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -430,10 +398,11 @@ internal fun OsStatusPill(
     positive: Boolean = true
 ) {
     val tint = if (positive) OsPalette.success else OsPalette.warning
+    val container = if (positive) OsPalette.successContainer else OsPalette.warningContainer
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(tint.copy(alpha = 0.12f))
+            .background(container)
             .border(1.dp, tint.copy(alpha = 0.28f), CircleShape)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -446,11 +415,11 @@ internal fun OsStatusPill(
 
 @Composable
 internal fun OsStatTile(value: String, label: String, modifier: Modifier = Modifier) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.surface,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.BASE,
+        color = OsPalette.surface
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 6.dp),
@@ -488,9 +457,9 @@ internal fun OsThumbnail(
             .background(
                 Brush.linearGradient(
                     if (OsPalette.isDark) {
-                        listOf(Color(0xFF26233B), Color(0xFF111722), Color(0xFF090B11))
+                        listOf(OsPalette.surfaceElevated, OsPalette.surfaceRaised, OsPalette.surfaceSunken)
                     } else {
-                        listOf(Color(0xFFE7E1F5), Color(0xFFF3EFFB), Color(0xFFE9E4F4))
+                        listOf(OsPalette.accentContainer, OsPalette.surface, OsPalette.surfaceRaised)
                     }
                 )
             ),
@@ -595,7 +564,7 @@ internal fun OsMediaGridCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.medium
-    Surface(
+    OsSpatialSurface(
         modifier = modifier
             .animateContentSize()
             .clip(shape)
@@ -606,8 +575,9 @@ internal fun OsMediaGridCard(
                 if (selectionMode) selected = isSelected
             },
         shape = shape,
+        depth = if (isSelected) OsDepth.FLOATING else OsDepth.RAISED,
         color = OsPalette.card,
-        border = BorderStroke(1.dp, if (isSelected) OsPalette.accent else OsPalette.border)
+        borderColor = if (isSelected) OsPalette.accent else OsPalette.border
     ) {
         Column {
             Box {
@@ -735,7 +705,7 @@ internal fun OsMediaListRow(
     onToggleSelection: (() -> Unit)? = null
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Surface(
+    OsSpatialSurface(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
@@ -746,8 +716,9 @@ internal fun OsMediaListRow(
                 if (selectionMode) selected = isSelected
             },
         shape = MaterialTheme.shapes.medium,
+        depth = if (isSelected) OsDepth.ELEVATED else OsDepth.RAISED,
         color = OsPalette.card,
-        border = BorderStroke(1.dp, if (isSelected) OsPalette.accent else OsPalette.border)
+        borderColor = if (isSelected) OsPalette.accent else OsPalette.border
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -825,14 +796,14 @@ internal fun OsHistoryRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onResume),
         shape = MaterialTheme.shapes.medium,
-        color = OsPalette.card,
-        border = BorderStroke(1.dp, OsPalette.border)
+        depth = OsDepth.RAISED,
+        color = OsPalette.card
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -864,21 +835,25 @@ internal fun OsSelectionBar(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit
 ) {
-    Surface(
+    OsSpatialSurface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
+        depth = OsDepth.ELEVATED,
         color = OsPalette.surfaceElevated,
-        border = BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.45f))
+        borderColor = OsPalette.accent.copy(alpha = 0.55f)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                Icon(Icons.Outlined.Close, contentDescription = "پایان انتخاب", tint = OsPalette.textPrimary)
-            }
+            OsIconAction(
+                icon = Icons.Outlined.Close,
+                contentDescription = "پایان انتخاب",
+                onClick = onClose,
+                tint = OsPalette.textPrimary
+            )
             Text(
-                OsBidiText.isolateLtr("$count") + " انتخاب‌شده",
+                "${OsNumbers.count(count)} انتخاب‌شده",
                 color = OsPalette.textPrimary,
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -900,19 +875,34 @@ internal fun OsConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         containerColor = OsPalette.surfaceElevated,
         titleContentColor = OsPalette.textPrimary,
         textContentColor = OsPalette.textSecondary,
         title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (destructive) OsPalette.error else OsPalette.accent,
-                    contentColor = if (destructive) OsPalette.onError else OsPalette.onAccent
-                )
-            ) { Text(confirmLabel) }
+            if (destructive) {
+                Surface(
+                    shape = RoundedCornerShape(OsRadius.sm),
+                    color = OsPalette.error
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clickable(onClick = onConfirm)
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            confirmLabel,
+                            color = OsPalette.onError,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            } else {
+                OsPrimaryButton(text = confirmLabel, onClick = onConfirm)
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("لغو", color = OsPalette.textSecondary) }
@@ -931,7 +921,7 @@ internal fun OsMessageCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = if (positive) OsPalette.surface else OsPalette.error.copy(alpha = if (OsPalette.isDark) 0.14f else 0.08f),
+        color = if (positive) OsPalette.surface else OsPalette.errorContainer,
         border = BorderStroke(1.dp, if (positive) OsPalette.border else OsPalette.error.copy(alpha = 0.35f))
     ) {
         Row(
@@ -994,12 +984,7 @@ internal fun OsSkeletonGrid(
     }
 }
 
-internal fun formatFileSize(bytes: Long): String = when {
-    bytes >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-    bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
-    else -> "${bytes.coerceAtLeast(0L)} B"
-}
+internal fun formatFileSize(bytes: Long): String = OsNumbers.size(bytes)
 
 internal fun progressFraction(positionMs: Long, durationMs: Long): Float =
     if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
