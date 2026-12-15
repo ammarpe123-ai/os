@@ -74,6 +74,13 @@ OS 4.0 foundation milestone.
   `VaultCryptoTest` asserts the header nonce differs from the chunk-0 nonce.
 - **Status:** fixed and covered by JVM tests.
 
+## S-002 — Vault UI and concurrency hardening
+- **Finding:** `VaultScreen` called `repository.isAvailable()` during composition, which can
+  generate a Keystore key on the main thread, and concurrent imports could lose index entries.
+- **Action:** availability is now resolved on `Dispatchers.IO` with a loading state, and
+  `VaultRepository.import` / `delete` / `removeAll` are `@Synchronized`.
+- **Status:** covered by compilation, lint and the existing repository tests.
+
 ## V-001 — Verification log
 - Baseline build: PASS (before changes).
 - Final `:app:testDebugUnitTest`: PASS — 554 tests, 0 failures, 0 skipped

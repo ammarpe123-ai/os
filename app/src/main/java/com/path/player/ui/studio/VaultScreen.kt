@@ -65,20 +65,21 @@ internal fun VaultScreen(
     val context = LocalContext.current
     val repository = remember(context) { VaultRepository.create(context) }
     val scope = rememberCoroutineScope()
-    var available by remember { mutableStateOf(repository.isAvailable()) }
+    var available by remember { mutableStateOf<Boolean?>(null) }
     var items by remember { mutableStateOf(emptyList<VaultItem>()) }
     var message by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<VaultItem?>(null) }
     var pendingExport by remember { mutableStateOf<VaultItem?>(null) }
 
-    fun refresh() {
-        items = runCatching { repository.list() }.getOrDefault(emptyList())
-    }
-    androidx.compose.runtime.LaunchedEffect(repository) {
+    suspend fun refresh() {
         items = withContext(Dispatchers.IO) {
             runCatching { repository.list() }.getOrDefault(emptyList())
         }
+        if (available == null) {
+            available = withContext(Dispatchers.IO) { repository.isAvailable() }
+        }
     }
+    androidx.compose.runtime.LaunchedEffect(repository) { refresh() }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -154,8 +155,12 @@ internal fun VaultScreen(
                     Icon(Icons.Outlined.Lock, contentDescription = null, tint = OsPalette.accent)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (available) "کلید امن در Keystore آماده است" else "Keystore روی این دستگاه در دسترس نیست",
-                        color = if (available) OsPalette.textPrimary else OsPalette.error,
+                        when (available) {
+                            null -> "در حال بررسی کلید Keystore…"
+                            true -> "کلید امن در Keystore آماده است"
+                            false -> "Keystore روی این دستگاه در دسترس نیست"
+                        },
+                        color = if (available == false) OsPalette.error else OsPalette.textPrimary,
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
@@ -170,7 +175,7 @@ internal fun VaultScreen(
                 }
                 Button(
                     onClick = { importer.launch(arrayOf("video/*")) },
-                    enabled = available,
+                    enabled = available == true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(

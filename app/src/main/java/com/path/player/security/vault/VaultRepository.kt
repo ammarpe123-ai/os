@@ -42,6 +42,7 @@ class VaultRepository(
 
     fun list(): List<VaultItem> = readItems().sortedByDescending { it.createdAtEpochMillis }
 
+    @Synchronized
     fun import(input: InputStream, displayName: String, mimeType: String?): VaultItem {
         val key = keyProvider.contentKey()
         ensureRoot()
@@ -97,6 +98,7 @@ class VaultRepository(
         return reader.use { it.verifyIntegrity() }
     }
 
+    @Synchronized
     fun delete(id: String): Boolean {
         if (!VaultItem.ID_PATTERN.matches(id)) return false
         val removed = fileFor(id).delete()
@@ -104,6 +106,7 @@ class VaultRepository(
         return removed
     }
 
+    @Synchronized
     fun removeAll() {
         ensureRoot()
         rootDirectory.listFiles()?.forEach { it.delete() }
