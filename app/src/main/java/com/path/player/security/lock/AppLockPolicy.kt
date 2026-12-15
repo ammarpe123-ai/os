@@ -1,0 +1,97 @@
+package com.path.player.security.lock
+
+/**
+ * Where the device-credential lock is enforced. OS never implements its own PIN or
+ * biometric stack; it delegates to the credential the user already trusts on the device.
+ */
+enum class AppLockScope(
+    val storageValue: String,
+    val label: String,
+    val description: String
+) {
+    OFF("off", "خاموش", "بدون قفل ورود."),
+    ENTIRE_APP("app", "کل برنامه", "برای بازکردن OS باید قفل صفحهٔ دستگاه را تأیید کنی."),
+    VAULT_ONLY("vault", "فقط گنجینهٔ خصوصی", "برنامه آزاد است، اما پیش از بازکردن گنجینه باید قفل را تأیید کنی.");
+
+    val isEnabled: Boolean get() = this != OFF
+
+    companion object {
+        fun fromStorage(value: String?): AppLockScope =
+            entries.firstOrNull { it.storageValue == value } ?: OFF
+    }
+}
+
+/** How long the app may stay open in the background before the lock returns. */
+enum class AppLockTimeout(
+    val storageValue: String,
+    val label: String,
+    val millis: Long
+) {
+    IMMEDIATE("immediate", "فوری", 0L),
+    THIRTY_SECONDS("30s", "۳۰ ثانیه", 30_000L),
+    ONE_MINUTE("1m", "۱ دقیقه", 60_000L),
+    FIVE_MINUTES("5m", "۵ دقیقه", 300_000L);
+
+    companion object {
+        fun fromStorage(value: String?): AppLockTimeout =
+            entries.firstOrNull { it.storageValue == value } ?: IMMEDIATE
+    }
+}
+
+/** Persisted, non-secret lock settings. No credential material is ever stored here. */
+data class AppLockSettings(
+    val scope: AppLockScope = AppLockScope.OFF,
+    val timeout: AppLockTimeout = AppLockTimeout.IMMEDIATE
+) {
+    val isEnabled: Boolean get() = scope.isEnabled
+    val gatesEntireApp: Boolean get() = scope == AppLockScope.ENTIRE_APP
+    val gatesVault: Boolean get() = scope.isEnabled
+
+    fun normalized(): AppLockSettings = copy(
+        timeout = if (scope == AppLockScope.OFF) AppLockTimeout.IMMEDIATE else timeout
+    )
+
+    companion object {
+        val DEFAULT = AppLockSettings()
+    }
+}
+
+/** Pure lock-state rules, unit-tested without an Android runtime. */
+object AppLockPolicy {
+    /** A cold start with the lock enabled always starts locked. */
+    fun lockedAtStart(settings: AppLockSettings): Boolean = settings.isEnabled
+
+    /**
+     * Whether returning to the foreground after [backgroundedForMs] must show the lock.
+     * A zero timeout relocks on every return; otherwise the app stays open for the grace
+     * window the user selected.
+     */
+    fun shouldLockOnReturn(settings: AppLockSettings, backgroundedForMs: Long): Boolean {
+        if (!settings.isEnabled) return false
+        return backgroundedForMs.coerceAtLeast(0L) >= settings.timeout.millis
+    }
+
+    /** The vault gate is separate from the whole-app gate. */
+    fun requiresVaultGate(settings: AppLockSettings): Boolean =
+        settings.scope == AppLockScope.VAULT_ONLY
+
+    /** The root gate is only shown for the whole-app scope. */
+    fun requiresAppGate(settings: AppLockSettings): Boolean =
+        settings.scope == AppLockScope.ENTIRE_APP
+
+    /**
+     * True when the selection can actually be enforced. Enabling the lock on a device with
+     * no secure lock screen would promise protection that does not exist, so the UI blocks it.
+     */
+    fun isUsable(settings: AppLockSettings, deviceSecure: Boolean): Boolean =
+        !settings.isEnabled || deviceSecure
+
+    /** Human-readable state for the settings screen. */
+    fun statusLabel(settings: AppLockSettings, deviceSecure: Boolean): String = when {
+        !settings.isEnabled -> "قفل خاموش است."
+        !deviceSecure -> "قفل صفحهٔ دستگاه تنظیم نشده است؛ OS نمی‌تواند قفل را اجرا کند."
+        settings.scope == AppLockScope.ENTIRE_APP ->
+            "کل برنامه قفل می‌شود؛ بازگشت پس از ${settings.timeout.label} قفل می‌کند."
+        else -> "گنجینهٔ خصوصی قفل می‌شود؛ بازگشت پس از ${settings.timeout.label} قفل می‌کند."
+    }
+}

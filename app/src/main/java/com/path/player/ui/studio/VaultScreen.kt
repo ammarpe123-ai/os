@@ -1,6 +1,7 @@
 package com.path.player.ui.studio
 
 import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,11 +44,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
+import com.path.player.security.lock.AppLockScope
+import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.vault.VaultItem
 import com.path.player.security.vault.VaultRepository
+import com.path.player.ui.AppLockScreen
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -60,9 +67,32 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun VaultScreen(
     onPlayVault: (VaultItem) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    vaultLock: AppLockSettings = AppLockSettings.DEFAULT
 ) {
     val context = LocalContext.current
+    var vaultUnlocked by remember { mutableStateOf(vaultLock.scope != AppLockScope.VAULT_ONLY) }
+    val activity = context as? ComponentActivity
+    DisposableEffect(activity, vaultLock.scope) {
+        if (activity == null || vaultLock.scope != AppLockScope.VAULT_ONLY) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) vaultUnlocked = false
+            }
+            activity.lifecycle.addObserver(observer)
+            onDispose { activity.lifecycle.removeObserver(observer) }
+        }
+    }
+    if (vaultLock.scope == AppLockScope.VAULT_ONLY && !vaultUnlocked) {
+        AppLockScreen(
+            title = "گنجینهٔ خصوصی قفل است",
+            subtitle = "برای دیدن فایل‌های رمزنگاری‌شده، قفل صفحهٔ دستگاه را تأیید کن.",
+            onUnlocked = { vaultUnlocked = true },
+            onBack = onBack
+        )
+        return
+    }
     val repository = remember(context) { VaultRepository.create(context) }
     val scope = rememberCoroutineScope()
     var available by remember { mutableStateOf<Boolean?>(null) }

@@ -73,6 +73,7 @@ import com.path.player.designsystem.OsPalette
 import com.path.player.core.model.MediaIdentity
 import com.path.player.library.LibraryVideo
 import com.path.player.os4.OsExperienceMode
+import com.path.player.security.lock.AppLockSettings
 import com.path.player.os4.OsExperiencePolicy
 import com.path.player.security.vault.VaultItem
 import com.path.player.studio.LocalModelPackageStore
@@ -118,7 +119,8 @@ internal fun StudioScreen(
     playerUi: PlayerUiState,
     actions: StudioActions,
     modifier: Modifier = Modifier,
-    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
+    appLock: AppLockSettings = AppLockSettings.DEFAULT
 ) {
     val context = LocalContext.current
     val store = remember { StudioStore(context) }
@@ -252,7 +254,8 @@ internal fun StudioScreen(
             )
             StudioPage.VAULT -> VaultScreen(
                 onPlayVault = actions.onPlayVault,
-                onBack = { page = StudioPage.HOME }
+                onBack = { page = StudioPage.HOME },
+                vaultLock = appLock
             )
             StudioPage.LEARNING -> LearningScreen(
                 videos = selectableVideos,

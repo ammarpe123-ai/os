@@ -52,4 +52,16 @@ class OsFeatureCatalogTest {
         assertFalse(OsFeatureCatalog.find("subtitles.whisper")!!.status.isRunnable)
         assertFalse(OsFeatureCatalog.find("assistant.frames")!!.status.isRunnable)
     }
+
+    @Test
+    fun `app lock is partial with a device blocker and smart timeline is implemented`() {
+        val lock = OsFeatureCatalog.find("security.app.lock")
+        assertNotNull(lock)
+        assertEquals(OsFeatureStatus.PARTIAL, lock!!.status)
+        assertFalse(lock.blocker.isNullOrBlank())
+
+        val timeline = OsFeatureCatalog.find("playback.smart.timeline")
+        assertNotNull(timeline)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, timeline!!.status)
+    }
 }

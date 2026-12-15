@@ -31,5 +31,15 @@ object OsLayoutMetrics {
     fun contentWidthDp(availableWidthDp: Int): Int =
         availableWidthDp.coerceIn(0, CONTENT_MAX_WIDTH_DP)
 
+    /**
+     * A conservative starting point for subtitle size: a wider screen needs a slightly
+     * larger relative caption because it is usually watched from farther away. This is a
+     * suggestion only; the user keeps the final choice.
+     */
+    fun subtitleScaleForWidth(availableWidthDp: Int): Float {
+        val width = availableWidthDp.coerceIn(320, 1280)
+        return (0.95f + (width - 320) / 960f * 0.35f).coerceIn(0.95f, 1.30f)
+    }
+
     private fun scaled(base: Int, density: OsDensity): Int = (base * density.scale).toInt().coerceAtLeast(1)
 }

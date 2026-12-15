@@ -150,6 +150,7 @@ Threat model and residual risks: `docs/OS4.0-PRIVATE-VAULT-SECURITY.md`.
 | P5 | Real embedding-based semantic search, diarization, translation engine | Planned / unavailable (blockers documented) |
 | P6 | TV/DLNA cast, second-device control, cloud sync | Planned (no backend/protocol library) |
 | P7 | Plugin API, external subtitle-engine install | Planned |
+| P8 | Completion slice: app lock (keyguard), Smart Timeline, catalog/docs truth sync | **Delivered** (lock prompt is device-QA) |
 
 ## 5. Acceptance criteria (measurable)
 

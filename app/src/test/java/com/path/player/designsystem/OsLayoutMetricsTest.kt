@@ -56,4 +56,17 @@ class OsLayoutMetricsTest {
         )
         assertEquals(48, OsLayoutMetrics.MIN_TOUCH_TARGET_DP)
     }
+
+    @Test
+    fun `subtitle scale suggestion grows with width and stays inside the editor range`() {
+        val phone = OsLayoutMetrics.subtitleScaleForWidth(360)
+        val tablet = OsLayoutMetrics.subtitleScaleForWidth(900)
+        val wide = OsLayoutMetrics.subtitleScaleForWidth(2000)
+
+        assertTrue(tablet > phone)
+        assertTrue(wide >= tablet)
+        assertTrue(phone >= 0.75f)
+        assertTrue(wide <= 1.50f)
+        assertEquals(OsLayoutMetrics.subtitleScaleForWidth(320), OsLayoutMetrics.subtitleScaleForWidth(0), 0f)
+    }
 }

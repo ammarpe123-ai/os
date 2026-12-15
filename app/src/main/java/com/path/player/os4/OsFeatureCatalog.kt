@@ -95,6 +95,12 @@ object OsFeatureCatalog {
             blocker = null
         ),
         feature(
+            "playback.smart.timeline", "خط زمان هوشمند", OsFeaturePillar.PLAYBACK,
+            OsFeatureStatus.IMPLEMENTED,
+            "فصل‌ها از مکث‌های بلند زیرنویس و بازه‌های سکوت از فاصلهٔ cueها ساخته می‌شوند؛ جابه‌جایی فصل، نمایش نقطهٔ ادامه و جست‌وجو روی نوار. بدون زیرنویس، نوار خالی می‌ماند.",
+            "feature/player/SmartTimeline.kt + SmartTimelineTest + ui/SmartTimelineBar.kt"
+        ),
+        feature(
             "library.scan", "اسکن کتابخانه", OsFeaturePillar.LIBRARY,
             OsFeatureStatus.IMPLEMENTED,
             "MediaStore، پوشه و SAF با اسکن افزایشی.",
@@ -167,6 +173,12 @@ object OsFeatureCatalog {
             "studio/LearningMode.kt + LearningModeTest"
         ),
         feature(
+            "ux.subtitle.size.suggestion", "پیشنهاد اندازهٔ زیرنویس", OsFeaturePillar.ADAPTIVE,
+            OsFeatureStatus.IMPLEMENTED,
+            "یک پیشنهاد محافظه‌کارانه از عرض صفحه؛ فقط با دکمهٔ «اعمال» تغییر می‌کند و خودکار اعمال نمی‌شود.",
+            "designsystem/OsLayoutMetrics.subtitleScaleForWidth + OsLayoutMetricsTest + SettingsScreen"
+        ),
+        feature(
             "security.vault", "گنجینهٔ خصوصی", OsFeaturePillar.SECURITY,
             OsFeatureStatus.IMPLEMENTED,
             "رمزنگاری AES-256-GCM با کلید Android Keystore و پخش بدون فایل موقت؛ پخش انتها به انتها هنوز QA دستگاه نشده است.",
@@ -174,10 +186,10 @@ object OsFeatureCatalog {
         ),
         feature(
             "security.app.lock", "قفل برنامه", OsFeaturePillar.SECURITY,
-            OsFeatureStatus.PLANNED,
-            "قفل برنامه با بیومتریک هنوز پیاده نشده است.",
-            "N/A",
-            blocker = "کتابخانهٔ androidx.biometric و جریان قفل هنوز افزوده نشده‌اند."
+            OsFeatureStatus.PARTIAL,
+            "قفل کل برنامه یا فقط گنجینه با تأیید قفل صفحهٔ دستگاه (KeyguardManager)؛ OS رمز، الگو یا دادهٔ بیومتریک را نمی‌بیند و ذخیره نمی‌کند. بازگشت پس از مدت انتخابی دوباره قفل می‌کند.",
+            "security/lock/* + ui/AppLockScreen.kt + AppLockPolicyTest",
+            blocker = "صفحهٔ تأیید واقعی فقط روی دستگاه با قفل صفحهٔ تنظیم‌شده قابل آزمون است؛ بدون آن، OS قفل را اجرا نمی‌کند و همان را نشان می‌دهد."
         ),
         feature(
             "performance.lifecycle", "محافظت چرخهٔ عمر", OsFeaturePillar.PERFORMANCE,

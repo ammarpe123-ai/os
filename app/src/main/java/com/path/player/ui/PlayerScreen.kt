@@ -246,6 +246,26 @@ internal fun PlayerScreen(
                 }
             }
 
+            if (!ui.smartTimeline.isEmpty) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (ui.smartTimeline.hasChapters) {
+                        SmartTimelineCaption(
+                            timeline = ui.smartTimeline,
+                            positionMs = ui.playback.positionMs
+                        )
+                    }
+                    SmartTimelineBar(
+                        timeline = ui.smartTimeline,
+                        positionMs = ui.playback.positionMs,
+                        onSeek = onSeek
+                    )
+                }
+            }
             if (!landscape) {
                 CompactNowPlaying(
                     ui = ui,
@@ -281,6 +301,14 @@ internal fun PlayerScreen(
                     onSeek = onSeek,
                     onTogglePlayback = onTogglePlay
                 )
+                if (!ui.smartTimeline.isEmpty) {
+                    SmartTimelinePanel(
+                        timeline = ui.smartTimeline,
+                        positionMs = ui.playback.positionMs,
+                        onSeek = onSeek,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,

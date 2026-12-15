@@ -1,5 +1,7 @@
 package com.path.player.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -49,11 +52,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -67,6 +74,7 @@ import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsAccent
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsBidiText
+import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsDensity
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsLibraryView
@@ -75,6 +83,12 @@ import com.path.player.designsystem.OsThemeMode
 import com.path.player.designsystem.osColors
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.os4.OsExperienceMode
+import com.path.player.security.lock.AppLockPolicy
+import com.path.player.security.lock.AppLockScope
+import com.path.player.security.lock.AppLockSettings
+import com.path.player.security.lock.AppLockTimeout
+import com.path.player.security.lock.DeviceCredentialGate
+import kotlin.math.roundToInt
 import com.path.player.os4.OsExperiencePolicy
 import com.path.player.feature.player.OsGestureMode
 import com.path.player.feature.player.OsPlayerControlScale
@@ -123,7 +137,9 @@ internal fun SettingsScreen(
     personalization: OsPersonalizationState,
     personalizationActions: OsPersonalizationActions,
     modifier: Modifier = Modifier,
-    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
+    appLock: AppLockSettings = AppLockSettings.DEFAULT,
+    onAppLockChange: (AppLockSettings) -> Unit = {}
 ) {
     var onlineExpanded by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
@@ -441,6 +457,100 @@ internal fun SettingsScreen(
         }
         }
 
+        item { OsSectionHeader("امنیت و قفل", eyebrow = "SECURITY") }
+        item {
+            val context = LocalContext.current
+            val gate = remember(context) { DeviceCredentialGate(context) }
+            var secureCheck by remember { mutableIntStateOf(0) }
+            var lockHint by remember { mutableStateOf<String?>(null) }
+            val deviceSecure = remember(context, secureCheck) { gate.isDeviceSecure() }
+            OsSectionCard(
+                title = "قفل برنامه",
+                subtitle = AppLockPolicy.statusLabel(appLock, deviceSecure),
+                icon = Icons.Outlined.Lock,
+                trailing = {
+                    OsStatusPill(
+                        text = if (appLock.isEnabled) "فعال" else "خاموش",
+                        positive = appLock.isEnabled
+                    )
+                }
+            ) {
+                Text(
+                    "سطح قفل",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OsSegmentedControl(
+                    options = AppLockScope.entries,
+                    selected = appLock.scope,
+                    label = { it.label },
+                    onSelect = { scope ->
+                        if (!AppLockPolicy.isUsable(appLock.copy(scope = scope), deviceSecure)) {
+                            lockHint = "برای فعال‌کردن قفل، ابتدا قفل صفحهٔ دستگاه را تنظیم کن."
+                        } else {
+                            lockHint = null
+                            onAppLockChange(appLock.copy(scope = scope))
+                        }
+                    }
+                )
+                if (lockHint != null) {
+                    Text(
+                        lockHint.orEmpty(),
+                        color = OsPalette.warning,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Text(
+                    appLock.scope.description,
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (appLock.isEnabled) {
+                    Text(
+                        "بازگشت به برنامه پس از",
+                        color = OsPalette.textSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OsSegmentedControl(
+                        options = AppLockTimeout.entries,
+                        selected = appLock.timeout,
+                        label = { it.label },
+                        onSelect = { onAppLockChange(appLock.copy(timeout = it)) }
+                    )
+                }
+                if (!deviceSecure) {
+                    Text(
+                        "قفل صفحه برای این دستگاه تنظیم نشده است. تا وقتی PIN، الگو یا رمز تعیین نکنی، OS نمی‌تواند قفل را اجرا کند.",
+                        color = OsPalette.warning,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_SECURITY_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                    ) { Text("بازکردن تنظیمات امنیتی اندروید") }
+                    TextButton(onClick = { secureCheck++ }) {
+                        Text("بررسی دوبارهٔ قفل دستگاه", color = OsPalette.accent)
+                    }
+                    if (appLock.isEnabled) {
+                        OutlinedButton(onClick = { onAppLockChange(appLock.copy(scope = AppLockScope.OFF)) }) {
+                            Text("خاموش‌کردن قفل برنامه")
+                        }
+                    }
+                }
+                Text(
+                    "این قفل رابط برنامه را می‌بندد و از سیستم برای تأیید استفاده می‌کند؛ فرادادهٔ کتابخانه رمزنگاری نمی‌شود. گنجینهٔ خصوصی جداگانه با AES-256-GCM رمز می‌شود.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+
         item { OsSectionHeader("دربارهٔ OS", eyebrow = "ABOUT") }
         item {
             OsSectionCard(
@@ -566,6 +676,35 @@ internal fun SubtitleAppearanceSettings(
             onValueChange = { onChange(appearance.copy(fontScale = it)) },
             valueRange = 0.75f..1.50f
         )
+        val windowInfo = LocalWindowInfo.current
+        val density = LocalDensity.current
+        val widthDp = with(density) {
+            windowInfo.containerSize.width.toDp().value.roundToInt()
+        }.takeIf { it > 0 }
+        if (widthDp != null) {
+            val suggested = OsLayoutMetrics.subtitleScaleForWidth(widthDp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "پیشنهاد برای عرض ${OsBidiText.isolateLtr("$widthDp")}dp: " +
+                        OsBidiText.isolateLtr("${(suggested * 100).roundToInt()}٪"),
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { onChange(appearance.copy(fontScale = suggested)) }) {
+                    Text("اعمال", color = OsPalette.accent)
+                }
+            }
+            Text(
+                "این پیشنهاد فقط از عرض صفحه می‌آید و سلیقهٔ تو را جایگزین نمی‌کند.",
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
         Text("رنگ نوشته", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             SubtitleTextColor.entries.forEach { color ->
