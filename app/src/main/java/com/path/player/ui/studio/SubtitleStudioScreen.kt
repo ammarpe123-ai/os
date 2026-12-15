@@ -52,15 +52,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.SubtitleStudioEditor
 import com.path.player.studio.StudioStore
+import com.path.player.studio.TranscriptCue
 import com.path.player.studio.TranscriptImport
 import com.path.player.studio.TranscriptInsights
+import com.path.player.studio.TranscriptProvenance
 import com.path.player.studio.TranscriptSource
 import com.path.player.studio.VideoTranscript
+import com.path.player.studio.asr.AsrEngineId
+import com.path.player.studio.asr.AsrLanguagePolicy
+import com.path.player.studio.asr.PersianEvaluationReport
+import com.path.player.studio.asr.PersianWerCorpus
+import com.path.player.studio.asr.PersianWerEvaluator
 import com.path.player.studio.formatTimestamp
 import com.path.player.studio.parseTimestampInput
 import com.path.player.subtitles.SubtitleCue
@@ -90,6 +98,9 @@ internal fun SubtitleStudioScreen(
     var cues by remember(videoKey) {
         mutableStateOf(selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList())
     }
+    val currentTranscript = remember(videoKey, cues) {
+        selectedVideo?.let { store.transcript(it.uri) }
+    }
     var offsetMs by remember { mutableIntStateOf(0) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
     var textDraft by remember { mutableStateOf("") }
@@ -99,6 +110,9 @@ internal fun SubtitleStudioScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var pendingExport by remember { mutableStateOf<String?>(null) }
+    var evaluationReport by remember { mutableStateOf<PersianEvaluationReport?>(null) }
+    var evaluationName by remember { mutableStateOf<String?>(null) }
+    var evaluationError by remember { mutableStateOf<String?>(null) }
     val chapters = remember(cues) { TranscriptInsights.chapters(cues) }
     val silences = remember(cues) { TranscriptInsights.silences(cues) }
     val speechDuration = remember(cues) { TranscriptInsights.speechDurationMs(cues) }
@@ -112,12 +126,16 @@ internal fun SubtitleStudioScreen(
             notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
             return
         }
-        val transcript = VideoTranscript.fromDocument(
+        val existing = store.transcript(video.uri)
+        val entries = TranscriptProvenance.merge(existing?.cues.orEmpty(), updated)
+        val transcript = VideoTranscript(
             mediaUri = video.uri,
-            languageTag = "und",
-            cues = updated,
-            source = TranscriptSource.MANUAL,
-            updatedAtMs = System.currentTimeMillis()
+            languageTag = existing?.languageTag ?: "und",
+            cues = entries,
+            source = existing?.source ?: TranscriptSource.MANUAL,
+            updatedAtMs = System.currentTimeMillis(),
+            providerId = existing?.providerId,
+            modelId = existing?.modelId
         )
         store.saveTranscript(transcript)
         cues = updated
@@ -175,6 +193,29 @@ internal fun SubtitleStudioScreen(
         }
     }
 
+    val evaluationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        evaluationError = null
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    readBoundedText(context, uri, maxBytes = 2 * 1024 * 1024)
+                }
+                val samples = withContext(Dispatchers.Default) { PersianWerCorpus.parseTsv(text) }
+                require(samples.isNotEmpty()) { "هیچ نمونهٔ معتبری در فایل پیدا نشد." }
+                evaluationReport = withContext(Dispatchers.Default) {
+                    PersianWerEvaluator.evaluateCorpus(samples)
+                }
+                evaluationName = uri.lastPathSegment?.substringAfterLast('/')
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                evaluationReport = null
+                evaluationError = failure.message ?: "خواندن یا ارزیابی فایل ناموفق بود."
+            }
+        }
+    }
+
     val validation = remember(cues) { SubtitleStudioEditor.validate(cues) }
     val attachmentStore = remember(context) { SubtitleAttachmentStore.create(context) }
     var versionRevision by remember { mutableIntStateOf(0) }
@@ -185,6 +226,9 @@ internal fun SubtitleStudioScreen(
         val normalized = query.trim()
         if (normalized.isBlank()) cues.withIndex().toList()
         else cues.withIndex().filter { it.value.text.contains(normalized, ignoreCase = true) }
+    }
+    val engineName = currentTranscript?.providerId?.let { providerId ->
+        AsrEngineId.entries.firstOrNull { it.providerId == providerId }?.displayName
     }
 
     LazyColumn(
@@ -198,6 +242,57 @@ internal fun SubtitleStudioScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { StudioSubHeader("Subtitle Studio", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+        currentTranscript?.let { transcript ->
+            if (transcript.providerId != null || transcript.hasRawText || transcript.lowConfidenceCueCount > 0) {
+                item {
+                    StudioCard {
+                        Text(
+                            "منشأ رونویسی",
+                            color = OsPalette.textPrimary,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            "موتور: ${engineName ?: transcript.providerId ?: "نامشخص"} • مدل: ${transcript.modelId ?: "نامشخص"}",
+                            color = OsPalette.textSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            "زبان: ${AsrLanguagePolicy.displayName(AsrLanguagePolicy.languageOf(transcript.languageTag))} (${transcript.languageTag})",
+                            color = OsPalette.textSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (transcript.hasRawText) {
+                            Text(
+                                "یکسان‌سازی نویسه‌های فارسی روی متن نمایش اعمال شده و متن خام موتور جداگانه حفظ شده است.",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (transcript.lowConfidenceCueCount > 0) {
+                            Text(
+                                "${transcript.lowConfidenceCueCount} دیالوگ با اطمینان کمتر از ۶۰٪؛ این موارد را بازبینی کن.",
+                                color = OsPalette.warning,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        transcript.cues.filter { it.rawText != null }.take(2).forEach { cue ->
+                            Text(
+                                "خام: ${cue.rawText}",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            "این اطلاعات فقط از خروجی واقعی موتور می‌آید؛ هیچ کلمه‌ای بازسازی یا حدس زده نمی‌شود.",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
         if (attachmentVersions.isNotEmpty()) {
             item {
                 StudioCard {
@@ -407,6 +502,26 @@ internal fun SubtitleStudioScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 minLines = 2
                             )
+                            val rawCue = currentTranscript?.cues
+                                ?.firstOrNull { it.startMs == cue.startMs && it.text == cue.text }
+                            rawCue?.rawText?.let { raw ->
+                                Text(
+                                    "متن خام موتور: $raw",
+                                    color = OsPalette.textMuted,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            rawCue?.confidence?.let { confidence ->
+                                Text(
+                                    "اطمینان موتور: ${(confidence * 100).toInt()}٪",
+                                    color = if (confidence < TranscriptCue.LOW_CONFIDENCE_THRESHOLD) {
+                                        OsPalette.warning
+                                    } else {
+                                        OsPalette.textMuted
+                                    },
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
                                     onClick = {
@@ -570,6 +685,15 @@ internal fun SubtitleStudioScreen(
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )
+                            val engineCue = currentTranscript?.cues
+                                ?.firstOrNull { it.startMs == cue.startMs && it.text == cue.text }
+                            if (engineCue?.isLowConfidence == true) {
+                                Text(
+                                    "اطمینان کم • ${((engineCue.confidence ?: 0f) * 100).toInt()}٪",
+                                    color = OsPalette.warning,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                             Text(
                                 cue.text,
                                 color = OsPalette.textPrimary,
@@ -581,6 +705,65 @@ internal fun SubtitleStudioScreen(
                         TextButton(onClick = { onJumpTo(selectedVideo, cue.startMs) }) {
                             Text("پرش", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
                         }
+                    }
+                }
+            }
+            item {
+                StudioCard {
+                    Text(
+                        "ارزیابی دقت فارسی (WER/CER)",
+                        color = OsPalette.textPrimary,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        "یک فایل TSV محلی با ستون‌های «مرجع» و «خروجی مدل» وارد کن. محاسبه کاملاً روی دستگاه انجام می‌شود و هیچ متن یا صوتی ارسال نمی‌شود.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            evaluationError = null
+                            evaluationLauncher.launch(
+                                arrayOf("text/tab-separated-values", "text/plain", "text/*")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.UploadFile, contentDescription = null, tint = OsPalette.accent)
+                        Spacer(Modifier.width(6.dp))
+                        Text("وارد کردن فایل ارزیابی", color = OsPalette.textPrimary)
+                    }
+                    evaluationError?.let {
+                        Text(it, color = OsPalette.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    evaluationReport?.let { report ->
+                        val percent = { value: Double ->
+                            String.format(java.util.Locale.US, "%.2f%%", value * 100.0)
+                        }
+                        Text(
+                            evaluationName ?: "فایل ارزیابی",
+                            color = OsPalette.textSecondary,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Text(
+                            OsBidiText.isolateLtr(
+                                "WER ${percent(report.wer)} • CER ${percent(report.cer)}"
+                            ),
+                            color = OsPalette.accent,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            OsBidiText.isolateLtr(
+                                "utterances=${report.utterances} • refWords=${report.word.referenceWords} • refChars=${report.character.referenceCharacters}"
+                            ),
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            "این اعداد فقط از فایل مرجع انتخابی تو محاسبه شده‌اند و ادعای دقت کلی مدل نیستند.",
+                            color = OsPalette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                 }
             }

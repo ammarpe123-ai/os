@@ -42,6 +42,12 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   state machine. Vosk models are **not** bundled; the app downloads official HTTPS ZIPs
   opt-in and validates structure via `studio/asr/VoskModelArchive.kt`. Vosk is ASR only —
   never claim translation. UI entry point: `ui/studio/AutoSubtitlePanel.kt`.
+- OS 3.1 subtitle intelligence: engine availability is truthful in `studio/asr/AsrEngine.kt`
+  (Whisper.cpp is experimental/unavailable, never runnable). Language/model mismatch guards live
+  in `AsrLanguagePolicy.kt`, Persian orthographic normalization in `PersianTextNormalizer.kt`,
+  WER/CER evaluation in `PersianWerEvaluator.kt`, and the GGML header boundary in
+  `WhisperGgmlModelProbe.kt`. Full status, limitations and verification:
+  `docs/OS3.1-PERSIAN-SUBTITLE-INTELLIGENCE.md`.
 - Persian strings are inline and the app is RTL. Use `OsBidiText` for clocks, sizes and
   technical values so LTR runs stay intact.
 - OS 3.0 personalization lives in `feature/player/PlayerBehaviorPreferences.kt` (control

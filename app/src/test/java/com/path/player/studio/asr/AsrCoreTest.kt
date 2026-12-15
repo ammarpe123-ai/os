@@ -42,6 +42,14 @@ class AsrCoreTest {
     }
 
     @Test
+    fun `vosk result parser leaves missing confidence unknown`() {
+        val words = VoskResultParser.parse(
+            """{"result":[{"word":"hello","start":0.0,"end":0.5}]}"""
+        )
+        assertNull(words.single().confidence)
+    }
+
+    @Test
     fun `vosk result parser tolerates malformed payloads`() {
         assertTrue(VoskResultParser.parse("").isEmpty())
         assertTrue(VoskResultParser.parse("not json").isEmpty())
@@ -195,6 +203,26 @@ class AsrCoreTest {
             assertNull(store.load("content://video/1", "other-model"))
             assertTrue(store.delete("content://video/1", "vosk-small-fa-0.42"))
             assertFalse(store.exists("content://video/1", "vosk-small-fa-0.42"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `checkpoint keeps missing confidence unknown`() {
+        val directory = createTempDir("os-checkpoint-null-conf")
+        try {
+            val store = TranscriptionCheckpointStore(directory)
+            val checkpoint = TranscriptionCheckpoint(
+                mediaUri = "content://video/2",
+                modelId = "vosk-small-fa-0.42",
+                languageTag = "fa-IR",
+                words = listOf(AsrWord("سلام", 0, 500)),
+                updatedAtMs = 43L
+            )
+
+            assertTrue(store.save(checkpoint))
+            assertNull(store.load("content://video/2", "vosk-small-fa-0.42")!!.words.single().confidence)
         } finally {
             directory.deleteRecursively()
         }

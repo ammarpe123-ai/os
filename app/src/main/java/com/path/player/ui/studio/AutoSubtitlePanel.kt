@@ -47,6 +47,9 @@ import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.ModelInstallManager
 import com.path.player.studio.ModelInstallPhase
 import com.path.player.studio.ModelInstaller
+import com.path.player.studio.asr.AsrEngineId
+import com.path.player.studio.asr.AsrEngineRegistry
+import com.path.player.studio.asr.AsrLanguagePolicy
 import com.path.player.studio.asr.TranscriptionCheckpointStore
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
@@ -86,15 +89,13 @@ internal fun AutoSubtitlePanel(
     }
     var models by remember { mutableStateOf(modelStore.installed()) }
     var selectedModelId by rememberSaveable {
-        mutableStateOf(
-            models.firstOrNull { it.format == LocalModelFormat.VOSK_DIRECTORY }?.id
-                ?: catalog.firstOrNull()?.id.orEmpty()
-        )
+        mutableStateOf(AsrLanguagePolicy.preferredModelId(models, catalog).orEmpty())
     }
     val installStates by installManager.states.collectAsState()
     val installState = installStates[selectedModelId]
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var warning by remember { mutableStateOf<String?>(null) }
 
     val transcriptionState by TranscriptionService.state.collectAsState()
     val running = transcriptionState as? TranscriptionUiState.Running
@@ -104,9 +105,16 @@ internal fun AutoSubtitlePanel(
     val installed: InstalledLocalModel? = models.firstOrNull {
         it.id == selectedModelId && it.format == LocalModelFormat.VOSK_DIRECTORY
     }
+    val voskEngine = remember { AsrEngineRegistry.info(AsrEngineId.VOSK) }
+    val whisperEngine = remember { AsrEngineRegistry.info(AsrEngineId.WHISPER_CPP) }
+    val languageCompatibility = installed?.let {
+        AsrLanguagePolicy.checkModel(definition?.languageTag, it, definition)
+    }
+    val modelCompatible = languageCompatibility?.compatible == true
     val providerReady = installed != null &&
         VoskRuntime.isAvailable() &&
-        modelStore.modelDirectory(installed) != null
+        modelStore.modelDirectory(installed) != null &&
+        modelCompatible
     val busyInstalling = installState?.isBusy == true || installManager.isRunning(selectedModelId)
     val hasPartial = definition != null && installer.hasPartialDownload(definition.id)
     val checkpointExists = remember(selectedVideo?.uri, installed?.id, transcriptionState, models) {
@@ -125,7 +133,15 @@ internal fun AutoSubtitlePanel(
         when (val value = transcriptionState) {
             is TranscriptionUiState.Completed -> {
                 if (value.mediaUri == selectedVideo?.uri) {
-                    notice = "زیرنویس آفلاین ساخته شد: ${value.cueCount} دیالوگ."
+                    val extras = buildList {
+                        if (value.lowConfidenceCues > 0) add("${value.lowConfidenceCues} دیالوگ کم‌اطمینان")
+                        if (value.normalizationApplied) add("نویسه‌های فارسی یکسان‌سازی شد")
+                    }
+                    notice = buildString {
+                        append("زیرنویس آفلاین ساخته شد: ${value.cueCount} دیالوگ.")
+                        if (extras.isNotEmpty()) append(" • ").append(extras.joinToString(" • "))
+                    }
+                    warning = value.warnings.firstOrNull()
                     error = null
                     onTranscriptGenerated()
                     onChanged()
@@ -152,14 +168,23 @@ internal fun AutoSubtitlePanel(
         when {
             video == null -> error = "ابتدا یک ویدیو انتخاب کن."
             model == null -> error = "مدل زبان را ابتدا نصب کن."
+            !modelCompatible -> error = languageCompatibility?.reason
+                ?: "زبان مدل با زبان انتخاب‌شده هم‌خوان نیست."
             !providerReady -> error = "موتور بومی Vosk روی این دستگاه بارگذاری نشد."
             else -> {
                 error = null
                 notice = null
+                warning = null
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
-                TranscriptionService.start(context, video.uri, model.id, resume)
+                TranscriptionService.start(
+                    context = context,
+                    mediaUri = video.uri,
+                    modelId = model.id,
+                    resume = resume,
+                    languageTag = definition?.languageTag ?: model.languageTag
+                )
             }
         }
     }
@@ -171,6 +196,7 @@ internal fun AutoSubtitlePanel(
         }
         error = null
         notice = null
+        warning = null
         scope.launch {
             try {
                 val installedModel = installManager.installAndAwait(target)
@@ -187,7 +213,13 @@ internal fun AutoSubtitlePanel(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                        TranscriptionService.start(context, video.uri, target.id, false)
+                        TranscriptionService.start(
+                            context = context,
+                            mediaUri = video.uri,
+                            modelId = target.id,
+                            resume = false,
+                            languageTag = target.languageTag
+                        )
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -228,6 +260,27 @@ internal fun AutoSubtitlePanel(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text("موتور:", color = OsPalette.textMuted, style = MaterialTheme.typography.labelMedium)
+            OsFilterChip(
+                text = "Vosk • " + if (voskEngine.canRunInference) "آماده" else "در دسترس نیست",
+                selected = true,
+                onClick = {}
+            )
+            OsFilterChip(
+                text = "Whisper.cpp • آزمایشی",
+                selected = false,
+                onClick = { warning = whisperEngine.blocker }
+            )
+        }
+        Text(
+            "Whisper.cpp در این نسخه اجرا نمی‌شود و فقط مرز یکپارچه‌سازی آن مستند شده است.",
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             items(catalog, key = { it.id }) { item ->
@@ -248,6 +301,11 @@ internal fun AutoSubtitlePanel(
         }
 
         definition?.let { model ->
+            Text(
+                "زبان: ${model.languageDisplayName ?: model.languageTag ?: "نامشخص"} • مدل: ${model.displayName}",
+                color = OsPalette.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
             Text(
                 model.capabilities,
                 color = OsPalette.textSecondary,
@@ -396,6 +454,15 @@ internal fun AutoSubtitlePanel(
             color = OsPalette.textMuted,
             style = MaterialTheme.typography.labelSmall
         )
+        if (installed != null && !modelCompatible) {
+            Text(
+                languageCompatibility?.reason
+                    ?: "زبان مدل با زبان انتخاب‌شده هم‌خوان نیست؛ برای جلوگیری از خروجی اشتباه مدل هم‌زبان را انتخاب کن.",
+                color = OsPalette.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        warning?.let { Text(it, color = OsPalette.warning, style = MaterialTheme.typography.bodySmall) }
         error?.let { Text(it, color = OsPalette.error, style = MaterialTheme.typography.bodySmall) }
         notice?.let { Text(it, color = OsPalette.success, style = MaterialTheme.typography.bodySmall) }
     }

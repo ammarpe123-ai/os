@@ -19,6 +19,7 @@ import com.path.player.MainActivity
 import com.path.player.R
 import com.path.player.feature.player.trackPreferenceDisabledKey
 import com.path.player.studio.LocalAiProviders
+import com.path.player.studio.LocalModelCatalog
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.StudioStore
@@ -51,11 +52,21 @@ sealed interface TranscriptionUiState {
         val modelId: String,
         val cueCount: Int,
         /** Absolute path of the durable SRT written by the service, when available. */
-        val attachmentPath: String? = null
+        val attachmentPath: String? = null,
+        val languageTag: String = "und",
+        val warnings: List<String> = emptyList(),
+        val lowConfidenceCues: Int = 0,
+        val normalizationApplied: Boolean = false,
+        /** Distinguishes repeated runs that happen to produce the same cue count. */
+        val completedAtMs: Long = 0L
     ) : TranscriptionUiState
     data class Failed(val mediaUri: String, val modelId: String, val message: String) : TranscriptionUiState
     data class Cancelled(val mediaUri: String, val modelId: String) : TranscriptionUiState
 }
+
+/** Stable dedupe key for player auto-attach; each completed run gets a distinct key. */
+internal fun transcriptionCompletionKey(state: TranscriptionUiState.Completed): String =
+    "${state.mediaUri}|${state.cueCount}|${state.attachmentPath.orEmpty()}|${state.completedAtMs}"
 
 /**
  * Foreground service that keeps a real offline transcription alive while the
@@ -130,6 +141,20 @@ class TranscriptionService : Service() {
             finishWithError(mediaUri, modelId, "مدل Vosk انتخاب‌شده پیدا نشد. آن را دوباره وارد کن.")
             return
         }
+        val requestedLanguage = intent.getStringExtra(EXTRA_LANGUAGE_TAG)
+        val compatibility = AsrLanguagePolicy.checkModel(
+            requestedLanguageTag = requestedLanguage,
+            model = model,
+            definition = LocalModelCatalog.definition(model.id)
+        )
+        if (!compatibility.compatible) {
+            finishWithError(
+                mediaUri,
+                modelId,
+                compatibility.reason ?: "زبان مدل با زبان انتخاب‌شده هم‌خوان نیست."
+            )
+            return
+        }
         val provider = LocalAiProviders.speechToText(this, modelStore, model)
         if (provider == null) {
             finishWithError(mediaUri, modelId, "موتور بومی Vosk روی این دستگاه بارگذاری نشد.")
@@ -187,17 +212,26 @@ class TranscriptionService : Service() {
                     languageTag = result.languageTag,
                     cues = result.cues,
                     source = TranscriptSource.LOCAL_ASR,
-                    updatedAtMs = System.currentTimeMillis()
+                    updatedAtMs = System.currentTimeMillis(),
+                    rawCues = result.rawCues,
+                    cueConfidence = result.cueConfidence,
+                    providerId = result.providerId,
+                    modelId = modelId
                 )
                 StudioStore(this@TranscriptionService).saveTranscript(transcript)
                 // Write a durable SRT next to the transcript so the player can attach
                 // and display it later, including after an app restart.
+                val engineName = AsrEngineId.entries
+                    .firstOrNull { it.providerId == result.providerId }
+                    ?.displayName
+                    ?: "Vosk"
                 val attachment = runCatching {
                     SubtitleAttachmentStore.create(this@TranscriptionService).saveCues(
                         mediaUri = mediaUri,
                         cues = result.cues,
                         format = SubtitleFormat.SRT,
-                        displayName = "زیرنویس خودکار (Vosk)"
+                        displayName = "زیرنویس خودکار ($engineName)",
+                        languageTag = result.languageTag
                     )
                 }.getOrNull()
                 clearSubtitlesDisabledPreference(mediaUri)
@@ -206,7 +240,12 @@ class TranscriptionService : Service() {
                     mediaUri = mediaUri,
                     modelId = modelId,
                     cueCount = result.cues.size,
-                    attachmentPath = attachment?.file?.absolutePath
+                    attachmentPath = attachment?.file?.absolutePath,
+                    languageTag = result.languageTag,
+                    warnings = result.warnings,
+                    lowConfidenceCues = transcript.lowConfidenceCueCount,
+                    normalizationApplied = result.normalizationChanges.isNotEmpty(),
+                    completedAtMs = System.currentTimeMillis()
                 )
                 finalMessage = if (attachment != null) {
                     "زیرنویس آماده و ذخیره شد: ${result.cues.size} دیالوگ"
@@ -369,16 +408,24 @@ class TranscriptionService : Service() {
         private const val EXTRA_MEDIA_URI = "media_uri"
         private const val EXTRA_MODEL_ID = "model_id"
         private const val EXTRA_RESUME = "resume"
+        private const val EXTRA_LANGUAGE_TAG = "language_tag"
 
         private val _state = MutableStateFlow<TranscriptionUiState>(TranscriptionUiState.Idle)
         val state: StateFlow<TranscriptionUiState> = _state.asStateFlow()
 
-        fun start(context: Context, mediaUri: String, modelId: String, resume: Boolean) {
+        fun start(
+            context: Context,
+            mediaUri: String,
+            modelId: String,
+            resume: Boolean,
+            languageTag: String? = null
+        ) {
             val intent = Intent(context, TranscriptionService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_MEDIA_URI, mediaUri)
                 putExtra(EXTRA_MODEL_ID, modelId)
                 putExtra(EXTRA_RESUME, resume)
+                putExtra(EXTRA_LANGUAGE_TAG, languageTag)
             }
             ContextCompat.startForegroundService(context, intent)
         }

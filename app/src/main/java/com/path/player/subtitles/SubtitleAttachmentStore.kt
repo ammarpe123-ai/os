@@ -1,5 +1,6 @@
 package com.path.player.subtitles
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
@@ -15,7 +16,9 @@ data class AttachedSubtitle(
     val mimeType: String,
     val format: SubtitleFormat?,
     val displayName: String,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    /** BCP-47 language of the subtitle content; "und" when unknown. */
+    val languageTag: String = "und"
 ) {
     val extension: String get() = file.extension.lowercase()
     val supportsTimingOffset: Boolean get() = format != null
@@ -29,7 +32,8 @@ data class SubtitleAttachmentVersion(
     val format: SubtitleFormat?,
     val displayName: String,
     val updatedAtMs: Long,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val languageTag: String = "und"
 )
 
 /** Persisted pointer to an attachment file. Kept separate so the store is unit-testable. */
@@ -40,6 +44,7 @@ data class SubtitleAttachmentRecord(
     val format: SubtitleFormat?,
     val displayName: String,
     val updatedAtMs: Long,
+    val languageTag: String = "und",
     /** Newest first. Older indexes without this field load as an empty list. */
     val versions: List<SubtitleAttachmentVersion> = emptyList()
 )
@@ -68,7 +73,8 @@ class SubtitleAttachmentStore(
         mediaUri: String,
         cues: List<SubtitleCue>,
         format: SubtitleFormat = SubtitleFormat.SRT,
-        displayName: String = DEFAULT_DISPLAY_NAME
+        displayName: String = DEFAULT_DISPLAY_NAME,
+        languageTag: String = "und"
     ): AttachedSubtitle {
         val key = requireKey(mediaUri)
         require(cues.isNotEmpty()) { "Cannot attach an empty subtitle document." }
@@ -83,7 +89,8 @@ class SubtitleAttachmentStore(
             extension = extension,
             mimeType = mimeTypeFor(extension),
             format = format,
-            displayName = displayName
+            displayName = displayName,
+            languageTag = languageTag
         )
     }
 
@@ -94,7 +101,8 @@ class SubtitleAttachmentStore(
         extension: String,
         mimeType: String,
         format: SubtitleFormat?,
-        displayName: String = DEFAULT_DISPLAY_NAME
+        displayName: String = DEFAULT_DISPLAY_NAME,
+        languageTag: String = "und"
     ): AttachedSubtitle {
         val key = requireKey(mediaUri)
         require(bytes.isNotEmpty()) { "Subtitle file is empty." }
@@ -107,7 +115,8 @@ class SubtitleAttachmentStore(
             extension = safeExtension,
             mimeType = mimeType,
             format = format,
-            displayName = displayName
+            displayName = displayName,
+            languageTag = languageTag
         )
     }
 
@@ -128,7 +137,8 @@ class SubtitleAttachmentStore(
             mimeType = record.mimeType,
             format = record.format,
             displayName = record.displayName,
-            updatedAtMs = record.updatedAtMs
+            updatedAtMs = record.updatedAtMs,
+            languageTag = record.languageTag
         )
     }
 
@@ -143,7 +153,8 @@ class SubtitleAttachmentStore(
                 mimeType = record.mimeType,
                 format = record.format,
                 displayName = record.displayName,
-                updatedAtMs = record.updatedAtMs
+                updatedAtMs = record.updatedAtMs,
+                languageTag = record.languageTag
             )
         }.sortedByDescending { it.updatedAtMs }
     }
@@ -181,7 +192,8 @@ class SubtitleAttachmentStore(
             extension = versionFile.extension,
             mimeType = version.mimeType,
             format = version.format,
-            displayName = "بازیابی‌شده: ${version.displayName}"
+            displayName = "بازیابی‌شده: ${version.displayName}",
+            languageTag = version.languageTag
         )
         val records = index.load().toMutableMap()
         val latest = records[key] ?: return restored
@@ -244,7 +256,8 @@ class SubtitleAttachmentStore(
         extension: String,
         mimeType: String,
         format: SubtitleFormat?,
-        displayName: String
+        displayName: String,
+        languageTag: String
     ): AttachedSubtitle {
         attachmentsDirectory.mkdirs()
         val fileName = "${digest(mediaUri)}.$extension"
@@ -273,7 +286,8 @@ class SubtitleAttachmentStore(
                             format = previous.format,
                             displayName = previous.displayName,
                             updatedAtMs = previous.updatedAtMs,
-                            sizeBytes = snapshot.length()
+                            sizeBytes = snapshot.length(),
+                            languageTag = previous.languageTag
                         )
                     )
                 }
@@ -292,6 +306,7 @@ class SubtitleAttachmentStore(
             format = format,
             displayName = displayName.trim().take(MAX_DISPLAY_NAME).ifBlank { DEFAULT_DISPLAY_NAME },
             updatedAtMs = System.currentTimeMillis(),
+            languageTag = normalizeLanguageTag(languageTag),
             versions = versions
         )
         records[mediaUri] = record
@@ -302,9 +317,13 @@ class SubtitleAttachmentStore(
             mimeType = mimeType,
             format = format,
             displayName = record.displayName,
-            updatedAtMs = record.updatedAtMs
+            updatedAtMs = record.updatedAtMs,
+            languageTag = record.languageTag
         )
     }
+
+    private fun normalizeLanguageTag(languageTag: String): String =
+        languageTag.trim().take(MAX_LANGUAGE_TAG).ifBlank { "und" }
 
     private fun uniqueVersionFile(previousFile: File): File {
         val base = previousFile.nameWithoutExtension
@@ -337,6 +356,7 @@ class SubtitleAttachmentStore(
         private const val ATTACHMENTS_DIRECTORY = "subtitles/attachments"
         private const val DEFAULT_DISPLAY_NAME = "زیرنویس OS"
         private const val MAX_DISPLAY_NAME = 160
+        private const val MAX_LANGUAGE_TAG = 24
         private const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
         private const val MAX_VERSIONS = 8
         private val SUPPORTED_EXTENSIONS = setOf("srt", "vtt", "ass", "ssa", "ttml", "xml")
@@ -396,6 +416,7 @@ class SharedPreferencesSubtitleAttachmentIndex(
                             }.getOrNull(),
                             displayName = item.optString("displayName", "زیرنویس OS"),
                             updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
+                            languageTag = item.optString("languageTag", "und").take(24).ifBlank { "und" },
                             versions = parseVersions(item)
                         )
                     )
@@ -421,13 +442,17 @@ class SharedPreferencesSubtitleAttachmentIndex(
                         }.getOrNull(),
                         displayName = version.optString("displayName", "زیرنویس OS"),
                         updatedAtMs = version.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
-                        sizeBytes = version.optLong("sizeBytes", 0L).coerceAtLeast(0L)
+                        sizeBytes = version.optLong("sizeBytes", 0L).coerceAtLeast(0L),
+                        languageTag = version.optString("languageTag", "und").take(24).ifBlank { "und" }
                     )
                 )
             }
         }
     }
 
+    // Synchronous commit is deliberate: the index must be durable before an
+    // attachment is reported as saved, including across immediate process death.
+    @SuppressLint("ApplySharedPref")
     override fun save(records: Map<String, SubtitleAttachmentRecord>) {
         val root = JSONObject()
         records.forEach { (mediaUri, record) ->
@@ -437,6 +462,7 @@ class SharedPreferencesSubtitleAttachmentIndex(
                 record.format?.let { put("format", it.name) }
                 put("displayName", record.displayName)
                 put("updatedAtMs", record.updatedAtMs)
+                put("languageTag", record.languageTag)
                 put("versions", org.json.JSONArray().apply {
                     record.versions.forEach { version ->
                         put(JSONObject().apply {
@@ -447,6 +473,7 @@ class SharedPreferencesSubtitleAttachmentIndex(
                             put("displayName", version.displayName)
                             put("updatedAtMs", version.updatedAtMs)
                             put("sizeBytes", version.sizeBytes)
+                            put("languageTag", version.languageTag)
                         })
                     }
                 })

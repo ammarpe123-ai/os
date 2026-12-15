@@ -48,17 +48,29 @@ data class BackupTranscript(
     val languageTag: String,
     val source: TranscriptSource,
     val updatedAtMs: Long,
-    val cues: List<TranscriptCue>
+    val cues: List<TranscriptCue>,
+    val providerId: String? = null,
+    val modelId: String? = null
 ) {
-    fun toTranscript(): VideoTranscript = VideoTranscript(mediaUri, languageTag, cues, source, updatedAtMs)
+    fun toTranscript(): VideoTranscript = VideoTranscript(
+        mediaUri = mediaUri,
+        languageTag = languageTag,
+        cues = cues,
+        source = source,
+        updatedAtMs = updatedAtMs,
+        providerId = providerId,
+        modelId = modelId
+    )
 
     companion object {
         fun from(transcript: VideoTranscript) = BackupTranscript(
-            transcript.mediaUri,
-            transcript.languageTag,
-            transcript.source,
-            transcript.updatedAtMs,
-            transcript.cues
+            mediaUri = transcript.mediaUri,
+            languageTag = transcript.languageTag,
+            source = transcript.source,
+            updatedAtMs = transcript.updatedAtMs,
+            cues = transcript.cues,
+            providerId = transcript.providerId,
+            modelId = transcript.modelId
         )
     }
 }
@@ -146,12 +158,16 @@ object BackupCodec {
                     put("languageTag", transcript.languageTag)
                     put("source", transcript.source.name)
                     put("updatedAtMs", transcript.updatedAtMs)
+                    transcript.providerId?.let { put("providerId", it) }
+                    transcript.modelId?.let { put("modelId", it) }
                     put("cues", JSONArray().apply {
                         transcript.cues.forEach { cue ->
                             put(JSONObject().apply {
                                 put("startMs", cue.startMs)
                                 put("endMs", cue.endMs)
                                 put("text", cue.text)
+                                cue.rawText?.let { put("rawText", it) }
+                                cue.confidence?.let { put("confidence", it.toDouble()) }
                             })
                         }
                     })
@@ -226,7 +242,13 @@ object BackupCodec {
                 TranscriptCue(
                     startMs = cue.optLong("startMs", -1L),
                     endMs = cue.optLong("endMs", -1L),
-                    text = cue.optString("text")
+                    text = cue.optString("text"),
+                    rawText = cue.optStringOrNull("rawText"),
+                    confidence = if (cue.has("confidence") && !cue.isNull("confidence")) {
+                        cue.optDouble("confidence").toFloat().coerceIn(0f, 1f)
+                    } else {
+                        null
+                    }
                 )
             }
             BackupTranscript(
@@ -235,7 +257,9 @@ object BackupCodec {
                 source = runCatching { TranscriptSource.valueOf(item.optString("source")) }
                     .getOrDefault(TranscriptSource.IMPORTED),
                 updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
-                cues = cues
+                cues = cues,
+                providerId = item.optStringOrNull("providerId"),
+                modelId = item.optStringOrNull("modelId")
             )
         }
         val collections = root.optJSONArray("collections").toObjectList(100) { item ->

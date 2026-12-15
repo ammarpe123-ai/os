@@ -20,12 +20,14 @@ data class AsrWord(
     val text: String,
     val startMs: Long,
     val endMs: Long,
-    val confidence: Float = 1f
+    /** Engine confidence, or null when the engine did not report one. */
+    val confidence: Float? = null
 ) {
     init {
         require(text.isNotBlank()) { "ASR word text cannot be blank." }
         require(startMs >= 0L) { "ASR word start cannot be negative." }
         require(endMs > startMs) { "ASR word end must follow its start." }
+        require(confidence == null || confidence in 0f..1f) { "Confidence must be within 0..1." }
     }
 }
 
@@ -43,17 +45,43 @@ object VoskResultParser {
             val start = (row.optDouble("start", -1.0) * 1000.0).roundToLong()
             val end = (row.optDouble("end", -1.0) * 1000.0).roundToLong()
             if (start < 0L || end <= start) continue
-            val confidence = row.optDouble("conf", 1.0).toFloat().coerceIn(0f, 1f)
+            val confidence = if (row.has("conf")) {
+                row.optDouble("conf").toFloat().coerceIn(0f, 1f)
+            } else {
+                null
+            }
             words += AsrWord(text, start, end, confidence)
         }
         return words
     }
 }
 
+/** One grouped cue with the confidence actually reported by the engine. */
+data class AsrCue(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+    /** Mean engine confidence, or null when no word reported one. */
+    val confidence: Float?,
+    /** Lowest engine confidence, or null when no word reported one. */
+    val minWordConfidence: Float?,
+    val wordCount: Int
+) {
+    init {
+        require(endMs > startMs) { "Cue end must follow its start." }
+        require(text.isNotBlank()) { "Cue text cannot be blank." }
+        require(confidence == null || confidence in 0f..1f)
+        require(minWordConfidence == null || minWordConfidence in 0f..1f)
+        require(wordCount >= 1)
+    }
+}
+
 /**
  * Groups word timings into readable subtitle cues. This is deliberately a
  * deterministic, local heuristic (pause, sentence punctuation, duration and
- * length limits); it does not claim semantic segmentation.
+ * length limits); it does not claim semantic segmentation. It preserves the
+ * engine's word confidences by aggregating them per cue and can extend a short
+ * cue into the following silence so text is readable without inventing time.
  */
 object AsrCueBuilder {
     const val MAX_CUE_DURATION_MS = 7_000L
@@ -66,18 +94,34 @@ object AsrCueBuilder {
         maxCueDurationMs: Long = MAX_CUE_DURATION_MS,
         maxGapMs: Long = MAX_GAP_MS,
         maxCueCharacters: Int = MAX_CUE_CHARACTERS
-    ): List<SubtitleCue> {
+    ): List<SubtitleCue> = buildCues(
+        words = words,
+        maxCueDurationMs = maxCueDurationMs,
+        maxGapMs = maxGapMs,
+        maxCueCharacters = maxCueCharacters
+    ).map { SubtitleCue(it.startMs, it.endMs, it.text) }
+
+    fun buildCues(
+        words: List<AsrWord>,
+        maxCueDurationMs: Long = MAX_CUE_DURATION_MS,
+        maxGapMs: Long = MAX_GAP_MS,
+        maxCueCharacters: Int = MAX_CUE_CHARACTERS,
+        minCueDurationMs: Long = 0L,
+        extendEndToNextCueMs: Long = 0L
+    ): List<AsrCue> {
         require(maxCueDurationMs in 1_000L..60_000L)
         require(maxGapMs in 100L..10_000L)
         require(maxCueCharacters in 16..1_000)
+        require(minCueDurationMs in 0L..maxCueDurationMs)
+        require(extendEndToNextCueMs in 0L..5_000L)
         if (words.isEmpty()) return emptyList()
 
-        val cues = ArrayList<SubtitleCue>()
+        val drafts = ArrayList<AsrCue>(16)
         var current = ArrayList<AsrWord>(8)
         var currentChars = 0
 
         fun flush() {
-            if (current.isEmpty() || cues.size >= MAX_CUES) {
+            if (current.isEmpty() || drafts.size >= MAX_CUES) {
                 current = ArrayList(8)
                 currentChars = 0
                 return
@@ -85,7 +129,13 @@ object AsrCueBuilder {
             val start = current.first().startMs
             val end = maxOf(current.last().endMs, start + 200L)
             val text = current.joinToString(" ") { it.text }.trim()
-            if (text.isNotEmpty()) cues += SubtitleCue(start, end, text)
+            if (text.isNotEmpty()) {
+                val reported = current.mapNotNull { it.confidence }
+                val confidence = reported.takeIf { it.isNotEmpty() }
+                    ?.average()?.toFloat()?.coerceIn(0f, 1f)
+                val minimum = reported.minOrNull()?.coerceIn(0f, 1f)
+                drafts += AsrCue(start, end, text, confidence, minimum, current.size)
+            }
             current = ArrayList(8)
             currentChars = 0
         }
@@ -110,14 +160,17 @@ object AsrCueBuilder {
         }
         flush()
 
-        return cues.mapIndexed { index, cue ->
-            val nextStart = cues.getOrNull(index + 1)?.startMs
-            val clampedEnd = if (nextStart != null && nextStart > cue.startMs) {
-                minOf(cue.endMs, nextStart)
-            } else {
-                cue.endMs
+        return drafts.mapIndexed { index, cue ->
+            val nextStart = drafts.getOrNull(index + 1)?.startMs
+            var end = maxOf(cue.endMs, cue.startMs + minCueDurationMs)
+            if (nextStart != null && nextStart > cue.startMs) {
+                end = minOf(end, nextStart)
+                if (extendEndToNextCueMs > 0L) {
+                    val gapToNext = nextStart - cue.endMs
+                    if (gapToNext in 0L..extendEndToNextCueMs) end = nextStart
+                }
             }
-            cue.copy(endMs = maxOf(clampedEnd, cue.startMs + 1L))
+            cue.copy(endMs = maxOf(end, cue.startMs + 1L))
         }
     }
 

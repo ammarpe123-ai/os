@@ -6,6 +6,7 @@ import com.path.player.studio.InstalledLocalModel
 import com.path.player.studio.SpeechToTextProvider
 import com.path.player.studio.TranscriptionRequest
 import com.path.player.studio.TranscriptionResult
+import com.path.player.subtitles.SubtitleCue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.vosk.Model
@@ -100,16 +101,39 @@ class VoskSpeechToTextProvider(
         }
 
         val ordered = words.sortedBy { it.startMs }
-        val cues = AsrCueBuilder.build(ordered)
-        if (cues.isEmpty()) {
+        val drafts = AsrCueBuilder.buildCues(
+            words = ordered,
+            minCueDurationMs = MIN_CUE_DURATION_MS,
+            extendEndToNextCueMs = EXTEND_TO_NEXT_CUE_MS
+        )
+        if (drafts.isEmpty()) {
             throw IllegalStateException(
                 "هیچ گفتار قابل تشخیصی در این فایل پیدا نشد. مدل زبان و وضوح صدا را بررسی کن."
             )
         }
+        val rawCues = drafts.map { SubtitleCue(it.startMs, it.endMs, it.text) }
+        val changes = linkedSetOf<PersianNormalizationChange>()
+        val cues = if (PersianTextNormalizer.isPersianLanguage(model.languageTag)) {
+            rawCues.map { cue ->
+                val result = PersianTextNormalizer.normalize(cue.text)
+                changes += result.changes
+                cue.copy(text = result.normalized.ifBlank { cue.text })
+            }
+        } else {
+            rawCues
+        }
+        val language = AsrLanguagePolicy.languageOf(model.languageTag)
+        val warnings = buildList {
+            AsrLanguagePolicy.detectScriptMismatch(language, rawCues.joinToString(" "))?.let { add(it) }
+        }
         TranscriptionResult(
             cues = cues,
             languageTag = model.languageTag ?: "und",
-            providerId = id
+            providerId = id,
+            rawCues = rawCues,
+            cueConfidence = drafts.map { it.confidence },
+            normalizationChanges = changes,
+            warnings = warnings
         )
     }
 
@@ -119,5 +143,7 @@ class VoskSpeechToTextProvider(
         const val MAX_WORDS = 200_000
         const val CHECKPOINT_INTERVAL_MS = 30_000L
         const val MIN_NEW_WORDS = 25
+        const val MIN_CUE_DURATION_MS = 600L
+        const val EXTEND_TO_NEXT_CUE_MS = 400L
     }
 }

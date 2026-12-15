@@ -212,9 +212,11 @@ import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.ModelInstallManager
 import com.path.player.studio.ModelInstallPhase
+import com.path.player.studio.asr.AsrEngineId
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
+import com.path.player.studio.asr.transcriptionCompletionKey
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -649,7 +651,7 @@ private fun OsPlayerApp(
             ?: attached.mimeType
         return MediaItem.SubtitleConfiguration.Builder(attached.toUri())
             .setMimeType(mimeType)
-            .setLanguage("und")
+            .setLanguage(attached.languageTag.ifBlank { "und" })
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
     }
@@ -1138,9 +1140,10 @@ private fun OsPlayerApp(
                 playbackError = "فرمت زیرنویس پشتیبانی نمی‌شود. SRT، VTT، ASS یا TTML انتخاب کن."
                 return
             }
+            val subtitleLanguage = storedAttachment?.languageTag?.ifBlank { "und" } ?: "und"
             val subtitle = MediaItem.SubtitleConfiguration.Builder(effectiveSubtitleUri)
                 .setMimeType(mimeType)
-                .setLanguage("und")
+                .setLanguage(subtitleLanguage)
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build()
             builder.setSubtitleConfigurations(listOf(subtitle))
@@ -1924,11 +1927,15 @@ private fun OsPlayerApp(
                 val transcript = withContext(Dispatchers.IO) { studioStore.transcript(mediaUri) }
                 val attached = withContext(Dispatchers.IO) {
                     if (transcript != null && transcript.isUsable) {
+                        val engineName = transcript.providerId
+                            ?.let { id -> AsrEngineId.entries.firstOrNull { it.providerId == id }?.displayName }
+                            ?: "Vosk"
                         subtitleAttachments.saveCues(
                             mediaUri = mediaUri,
                             cues = transcript.toSubtitleCues(),
                             format = SubtitleFormat.SRT,
-                            displayName = "زیرنویس خودکار (Vosk)"
+                            displayName = "زیرنویس خودکار ($engineName)",
+                            languageTag = transcript.languageTag
                         )
                     } else {
                         subtitleAttachments.load(mediaUri)
@@ -1980,7 +1987,13 @@ private fun OsPlayerApp(
             }
             pendingTranscriptionAfterInstall = null
             pendingTranscriptionModelId = null
-            TranscriptionService.start(context, mediaUri, installedModel.id, false)
+            TranscriptionService.start(
+                context = context,
+                mediaUri = mediaUri,
+                modelId = installedModel.id,
+                resume = false,
+                languageTag = installedModel.languageTag
+            )
             return
         }
         val definition = LocalModelCatalog.downloadable.firstOrNull()
@@ -2010,7 +2023,13 @@ private fun OsPlayerApp(
                     if (model == null || !VoskRuntime.isAvailable()) {
                         playbackError = "مدل نصب شد اما موتور بومی Vosk قابل اجرا نیست."
                     } else {
-                        TranscriptionService.start(context, targetMedia, model.id, false)
+                        TranscriptionService.start(
+                            context = context,
+                            mediaUri = targetMedia,
+                            modelId = model.id,
+                            resume = false,
+                            languageTag = model.languageTag
+                        )
                     }
                 }
                 ModelInstallPhase.FAILED -> {
@@ -2031,7 +2050,7 @@ private fun OsPlayerApp(
     LaunchedEffect(player, isPlayerOpen, currentMediaUri) {
         TranscriptionService.state.collect { state ->
             if (state is TranscriptionUiState.Completed && isPlayerOpen) {
-                val key = "${state.mediaUri}|${state.cueCount}|${state.attachmentPath.orEmpty()}"
+                val key = transcriptionCompletionKey(state)
                 if (handledTranscriptionCompletion == key) return@collect
                 val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
                 if (playerUri != null && MediaIdentity.same(playerUri, state.mediaUri)) {
