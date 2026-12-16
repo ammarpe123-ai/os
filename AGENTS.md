@@ -165,3 +165,7 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   capability matrix lives at `app/src/test/resources/os4-capability-matrix.json`; regenerate with
   `OS_MATRIX_WRITE=1 ./gradlew :app:testDebugUnitTest --tests '*CapabilityMatrixSnapshotTest'`.
   Release APK is unsigned (no signing key in repo); debug APK is debug-signed.
+- Delivery build (2026-12-16): GitHub Release `os-4.1.0-delivery-20261216` publishes
+  `os-player-4.1.0-debug.apk` (debug-signed) and `os-player-4.1.0-release-unsigned.apk`,
+  built by Android CI from `144bd69`. No physical-device QA was performed; Vault, app lock,
+  HDR, transcoding, LAN sync, diarization and vision Q&A remain device-untested.
