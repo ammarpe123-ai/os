@@ -53,6 +53,20 @@ dependencies {
     implementation(libs.bundles.media3.player)
     // Real on-device ASR runtime (Apache-2.0). Models are imported by the user.
     implementation(libs.vosk.android)
+    // OS 4.1 advanced engines.
+    // Media3 Transformer (Apache-2.0) performs real decode→effect→encode→mux transcoding and
+    // HDR→SDR tone mapping; media3-effect supplies the GL effects used by the pipeline.
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
+    // ML Kit on-device neural machine translation (Persian target) and language identification.
+    // Models are downloaded on demand by ML Kit and run offline after download.
+    implementation(libs.mlkit.translate)
+    implementation(libs.mlkit.language.id)
+    // ML Kit on-device vision for real frame-grounded visual Q&A (labels + Latin OCR).
+    implementation(libs.mlkit.image.labeling)
+    implementation(libs.mlkit.text.recognition)
+    // ONNX Runtime Mobile (MIT) runs the user-downloaded sentence-embedding model on device.
+    implementation(libs.onnxruntime.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)

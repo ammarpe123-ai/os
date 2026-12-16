@@ -1,9 +1,10 @@
 package com.path.player.feature.player
 
 import com.path.player.core.model.ActiveMedia
-import com.path.player.core.model.MediaLibraryEntry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackHistorySnapshotTest {
@@ -12,15 +13,14 @@ class PlaybackHistorySnapshotTest {
     fun createsHistoryWhenPlayerAndSelectedMediaMatch() {
         val media = ActiveMedia("content://media/video/42", "Sample.mp4")
 
-        assertEquals(
-            MediaLibraryEntry(
-                uri = media.uri,
-                displayName = media.displayName,
-                lastPositionMs = 12_000L,
-                durationMs = 60_000L
-            ),
-            PlaybackHistorySnapshot.create(media, media.uri, 12_000L, 60_000L)
-        )
+        val snapshot = PlaybackHistorySnapshot.create(media, media.uri, 12_000L, 60_000L)
+
+        assertNotNull(snapshot)
+        assertEquals(media.uri, snapshot!!.uri)
+        assertEquals(media.displayName, snapshot.displayName)
+        assertEquals(12_000L, snapshot.lastPositionMs)
+        assertEquals(60_000L, snapshot.durationMs)
+        assertTrue(snapshot.lastPlayedAt > 0L)
     }
 
     @Test
@@ -53,9 +53,10 @@ class PlaybackHistorySnapshotTest {
     fun normalizesNegativeProgressValues() {
         val media = ActiveMedia("content://media/video/1", "One.mp4")
 
-        assertEquals(
-            MediaLibraryEntry(media.uri, media.displayName, 0L, 0L),
-            PlaybackHistorySnapshot.create(media, media.uri, -1L, -2L)
-        )
+        val snapshot = PlaybackHistorySnapshot.create(media, media.uri, -1L, -2L)
+
+        assertNotNull(snapshot)
+        assertEquals(0L, snapshot!!.lastPositionMs)
+        assertEquals(0L, snapshot.durationMs)
     }
 }

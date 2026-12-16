@@ -121,11 +121,11 @@ object OsFeatureCatalog {
             dependencies = listOf("ai.model.center")
         ),
         feature(
-            "subtitles.whisper", "whisper.cpp", OsFeaturePillar.SUBTITLES,
-            OsFeatureStatus.EXPERIMENTAL,
-            "فقط به‌عنوان موتور آزمایشی معرفی می‌شود.",
-            "studio/asr/AsrEngine.kt",
-            blocker = "هیچ کتابخانهٔ بومی ggml/whisper.cpp یا مدل GGML در این APK نیست.",
+            "subtitles.whisper", "Whisper.cpp", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.UNAVAILABLE,
+            "Whisper.cpp در این ساختار قابل ارائه نیست؛ گفتار به متن آفلاین از مسیر واقعی Vosk انجام می‌شود.",
+            "studio/asr/AsrEngine.kt + studio/asr/VoskSpeechToTextProvider.kt",
+            blocker = "این محیط NDK/CMake ندارد؛ کامپایل بومی whisper.cpp/ggml برای ABIهای Android ممکن نیست و کتابخانهٔ از پیش ساخته‌شدهٔ معتبری در مخزن نیست.",
             dependencies = listOf("build.ndk")
         ),
         feature(
@@ -141,18 +141,18 @@ object OsFeatureCatalog {
             "studio/AiProviders.kt + TranscriptInsights"
         ),
         feature(
-            "assistant.semantic.search", "جست‌وجوی معنایی متن", OsFeaturePillar.ASSISTANT,
+            "assistant.semantic.search", "جست‌وجوی معنایی ترکیبی", OsFeaturePillar.ASSISTANT,
             OsFeatureStatus.PARTIAL,
-            "رتبه‌بندی TF-IDF روی دیالوگ‌ها؛ بدون مدل برداری.",
-            "studio/SemanticTranscriptSearch.kt + SemanticTranscriptSearchTest",
-            blocker = "مدل embedding همراه برنامه نیست؛ این نسخه رتبه‌بندی واژگانی است."
+            "مسیر برداری واقعی با ONNX Runtime و مدل محلی، در ترکیب با BM25؛ بدون مدل، فقط مسیر واژگانی با برچسب صریح اجرا می‌شود.",
+            "studio/embedding/HybridTranscriptSearch.kt + HybridTranscriptSearchTest + studio/SemanticTranscriptSearch.kt",
+            dependencies = listOf("onnxruntime-android")
         ),
         feature(
-            "assistant.frames", "درک فریم/صدا", OsFeaturePillar.ASSISTANT,
-            OsFeatureStatus.UNAVAILABLE,
-            "هیچ مدل چندوجهی در برنامه نیست.",
-            "N/A",
-            blocker = "مدل بینایی/چندوجهی و زمان‌اجرای آن در این مخزن موجود نیست."
+            "assistant.frames", "درک فریم تصویری (روی‌دستگاه)", OsFeaturePillar.ASSISTANT,
+            OsFeatureStatus.PARTIAL,
+            "استخراج فریم واقعی و برچسب/متن با ML Kit روی‌دستگاه، با ارجاع فقط به فریم‌های بررسی‌شده. مدل چندوجهی مولد (VLM) همراه برنامه نیست و پاسخ‌ها توصیفی/استخراجی‌اند، نه تولیدی.",
+            "studio/vision/FrameSampler.kt + OnDeviceVisionQa.kt + VisionGrounding.kt + VisionGroundingTest",
+            dependencies = listOf("ML Kit image labeling", "ML Kit text recognition")
         ),
         feature(
             "ux.experience.modes", "حالت‌های ساده/پیشرفته/حرفه‌ای", OsFeaturePillar.UX,
@@ -247,11 +247,11 @@ object OsFeatureCatalog {
             "services/MediaTrimExporter.kt + studio/MediaExportPlan.kt + MediaExportPlanTest + ui/studio/MediaExportScreen.kt"
         ),
         feature(
-            "studio.export.conversion", "تبدیل کدک/ظرف", OsFeaturePillar.STUDIO,
-            OsFeatureStatus.UNAVAILABLE,
-            "خروجی فقط زمانی ساخته می‌شود که کدک‌های منبع در ظرف MP4 جا شوند؛ تبدیل کدک انجام نمی‌شود.",
-            "MediaTrimExporter (remux only)",
-            blocker = "هیچ کدگذار/ترنسکودر نرم‌افزاری در این APK نیست؛ تبدیل واقعی نیازمند موتور کدگذاری و آزمون دستگاه است."
+            "studio.export.conversion", "تبدیل و فشرده‌سازی واقعی", OsFeaturePillar.STUDIO,
+            OsFeatureStatus.PARTIAL,
+            "رمزگشایی و رمزگذاری واقعی با Media3 Transformer روی رمزگذار MediaCodec دستگاه؛ تغییر کدک/رزولوشن و نگاشت تن HDR. ظرف خروجی فعلاً MP4 است و پشتیبانی کدک به سخت‌افزار دستگاه بستگی دارد.",
+            "studio/TranscodePlan.kt + services/VideoTranscoder.kt + TranscodePlanTest",
+            dependencies = listOf("androidx.media3:media3-transformer")
         ),
         feature(
             "ecosystem.tv", "پشتیبانی Android TV", OsFeaturePillar.ECOSYSTEM,
@@ -260,24 +260,25 @@ object OsFeatureCatalog {
             "AndroidManifest.xml + res/drawable/tv_banner.xml"
         ),
         feature(
-            "subtitles.translation", "ترجمهٔ واقعی زیرنویس", OsFeaturePillar.SUBTITLES,
-            OsFeatureStatus.UNAVAILABLE,
-            "وضعیت نبود موتور ترجمه در رابط کاربری صادقانه نمایش داده می‌شود؛ هیچ ترجمهٔ ساختگی یا آفلاین ادعا نمی‌شود.",
-            "services/OsTranslationProvider.kt + SubtitleTranslationEngineTest",
-            blocker = "هیچ موتور یا مدل ترجمه‌ای در این APK نیست؛ ترجمه فقط با ارائه‌دهندهٔ واقعی و پیکربندی‌شده ممکن است."
+            "subtitles.translation", "ترجمهٔ عصبی روی‌دستگاه", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "ترجمهٔ عصبی واقعی با ML Kit برای ۵۹ زبان از جمله فارسی؛ مدل هر جفت‌زبان با رضایت کاربر یک‌بار دانلود و سپس آفلاین اجرا می‌شود. زمان‌بندی و تعداد دیالوگ‌ها تغییر نمی‌کند.",
+            "services/MlKitTranslationProvider.kt + services/TranslationLanguages.kt + TranslationLanguagesTest",
+            dependencies = listOf("com.google.mlkit:translate")
         ),
         feature(
-            "subtitles.diarization", "تشخیص هویت گوینده", OsFeaturePillar.SUBTITLES,
-            OsFeatureStatus.UNAVAILABLE,
-            "تقسیم نوبت بر پایه سکوت وجود دارد، اما شناسایی اینکه کدام شخص صحبت کرده نیازمند مدل اثر انگشت صدا است که همراه برنامه نیست.",
-            "subtitles/SpeakerTurnSegmentation.kt (turn labels only)",
-            blocker = "مدل embedding گوینده و زمان‌اجرای آن در این مخزن نیست؛ برچسب نوبت را نباید تشخیص هویت نامید."
-        ),
-        feature(
-            "playback.hdr", "HDR فقط در صورت پشتیبانی", OsFeaturePillar.PLAYBACK,
+            "subtitles.diarization", "تشخیص هویت گوینده (MFCC + خوشه‌بندی)", OsFeaturePillar.SUBTITLES,
             OsFeatureStatus.PARTIAL,
-            "پشتیبانی HDR از پروفایل‌های واقعی MediaCodecList خوانده و گزارش می‌شود؛ رابط tone-mapping وجود ندارد.",
-            "os4/AndroidMediaCapabilityProbe.kt + MediaCapabilityReportTest"
+            "خط لولهٔ واقعی آکوستیک: MFCC از PCM، embedding آماری گوینده و خوشه‌بندی تجمعی؛ بخش‌های کوتاه یا کم‌اطمینان «نامشخص» برچسب می‌خورند. سبک‌وزن است و به‌جای مدل DNN از ویژگی‌های MFCC استفاده می‌کند.",
+            "subtitles/diarization/* + DiarizationPipelineTest + DiarizationEvaluatorTest",
+            dependencies = listOf("MediaCodec PCM decode")
+        ),
+        feature(
+            "playback.hdr", "نگاشت تن HDR با مسیر واقعی", OsFeaturePillar.PLAYBACK,
+            OsFeatureStatus.PARTIAL,
+            "سیاست واقعی: SDR بدون تبدیل، HDR روی نمایشگر HDR بدون تبدیل، و HDR روی SDR با نگاشت تن MediaCodec (API 31+) یا OpenGL؛ در نبود مسیر، SDR تقریبی با برچسب افت کیفیت. تصمیم به hdrMode واقعی Media3 Transformer وصل شده است.",
+            "feature/player/HdrToneMapping.kt + HdrToneMappingTest + services/VideoTranscoder.kt",
+            dependencies = listOf("Media3 Transformer HDR modes")
         ),
         feature(
             "library.posters", "پوستر و بندانگشتی محلی", OsFeaturePillar.LIBRARY,
@@ -292,18 +293,38 @@ object OsFeatureCatalog {
             "library/MediaFolderScanner.kt + SAF folder picker"
         ),
         feature(
-            "ecosystem.second.device", "کنترل از دستگاه دوم", OsFeaturePillar.ECOSYSTEM,
-            OsFeatureStatus.PLANNED,
-            "بدون پروتکل جفت‌سازی و سرور محلی، کنترل دستگاه دوم شبیه‌سازی نمی‌شود.",
-            "N/A",
-            blocker = "هیچ لایهٔ شبکه/جفت‌سازی و دستگاه دوم برای آزمون در این محیط نیست."
+            "ecosystem.second.device", "همگام‌سازی و کنترل دستگاه دوم", OsFeaturePillar.ECOSYSTEM,
+            OsFeatureStatus.PARTIAL,
+            "پروتکل واقعی شبکهٔ محلی: جفت‌سازی با کلید مشترک و کد تأیید، کانال AES-256-GCM با شمارندهٔ ضدبازپخش، فرمان‌های محدود و ادغام وضعیت با تشخیص تعارض؛ کشف سرویس با NSD. فرمان‌ها به پخش‌کنندهٔ واقعی وصل‌اند. QA با دو دستگاه فیزیکی هنوز انجام نشده و همگام‌سازی ابری وجود ندارد.",
+            "sync/SyncCrypto.kt + SyncProtocol.kt + SyncState.kt + LocalSyncTransport.kt + SyncDiscovery.kt + SyncCryptoTest + SyncProtocolTest",
+            dependencies = listOf("Android NSD", "JCE AES-GCM")
         ),
         feature(
-            "ecosystem.plugins", "رابط افزونه و موتور بیرونی", OsFeaturePillar.ECOSYSTEM,
-            OsFeatureStatus.PLANNED,
-            "مرکز مدل، موتورهای همراه را مدیریت می‌کند؛ بارگذاری افزونهٔ بیرونی و قرارداد پایدار آن هنوز ساخته نشده است.",
-            "N/A",
-            blocker = "بارگذاری کد بیرونی نیازمند قرارداد نسخه‌دار، امضای افزونه و آزمون امنیتی است."
+            "ecosystem.plugins", "سامانهٔ افزونهٔ امن", OsFeaturePillar.ECOSYSTEM,
+            OsFeatureStatus.PARTIAL,
+            "مانیفست نسخه‌دار با مجوزهای محدود، امضای ECDSA P-256 و فهرست کلیدهای مورد اعتماد، نصب/فعال/غیرفعال/حذف پایدار و اجرای قاعدهٔ جایگزینی محدود بدون کد دلخواه درون‌فرایندی. اجرای DEX ثالث عمداً پشتیبانی نمی‌شود.",
+            "plugin/PluginManifest.kt + PluginSignature.kt + PluginRegistry.kt + PluginRuntime.kt + plugin tests",
+            dependencies = listOf("JCE ECDSA")
+        ),
+        feature(
+            "asr.offline.vosk", "گفتار به متن آفلاین (Vosk)", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "تشخیص گفتار آفلاین واقعی با Vosk روی مدل‌های رسمی که با رضایت کاربر دانلود می‌شوند؛ Vosk فقط ASR است و ترجمه ادعا نمی‌شود.",
+            "studio/asr/VoskSpeechToTextProvider.kt + VoskModelArchive.kt"
+        ),
+        feature(
+            "search.embedding", "جست‌وجوی معنایی برداری (ONNX)", OsFeaturePillar.STUDIO,
+            OsFeatureStatus.PARTIAL,
+            "استنتاج embedding واقعی با ONNX Runtime Mobile، توکنایزر WordPiece، میانگین‌گیری با ماسک توجه و شاخص برداری پایدار؛ جست‌وجوی ترکیبی با BM25 و برچسب صریح مسیر. مدل ONNX و فایل واژگان باید به‌صورت محلی در اختیار موتور قرار گیرند؛ بدون آن‌ها مسیر واژگانی صادقانه باقی می‌ماند.",
+            "studio/embedding/* + OnnxEmbeddingEngine.kt + EmbeddingIndexTest + HybridTranscriptSearchTest",
+            dependencies = listOf("com.microsoft.onnxruntime:onnxruntime-android")
+        ),
+        feature(
+            "vision.vqa", "پرسش تصویری از ویدیو", OsFeaturePillar.STUDIO,
+            OsFeatureStatus.PARTIAL,
+            "استخراج فریم واقعی با MediaMetadataRetriever و تحلیل روی‌دستگاه با ML Kit (برچسب تصویر و متن لاتین)؛ پاسخ فقط به فریم‌های بررسی‌شده ارجاع می‌دهد. مدل چندوجهی مولد همراه برنامه نیست و OCR فارسی پشتیبانی نمی‌شود.",
+            "studio/vision/FrameSampler.kt + OnDeviceVisionQa.kt + VisionGrounding.kt + VisionGroundingTest",
+            dependencies = listOf("ML Kit image labeling", "ML Kit text recognition")
         )
     )
 

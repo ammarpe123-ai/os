@@ -48,9 +48,10 @@ class OsFeatureCatalogTest {
     }
 
     @Test
-    fun `whisper and frame understanding are not claimed as runnable`() {
+    fun `whisper is blocked while frame understanding is a real on-device partial`() {
         assertFalse(OsFeatureCatalog.find("subtitles.whisper")!!.status.isRunnable)
-        assertFalse(OsFeatureCatalog.find("assistant.frames")!!.status.isRunnable)
+        assertFalse(OsFeatureCatalog.find("subtitles.whisper")!!.blocker.isNullOrBlank())
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("assistant.frames")!!.status)
     }
 
     @Test
@@ -66,13 +67,26 @@ class OsFeatureCatalogTest {
     }
 
     @Test
+    fun `advanced engine entries reflect real implementations`() {
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.translation")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("subtitles.diarization")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("playback.hdr")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("ecosystem.second.device")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("ecosystem.plugins")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("search.embedding")!!.status)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("vision.vqa")!!.status)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("asr.offline.vosk")!!.status)
+    }
+
+    @Test
     fun `new subtitle intelligence and export entries are truthful`() {
         assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.quality")!!.status)
         assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.glossary")!!.status)
         assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.merge")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("subtitles.speaker.turns")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("studio.export.trim")!!.status)
-        assertFalse(OsFeatureCatalog.find("studio.export.conversion")!!.status.isRunnable)
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("studio.export.conversion")!!.status)
+        assertTrue(OsFeatureCatalog.find("studio.export.conversion")!!.status.isRunnable)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("ecosystem.tv")!!.status)
     }
 }

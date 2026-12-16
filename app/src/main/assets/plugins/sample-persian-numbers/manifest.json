@@ -1,0 +1,23 @@
+{
+  "id": "com.path.samples.persian_numbers",
+  "name": "نرمال‌سازی ارقام فارسی",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entryPoint": "persian_numbers",
+  "permissions": ["READ_TRANSCRIPT"],
+  "capabilities": ["subtitle.transform"],
+  "rules": [
+    { "find": "0", "replace": "۰" },
+    { "find": "1", "replace": "۱" },
+    { "find": "2", "replace": "۲" },
+    { "find": "3", "replace": "۳" },
+    { "find": "4", "replace": "۴" },
+    { "find": "5", "replace": "۵" },
+    { "find": "6", "replace": "۶" },
+    { "find": "7", "replace": "۷" },
+    { "find": "8", "replace": "۸" },
+    { "find": "9", "replace": "۹" }
+  ],
+  "author": "OS Sample",
+  "description": "ارقام لاتین زیرنویس را به ارقام فارسی تبدیل می‌کند. برای نصب باید با کلید مورد اعتماد امضا شود."
+}

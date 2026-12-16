@@ -127,3 +127,32 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `OS4.0-COMPLETION-2026-12-15.md`.
 - Completion branch: `openhands/os-4.0-completion-20261215` continues the foundation branch;
   PR #7 and its branch must stay untouched.
+
+## OS 4.1 advanced engines (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Version identity: `app-version-code = 9`, `app-version-name = 4.1.0`.
+- Translation: `services/TranslationLanguages.kt` (59 ML Kit languages incl. `fa`) and
+  `services/MlKitTranslationProvider.kt` (implements `SubtitleTranslationProvider`). Each
+  language-pair model downloads once with consent and then runs offline; cue timing is preserved.
+- Embeddings: `studio/embedding/WordPieceTokenizer.kt`, `VectorMath.kt`, `EmbeddingIndex.kt`,
+  `OnnxEmbeddingEngine.kt` (ONNX Runtime Mobile) and `HybridTranscriptSearch.kt` (vector + BM25,
+  explicitly labelled). The ONNX model and `vocab.txt` must be supplied locally.
+- Diarization: `subtitles/diarization/{MfccExtractor,SpeakerEmbedding,SpeakerClusterer,
+  DiarizationEvaluator,DiarizationPipeline,DiarizationService}.kt`. Real MFCC + agglomerative
+  clustering; low-confidence windows are labelled «نامشخص», never guessed.
+- Vision Q&A: `studio/vision/{FrameSampler,VisionGrounding,OnDeviceVisionQa,RemoteVisionQa}.kt`.
+  Real frame extraction + ML Kit labels/Latin OCR; answers cite inspected frames only. No
+  generative VLM and no Persian OCR.
+- Transcoding: `studio/TranscodePlan.kt` + `services/VideoTranscoder.kt` (Media3 Transformer) +
+  `services/TranscodeCapabilities.kt` (real `MediaCodecList` encoder probe). MP4 output only.
+- HDR: `feature/player/HdrToneMapping.kt` decision feeds `VideoTranscoder.transformerHdrMode`.
+- Sync/remote: `sync/{SyncCrypto,Pairing,SyncProtocol,SyncState,RemoteCommand,
+  LocalSyncTransport,SyncDiscovery}.kt`. Shared-secret pairing + 6-digit code, AES-256-GCM with
+  anti-replay counter, bounded commands, LWW merge with conflict detection, NSD discovery.
+  `OsAppShell` applies commands to the live player. LAN only; no cloud backend.
+- Plugins: `plugin/{PluginManifest,PluginSignature,PluginRegistry,PluginRuntime}.kt`. Versioned
+  manifest, fixed permission allowlist, ECDSA P-256 trust store, persistent lifecycle, bounded
+  declarative transform sandbox. Arbitrary DEX is intentionally not executed in-process.
+- Whisper.cpp: UNAVAILABLE — no NDK/CMake in this environment. Offline ASR ships through Vosk.
+- UI: `ui/studio/AdvancedEnginesScreen.kt` (Studio → «موتورهای پیشرفتهٔ OS 4.1»).
+- Docs: `docs/OS4.1-ADVANCED-ENGINES-2026-12-16.md`.

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
@@ -108,6 +109,7 @@ internal enum class StudioPage {
     LEARNING,
     QUALITY,
     EXPORT,
+    ADVANCED,
     CAPABILITIES,
     CAST_INFO
 }
@@ -128,7 +130,8 @@ internal fun StudioScreen(
     actions: StudioActions,
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
-    appLock: AppLockSettings = AppLockSettings.DEFAULT
+    appLock: AppLockSettings = AppLockSettings.DEFAULT,
+    onRemoteCommand: (com.path.player.sync.RemoteCommand) -> Unit = {}
 ) {
     val context = LocalContext.current
     val store = remember { StudioStore(context) }
@@ -284,6 +287,14 @@ internal fun StudioScreen(
                 onPlay = actions.onPlay,
                 onBack = { page = StudioPage.HOME }
             )
+            StudioPage.ADVANCED -> AdvancedEnginesScreen(
+                videos = selectableVideos,
+                selectedVideo = selectedVideo,
+                onSelectVideo = { selectedUri = it.uri },
+                transcripts = transcripts,
+                onRemoteCommand = onRemoteCommand,
+                onBack = { page = StudioPage.HOME }
+            )
             StudioPage.CAPABILITIES -> CapabilityMatrixScreen(
                 onBack = { page = StudioPage.HOME }
             )
@@ -390,6 +401,16 @@ private fun StudioHub(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+        item {
+            StudioFeatureCard(
+                icon = Icons.Outlined.Memory,
+                title = "موتورهای پیشرفتهٔ OS 4.1",
+                subtitle = "تفکیک گویندگان، پرسش تصویری، تبدیل ویدیو، همگام‌سازی و افزونه",
+                badge = "موتور واقعی",
+                onClick = { onOpen(StudioPage.ADVANCED) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         item {
             StudioFeatureCard(

@@ -1,0 +1,608 @@
+package com.path.player.ui.studio
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import com.path.player.designsystem.OsPalette
+import com.path.player.feature.player.HdrToneMappingPolicy
+import com.path.player.library.LibraryVideo
+import com.path.player.plugin.InstalledPlugin
+import com.path.player.plugin.PluginRegistry
+import com.path.player.plugin.PluginSandbox
+import com.path.player.services.TranscodeCapabilities
+import com.path.player.services.VideoTranscoder
+import com.path.player.studio.TranscodeRequest
+import com.path.player.studio.TranscodeVideoCodec
+import com.path.player.studio.VideoTranscript
+import com.path.player.studio.vision.FrameSampler
+import com.path.player.studio.vision.OnDeviceVisionQa
+import com.path.player.subtitles.SubtitleCue
+import com.path.player.subtitles.diarization.DiarizationOptions
+import com.path.player.subtitles.diarization.DiarizationService
+import com.path.player.sync.LocalSyncClient
+import com.path.player.sync.LocalSyncHost
+import com.path.player.sync.PairingSecret
+import com.path.player.sync.RemoteCommand
+import com.path.player.sync.RemoteCommandType
+import com.path.player.sync.SyncDiscovery
+import com.path.player.sync.SyncSettingsSnapshot
+import com.path.player.ui.components.OsSectionCard
+import com.path.player.ui.components.OsStatusPill
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * Consolidated surface for the advanced OS 4.0 engines. Each section calls a real runtime; nothing
+ * here fabricates a result. Features that need an installed model or a physical device state that
+ * truthfully instead of pretending.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+internal fun AdvancedEnginesScreen(
+    videos: List<LibraryVideo>,
+    selectedVideo: LibraryVideo?,
+    onSelectVideo: (LibraryVideo) -> Unit,
+    transcripts: Map<String, VideoTranscript>,
+    onRemoteCommand: (RemoteCommand) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selected by remember(selectedVideo) { mutableStateOf(selectedVideo) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onBack) { Text("بازگشت", color = OsPalette.textPrimary) }
+                OsStatusPill("موتورهای پیشرفتهٔ OS 4.1")
+            }
+        }
+        item { Text("ویدیوی کاری", color = OsPalette.textPrimary) }
+        items(videos.take(40)) { video ->
+            OutlinedButton(
+                onClick = { selected = video; onSelectVideo(video) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    (if (selected?.uri == video.uri) "◉ " else "○ ") + video.displayName,
+                    color = OsPalette.textPrimary
+                )
+            }
+        }
+
+        item { DiarizationCard(context, selected, transcripts) }
+        item { VisionQaCard(context, selected) }
+        item { TranscodeCard(context, selected) }
+        item { SyncCard(context, onRemoteCommand) }
+        item { PluginCard(context) }
+        item { HdrStatusCard(context, selected) }
+        item { EmbeddingStatusCard() }
+    }
+}
+
+@Composable
+private fun DiarizationCard(
+    context: Context,
+    video: LibraryVideo?,
+    transcripts: Map<String, VideoTranscript>
+) {
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    OsSectionCard(
+        title = "تفکیک گویندگان (Diarization)",
+        subtitle = "MFCC + خوشه‌بندی هویتی روی صدای واقعی؛ برچسب «نامشخص» به‌جای حدس."
+    ) {
+        Text("بر پایهٔ زیرنویس ذخیره‌شده و پنجره‌های ۱٫۵ ثانیه‌ای صدا.", color = OsPalette.textMuted)
+        Button(
+            onClick = {
+                val target = video ?: run { error = "ابتدا یک ویدیو انتخاب کن."; return@Button }
+                val transcript = transcripts[target.uri]
+                    ?: run { error = "برای این ویدیو زیرنویس/رونوشت ذخیره نشده است."; return@Button }
+                running = true; error = null; status = null
+                scope.launch {
+                    try {
+                        val cues = transcript.cues.map { SubtitleCue(it.startMs, it.endMs, it.text) }
+                        val result = DiarizationService.analyze(
+                            context = context,
+                            uri = Uri.parse(target.uri),
+                            cues = cues,
+                            options = DiarizationOptions()
+                        )
+                        status = buildString {
+                            append("گویندگان شناسایی‌شده: ${result.report.speakerCount}\n")
+                            append("بخش‌های نامشخص: ${result.report.unknownSegments}\n")
+                            if (result.truncated) append("توجه: تحلیل برای کنترل حافظه محدود شد.\n")
+                            append("نمونهٔ نسبت‌دهی دیالوگ‌ها:\n")
+                            result.cueSpeakers.take(12).forEachIndexed { index, speaker ->
+                                val cue = transcript.cues.getOrNull(index) ?: return@forEachIndexed
+                                append("• ${cue.text.take(40)} → ")
+                                append(if (speaker < 0) "نامشخص" else "گویندهٔ ${speaker + 1}")
+                                append("\n")
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "تحلیل گویندگان ناموفق بود."
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = !running,
+            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
+        ) { Text(if (running) "در حال تحلیل…" else "تحلیل گویندگان") }
+        status?.let { Text(it, color = OsPalette.success) }
+        error?.let { Text(it, color = OsPalette.error) }
+    }
+}
+
+@Composable
+private fun VisionQaCard(context: Context, video: LibraryVideo?) {
+    val scope = rememberCoroutineScope()
+    var question by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    var answer by remember { mutableStateOf<String?>(null) }
+    var disclaimer by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    OsSectionCard(
+        title = "پرسش تصویری از ویدیو",
+        subtitle = "استخراج فریم واقعی + برچسب/متن روی‌دستگاه؛ پاسخ فقط به فریم‌های بررسی‌شده ارجاع می‌دهد."
+    ) {
+        OutlinedTextField(
+            value = question,
+            onValueChange = { question = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("پرسش (فارسی یا انگلیسی)") },
+            singleLine = true
+        )
+        Button(
+            onClick = {
+                val target = video ?: run { error = "ابتدا یک ویدیو انتخاب کن."; return@Button }
+                if (question.isBlank()) { error = "پرسش را بنویس."; return@Button }
+                running = true; error = null; answer = null; disclaimer = null
+                scope.launch {
+                    try {
+                        val uri = Uri.parse(target.uri)
+                        val duration = withContext(Dispatchers.IO) { FrameSampler.durationMs(context, uri) }
+                        val timestamps = FrameSampler.evenTimestamps(duration, 6)
+                        if (timestamps.isEmpty()) { error = "مدت ویدیو قابل خواندن نبود."; return@launch }
+                        val result = OnDeviceVisionQa.answer(context, uri, question, timestamps)
+                        answer = result.answerText
+                        disclaimer = result.disclaimer
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "تحلیل تصویری ناموفق بود."
+                    } finally {
+                        running = false
+                    }
+                }
+            },
+            enabled = !running,
+            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
+        ) { Text(if (running) "در حال بررسی فریم‌ها…" else "پرسش از تصویر") }
+        answer?.let { Text(it, color = OsPalette.textPrimary) }
+        disclaimer?.let { Text(it, color = OsPalette.textMuted) }
+        error?.let { Text(it, color = OsPalette.error) }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun TranscodeCard(context: Context, video: LibraryVideo?) {
+    val scope = rememberCoroutineScope()
+    var presetIndex by remember { mutableStateOf(0) }
+    var running by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val capability = remember { TranscodeCapabilities.probe() }
+    val presets = listOf(
+        "H.264 • 720p" to (TranscodeVideoCodec.H264 to 1280),
+        "H.264 • 1080p" to (TranscodeVideoCodec.H264 to 1920),
+        "HEVC • حفظ رزولوشن" to (TranscodeVideoCodec.HEVC to null)
+    )
+    var pendingVideo by remember { mutableStateOf<LibraryVideo?>(null) }
+    var pendingRequest by remember { mutableStateOf<TranscodeRequest?>(null) }
+    val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
+        val target = pendingVideo
+        val request = pendingRequest
+        if (outputUri == null || target == null || request == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val temp = File(context.cacheDir, "transcode-${System.currentTimeMillis()}.mp4")
+                val transcoded = VideoTranscoder.transcode(
+                    context = context,
+                    source = Uri.parse(target.uri),
+                    request = request,
+                    output = temp,
+                    capability = capability,
+                    onProgress = { progress = it }
+                )
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(outputUri)?.use { out ->
+                        temp.inputStream().use { it.copyTo(out) }
+                    } ?: throw IllegalStateException("نوشتن فایل خروجی ممکن نشد.")
+                    temp.delete()
+                }
+                result = "خروجی ساخته شد: ${transcoded.width}×${transcoded.height}، " +
+                    "${transcoded.sizeBytes / 1024 / 1024} مگابایت، کدک ${transcoded.videoMime}"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "تبدیل ویدیو ناموفق بود."
+            } finally {
+                running = false
+            }
+        }
+    }
+    OsSectionCard(
+        title = "تبدیل و فشرده‌سازی ویدیو",
+        subtitle = "رمزگشایی و رمزگذاری واقعی با Media3 Transformer (نه فقط remux)."
+    ) {
+        presets.forEachIndexed { index, (label, _) ->
+            OutlinedButton(
+                onClick = { presetIndex = index },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text((if (presetIndex == index) "◉ " else "○ ") + label, color = OsPalette.textPrimary) }
+        }
+        Button(
+            onClick = {
+                val target = video ?: run { error = "ابتدا یک ویدیو انتخاب کن."; return@Button }
+                val (codec, longEdge) = presets[presetIndex].second
+                val meta = readMetadata(context, Uri.parse(target.uri))
+                if (meta == null) { error = "فرادادهٔ ویدیو قابل خواندن نبود."; return@Button }
+                val request = runCatching {
+                    TranscodeRequest(
+                        sourceDurationMs = meta.durationMs,
+                        sourceWidth = meta.width,
+                        sourceHeight = meta.height,
+                        videoCodec = codec,
+                        targetLongEdge = longEdge
+                    )
+                }.getOrElse { error = it.message; return@Button }
+                if (!capability.isSupported(request)) {
+                    error = "این دستگاه رمزگذار ${codec.label} را ارائه نمی‌دهد."
+                    return@Button
+                }
+                pendingVideo = target; pendingRequest = request
+                createDocument.launch("${target.displayName.substringBeforeLast('.')}-${codec.extension}.mp4")
+            },
+            enabled = !running,
+            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
+        ) { Text(if (running) "در حال تبدیل… ${(progress * 100).toInt()}٪" else "شروع تبدیل") }
+        Text("رمزگذارهای این دستگاه: ${capability.videoCodecs.joinToString { it.label }}", color = OsPalette.textMuted)
+        result?.let { Text(it, color = OsPalette.success) }
+        error?.let { Text(it, color = OsPalette.error) }
+    }
+}
+
+@Composable
+private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var host by remember { mutableStateOf<LocalSyncHost?>(null) }
+    var discovery by remember { mutableStateOf<SyncDiscovery?>(null) }
+    var secret by remember { mutableStateOf<PairingSecret?>(null) }
+    var port by remember { mutableStateOf(0) }
+    var lastCommand by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    var joinAddress by remember { mutableStateOf("") }
+    var joinPort by remember { mutableStateOf("") }
+    var joinSecret by remember { mutableStateOf("") }
+    var client by remember { mutableStateOf<LocalSyncClient?>(null) }
+    var joinStatus by remember { mutableStateOf<String?>(null) }
+
+    OsSectionCard(
+        title = "همگام‌سازی و کنترل دستگاه دوم",
+        subtitle = "جفت‌سازی با کلید مشترک، کانال AES-256-GCM و فرمان‌های محدود در شبکهٔ محلی."
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    val newSecret = PairingSecret.generate()
+                    val deviceId = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                        ?: "os-device"
+                    val newHost = LocalSyncHost(
+                        secret = newSecret,
+                        deviceId = deviceId,
+                        deviceName = "OS Player",
+                        initialState = {
+                            SyncSettingsSnapshot(
+                                version = System.currentTimeMillis(),
+                                updatedAtMs = System.currentTimeMillis(),
+                                payload = "{}"
+                            )
+                        },
+                        onCommand = {
+                            lastCommand = it.type.label()
+                            onRemoteCommand(it)
+                        },
+                        onState = { }
+                    )
+                    try {
+                        port = newHost.start()
+                        host = newHost
+                        secret = newSecret
+                        discovery = SyncDiscovery(context, serviceResolved = {}).also {
+                            it.register(port, "OS Player")
+                        }
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "راه‌اندازی میزبان ناموفق بود."
+                        newHost.close()
+                    }
+                },
+                enabled = host == null,
+                colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
+            ) { Text("شروع میزبان") }
+            OutlinedButton(
+                onClick = {
+                    host?.close(); host = null
+                    discovery?.close(); discovery = null
+                    secret = null; port = 0
+                },
+                enabled = host != null
+            ) { Text("توقف", color = OsPalette.textPrimary) }
+        }
+        if (host != null) {
+            Text("پورت: $port", color = OsPalette.textPrimary)
+            secret?.let {
+                Text("کد تأیید جفت‌سازی: ${it.displayCode()}", color = OsPalette.success)
+                Text("کلید جفت‌سازی (فقط برای دستگاه دوم):", color = OsPalette.textMuted)
+                Text(it.exportBase64(), color = OsPalette.textPrimary)
+            }
+            lastCommand?.let { Text("آخرین فرمان دریافتی: $it", color = OsPalette.textMuted) }
+        }
+
+        Text("اتصال به میزبان", color = OsPalette.textPrimary)
+        OutlinedTextField(joinAddress, { joinAddress = it }, label = { Text("نشانی میزبان") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(joinPort, { joinPort = it }, label = { Text("پورت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(joinSecret, { joinSecret = it }, label = { Text("کلید جفت‌سازی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        try {
+                            val parsedSecret = PairingSecret.importBase64(joinSecret.trim())
+                            val newClient = LocalSyncClient(
+                                secret = parsedSecret,
+                                deviceId = "os-remote-${System.currentTimeMillis()}",
+                                deviceName = "OS Remote",
+                                hostAddress = joinAddress.trim(),
+                                port = joinPort.trim().toInt()
+                            )
+                            withContext(Dispatchers.IO) { newClient.connect() }
+                            client = newClient
+                            joinStatus = "متصل شد"
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            joinStatus = failure.message ?: "اتصال ناموفق بود."
+                        }
+                    }
+                },
+                enabled = client == null,
+                colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
+            ) { Text("اتصال") }
+            OutlinedButton(onClick = { client?.close(); client = null; joinStatus = null }) {
+                Text("قطع", color = OsPalette.textPrimary)
+            }
+        }
+        joinStatus?.let { Text(it, color = OsPalette.textMuted) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                RemoteCommandType.PLAY to "پخش",
+                RemoteCommandType.PAUSE to "توقف",
+                RemoteCommandType.SEEK_TO to "جلو",
+                RemoteCommandType.NEXT to "بعدی"
+            ).forEach { (type, label) ->
+                OutlinedButton(
+                    onClick = {
+                        val active = client ?: return@OutlinedButton
+                        val value = if (type == RemoteCommandType.SEEK_TO) 30_000.0 else null
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { active.sendCommand(RemoteCommand(type, value)) }
+                        }
+                    },
+                    enabled = client != null
+                ) { Text(label, color = OsPalette.textPrimary) }
+            }
+        }
+        error?.let { Text(it, color = OsPalette.error) }
+    }
+}
+
+@Composable
+private fun PluginCard(context: Context) {
+    val preferences = remember { context.getSharedPreferences("os_plugins", Context.MODE_PRIVATE) }
+    var trustedKeys by remember {
+        mutableStateOf(preferences.getString("trusted_keys", "").orEmpty().split(',').filter { it.isNotBlank() }.toSet())
+    }
+    var keyInput by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    val registry = remember(trustedKeys) {
+        PluginRegistry(File(context.filesDir, "os_plugins/registry.json"), trustedKeys)
+    }
+    var plugins by remember(registry) { mutableStateOf(registry.installed()) }
+    fun refresh() { plugins = registry.installed() }
+
+    val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val bundle = context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+        if (bundle.isNullOrBlank()) { message = "بستهٔ افزونه خالی است."; return@rememberLauncherForActivityResult }
+        try {
+            val json = JSONObject(bundle)
+            registry.install(
+                manifestBytes = json.getString("manifest").toByteArray(),
+                signatureBase64 = json.getString("signature"),
+                publicKeyBase64 = json.getString("publicKey")
+            )
+            message = "افزونه نصب شد؛ برای اجرا باید فعال شود."
+            refresh()
+        } catch (failure: Exception) {
+            message = failure.message ?: "نصب افزونه ناموفق بود."
+        }
+    }
+
+    OsSectionCard(
+        title = "افزونه‌ها (Plugin System)",
+        subtitle = "مانیفست نسخه‌دار، مجوز محدود، امضای ECDSA و اجرای قاعدهٔ محدود بدون کد دلخواه درون‌فرایندی."
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = keyInput,
+                onValueChange = { keyInput = it },
+                label = { Text("کلید عمومی مورد اعتماد (Base64)") },
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            Button(onClick = {
+                val key = keyInput.trim()
+                if (key.isNotBlank()) {
+                    val updated = trustedKeys + key
+                    trustedKeys = updated
+                    preferences.edit().putString("trusted_keys", updated.joinToString(",")).apply()
+                    keyInput = ""
+                    message = "کلید به فهرست اعتماد افزوده شد."
+                }
+            }, colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)) {
+                Text("افزودن")
+            }
+        }
+        Button(onClick = { openDocument.launch(arrayOf("application/json", "*/*")) }) {
+            Text("نصب بستهٔ امضاشده (.json)", color = OsPalette.onAccent)
+        }
+        Text("افزونه‌های نصب‌شده: ${plugins.size}", color = OsPalette.textPrimary)
+        plugins.forEach { plugin ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "${plugin.manifest.name} (${plugin.manifest.version})",
+                    color = OsPalette.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(onClick = {
+                    registry.setEnabled(plugin.manifest.id, !plugin.isEnabled)
+                    refresh()
+                }) { Text(if (plugin.isEnabled) "غیرفعال" else "فعال", color = OsPalette.textPrimary) }
+                OutlinedButton(onClick = { registry.remove(plugin.manifest.id); refresh() }) {
+                    Text("حذف", color = OsPalette.error)
+                }
+            }
+        }
+        message?.let { Text(it, color = OsPalette.textMuted) }
+        Text(
+            "اجرای افزونه فقط به قواعد جایگزینی محدود است؛ کد دلخواه اجرا نمی‌شود (${PluginSandbox.MAX_INPUT_CHARS} نویسه سقف ورودی).",
+            color = OsPalette.textMuted
+        )
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun HdrStatusCard(context: Context, video: LibraryVideo?) {
+    var decision by remember(video) { mutableStateOf<String?>(null) }
+    OsSectionCard(
+        title = "نگاشت تن HDR",
+        subtitle = "تصمیم واقعی بر پایهٔ HDR بودن منبع و توان نمایشگر؛ بدون ادعای پشتیبانی عمومی."
+    ) {
+        Button(onClick = {
+            val target = video ?: run { decision = "ابتدا یک ویدیو انتخاب کن."; return@Button }
+            val uri = Uri.parse(target.uri)
+            val isHdr = runCatching { VideoTranscoder.isHdrSource(context, uri) }.getOrDefault(false)
+            val displayHdr = runCatching {
+                val manager = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+                val display = manager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
+            }.getOrDefault(false)
+            val result = HdrToneMappingPolicy.decide(
+                sourceIsHdr = isHdr,
+                displayHdrSupported = displayHdr,
+                apiLevel = android.os.Build.VERSION.SDK_INT,
+                codecToneMapSupported = false
+            )
+            decision = "${result.strategy.label}\n${result.reason}"
+        }, colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)) {
+            Text("بررسی وضعیت HDR")
+        }
+        decision?.let { Text(it, color = OsPalette.textPrimary) }
+    }
+}
+
+@Composable
+private fun EmbeddingStatusCard() {
+    OsSectionCard(
+        title = "جست‌وجوی معنایی برداری",
+        subtitle = "ONNX Runtime + توکنایزر WordPiece + شاخص برداری پایدار؛ مدل و واژگان باید محلی تأمین شوند."
+    ) {
+        Text(
+            "اگر مدل embedding نصب نشده باشد، جست‌وجو به‌صورت واژگانی (BM25) و با برچسب صریح انجام می‌شود؛ " +
+                "هیچ نتیجهٔ «معنایی» جعلی نمایش داده نمی‌شود.",
+            color = OsPalette.textMuted
+        )
+    }
+}
+
+private fun RemoteCommandType.label(): String = when (this) {
+    RemoteCommandType.PLAY -> "پخش"
+    RemoteCommandType.PAUSE -> "توقف"
+    RemoteCommandType.SEEK_TO -> "جابه‌جایی"
+    RemoteCommandType.SET_VOLUME -> "صدا"
+    RemoteCommandType.SET_SPEED -> "سرعت"
+    RemoteCommandType.NEXT -> "بعدی"
+    RemoteCommandType.PREVIOUS -> "قبلی"
+    RemoteCommandType.STOP -> "پایان"
+}
+
+private data class MediaMeta(val durationMs: Long, val width: Int, val height: Int)
+
+private fun readMetadata(context: Context, uri: Uri): MediaMeta? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+        val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
+        val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
+        if (duration <= 0L || width <= 0 || height <= 0) null else MediaMeta(duration, width, height)
+    } catch (error: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}

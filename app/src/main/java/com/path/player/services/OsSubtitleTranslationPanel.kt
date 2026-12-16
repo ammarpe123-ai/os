@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -50,6 +51,7 @@ fun OsSubtitleTranslationPanel(
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("os_translation", android.content.Context.MODE_PRIVATE) }
     var serverUrl by remember { mutableStateOf(preferences.getString("base_url", "") ?: "") }
+    var useOnDevice by remember { mutableStateOf(preferences.getBoolean("on_device", true)) }
     var sourceLanguage by remember { mutableStateOf("en") }
     var targetLanguage by remember { mutableStateOf("fa") }
     var isTranslating by remember { mutableStateOf(false) }
@@ -69,10 +71,22 @@ fun OsSubtitleTranslationPanel(
         ) {
             Text("ترجمهٔ هوشمند زیرنویس", color = OsPalette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(
-                "ترجمه از طریق سرور OS انجام می‌شود؛ کلید سرویس ترجمه داخل برنامه قرار نمی‌گیرد.",
+                if (useOnDevice) {
+                    "ترجمهٔ عصبی روی دستگاه با ML Kit؛ مدل هر جفت‌زبان یک‌بار با اجازهٔ تو دانلود می‌شود و سپس آفلاین اجرا می‌شود. متن زیرنویس به سرور OS فرستاده نمی‌شود."
+                } else {
+                    "ترجمه از طریق سرور شخصی OS انجام می‌شود؛ کلید سرویس داخل برنامه قرار نمی‌گیرد."
+                },
                 color = OsPalette.textMuted, fontSize = 10.sp
             )
-            OutlinedTextField(
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { useOnDevice = true; translated = null }) {
+                    Text("روی دستگاه (آفلاین)", color = OsPalette.textPrimary, fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { useOnDevice = false; translated = null }) {
+                    Text("سرور شخصی", color = OsPalette.textPrimary, fontSize = 11.sp)
+                }
+            }
+            if (!useOnDevice) OutlinedTextField(
                 value = serverUrl,
                 onValueChange = { serverUrl = it; translated = null },
                 modifier = Modifier.fillMaxWidth(),
@@ -117,7 +131,7 @@ fun OsSubtitleTranslationPanel(
                     isTranslating = true
                     error = null
                     translated = null
-                    preferences.edit().putString("base_url", serverUrl.trim()).apply()
+                    preferences.edit().putString("base_url", serverUrl.trim()).putBoolean("on_device", useOnDevice).apply()
                     scope.launch {
                         try {
                             val result = withContext(Dispatchers.IO) {
@@ -143,7 +157,7 @@ fun OsSubtitleTranslationPanel(
                                     output.toByteArray()
                                 }
                                 val sourceText = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
-                                val provider = OsTranslationProvider(serverUrl)
+                                val provider: SubtitleTranslationProvider = if (useOnDevice) MlKitTranslationProvider(context) else OsTranslationProvider(serverUrl)
                                 val pipeline = SubtitleTranslationPipeline(provider)
                                 val output = pipeline.translate(sourceText, format, sourceLanguage, targetLanguage)
                                 val suffix = if (format == SubtitleFormat.WEBVTT) "vtt" else "srt"
@@ -160,7 +174,7 @@ fun OsSubtitleTranslationPanel(
                         }
                     }
                 },
-                enabled = !isTranslating && sourceUri != null && serverUrl.isNotBlank(),
+                enabled = !isTranslating && sourceUri != null && (useOnDevice || serverUrl.isNotBlank()),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(13.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)

@@ -364,7 +364,26 @@ private fun OsDestinationContent(
                 playerUi = playerUi,
                 actions = studioActions,
                 experienceMode = experienceMode,
-                appLock = appLock
+                appLock = appLock,
+                onRemoteCommand = { command ->
+                    player?.let { p ->
+                        when (command.type) {
+                            com.path.player.sync.RemoteCommandType.PLAY -> p.play()
+                            com.path.player.sync.RemoteCommandType.PAUSE -> p.pause()
+                            com.path.player.sync.RemoteCommandType.STOP -> p.stop()
+                            com.path.player.sync.RemoteCommandType.SEEK_TO ->
+                                command.value?.let { p.seekTo(it.toLong()) }
+                            com.path.player.sync.RemoteCommandType.SET_VOLUME ->
+                                command.value?.let { p.volume = it.toFloat() }
+                            com.path.player.sync.RemoteCommandType.SET_SPEED ->
+                                command.value?.let { p.setPlaybackSpeed(it.toFloat()) }
+                            com.path.player.sync.RemoteCommandType.NEXT ->
+                                if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+                            com.path.player.sync.RemoteCommandType.PREVIOUS ->
+                                if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
+                        }
+                    }
+                }
             )
 
             OsMainDestination.LIBRARY -> LibraryScreen(
