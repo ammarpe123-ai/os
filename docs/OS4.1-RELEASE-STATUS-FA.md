@@ -107,10 +107,12 @@ APK دیباگ را روی دستگاه اندروید ۸٫۰ یا بالاتر 
 
 ### بسته‌های ساخته‌شده
 
+این فایل‌ها توسط GitHub Actions از همین commit ساخته و در GitHub Release منتشر شده‌اند.
+
 | فایل | اندازه | SHA-256 | امضا |
 |---|---|---|---|
-| `os-player-4.1.0-debug.apk` | حدود ۱۷۲ مگابایت | `9923cf4bc79a751ce08fc08814a7a608e95478e9631d9f0ef907a56c011ea7e1` | debug-signed |
-| `os-player-4.1.0-release-unsigned.apk` | حدود ۱۶۳ مگابایت | `8fec3d673c936fa9264534d8b44a68f0bb9be53d524c108bf92c93cdfbc0a052` | بدون امضا |
+| `os-player-4.1.0-debug.apk` | ۱۷۰٫۵ مبی‌بایت | `53d6302785b10f9d4e1e4c381360d9a30515406c5194eae5305216c9e933f0fd` | debug-signed |
+| `os-player-4.1.0-release-unsigned.apk` | ۱۶۲٫۳ مبی‌بایت | `097a5b68c9cfcd6e967e50d7956d9d8401a0b0b395094ac123cd3c346eea96bb` | بدون امضا |
 
 نام بسته `com.path.player`، نسخه `4.1.0` (کد `9`)، `minSdk 26`، `targetSdk 36`،
 معماری‌های `arm64-v8a` و `armeabi-v7a`.
