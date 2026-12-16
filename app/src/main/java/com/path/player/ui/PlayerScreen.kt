@@ -610,28 +610,44 @@ private fun CompactNowPlaying(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    ui.displayName,
-                    color = OsPalette.textPrimary,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    Brush.horizontalGradient(listOf(OsPalette.accentContainer, OsPalette.card))
                 )
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "AURORA PLAYBACK",
+                        color = OsPalette.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        ui.displayName,
+                        color = OsPalette.textPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        ui.sourceDescription,
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
-                    ui.sourceDescription,
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    OsBidiText.clockPair(ui.playback.positionMs, ui.playback.durationMs),
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
-            Text(
-                OsBidiText.clockPair(ui.playback.positionMs, ui.playback.durationMs),
-                color = OsPalette.textSecondary,
-                style = MaterialTheme.typography.labelSmall
-            )
         }
         OutlinedButton(
             onClick = onCreateSubtitles,
@@ -659,15 +675,15 @@ private fun CompactNowPlaying(
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ToolTile(Icons.Outlined.Speed, "سرعت", { onOpenSheet(PlayerSheetKind.SPEED) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Audiotrack, "ترک‌ها", { onOpenSheet(PlayerSheetKind.TRACKS) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Subtitles, "زیرنویس", { onOpenSheet(PlayerSheetKind.SUBTITLES) }, Modifier.weight(1f))
-            ToolTile(Icons.AutoMirrored.Outlined.VolumeUp, "صدا", { onOpenSheet(PlayerSheetKind.AUDIO) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Bedtime, "خواب", { onOpenSheet(PlayerSheetKind.SLEEP) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Info, "جزئیات", { onOpenSheet(PlayerSheetKind.DETAILS) }, Modifier.weight(1f))
+            ToolTile(Icons.Outlined.Speed, "سرعت", { onOpenSheet(PlayerSheetKind.SPEED) }, Modifier.width(82.dp))
+            ToolTile(Icons.Outlined.Audiotrack, "ترک‌ها", { onOpenSheet(PlayerSheetKind.TRACKS) }, Modifier.width(82.dp))
+            ToolTile(Icons.Outlined.Subtitles, "زیرنویس", { onOpenSheet(PlayerSheetKind.SUBTITLES) }, Modifier.width(82.dp))
+            ToolTile(Icons.AutoMirrored.Outlined.VolumeUp, "صدا", { onOpenSheet(PlayerSheetKind.AUDIO) }, Modifier.width(82.dp))
+            ToolTile(Icons.Outlined.Bedtime, "خواب", { onOpenSheet(PlayerSheetKind.SLEEP) }, Modifier.width(82.dp))
+            ToolTile(Icons.Outlined.Info, "جزئیات", { onOpenSheet(PlayerSheetKind.DETAILS) }, Modifier.width(82.dp))
         }
     }
 }

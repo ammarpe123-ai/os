@@ -141,11 +141,10 @@ object OsFeatureCatalog {
             "studio/AiProviders.kt + TranscriptInsights"
         ),
         feature(
-            "assistant.semantic.search", "جست‌وجوی معنایی ترکیبی", OsFeaturePillar.ASSISTANT,
-            OsFeatureStatus.PARTIAL,
-            "مسیر برداری واقعی با ONNX Runtime و مدل محلی، در ترکیب با BM25؛ بدون مدل، فقط مسیر واژگانی با برچسب صریح اجرا می‌شود.",
-            "studio/embedding/HybridTranscriptSearch.kt + HybridTranscriptSearchTest + studio/SemanticTranscriptSearch.kt",
-            dependencies = listOf("onnxruntime-android")
+            "assistant.semantic.search", "جست‌وجوی معنایی (واژگانی)", OsFeaturePillar.ASSISTANT,
+            OsFeatureStatus.IMPLEMENTED,
+            "جست‌وجوی زندهٔ زیرنویس به‌صورت واژگانی BM25 با تلورانس یک‌ویرایشی اجرا می‌شود و در رابط کاربری صریحاً «واژگانی» برچسب می‌خورد؛ مسیر برداری به جست‌وجوی زنده متصل نیست.",
+            "studio/SemanticTranscriptSearch.kt + SemanticTranscriptSearchTest"
         ),
         feature(
             "assistant.frames", "درک فریم تصویری (روی‌دستگاه)", OsFeaturePillar.ASSISTANT,
@@ -314,9 +313,10 @@ object OsFeatureCatalog {
         ),
         feature(
             "search.embedding", "جست‌وجوی معنایی برداری (ONNX)", OsFeaturePillar.STUDIO,
-            OsFeatureStatus.PARTIAL,
-            "استنتاج embedding واقعی با ONNX Runtime Mobile، توکنایزر WordPiece، میانگین‌گیری با ماسک توجه و شاخص برداری پایدار؛ جست‌وجوی ترکیبی با BM25 و برچسب صریح مسیر. مدل ONNX و فایل واژگان باید به‌صورت محلی در اختیار موتور قرار گیرند؛ بدون آن‌ها مسیر واژگانی صادقانه باقی می‌ماند.",
+            OsFeatureStatus.UNAVAILABLE,
+            "موتور embedding (ONNX Runtime + WordPiece + شاخص برداری) واقعی و آزمون‌شده است، اما مدل ONNX و فایل واژگان همراه برنامه نیستند، هیچ مسیر نصب درون‌برنامه‌ای برای آن‌ها وجود ندارد و موتور برداری به جست‌وجوی زنده متصل نشده است. جست‌وجوی زنده فقط واژگانی (BM25) با برچسب صریح است.",
             "studio/embedding/* + OnnxEmbeddingEngine.kt + EmbeddingIndexTest + HybridTranscriptSearchTest",
+            blocker = "مدل embedding و vocab.txt همراه برنامه نیستند و مسیر نصب/اتصال درون‌برنامه‌ای ندارند؛ بنابراین حالت برداری در برنامهٔ فعلی اجرا نمی‌شود.",
             dependencies = listOf("com.microsoft.onnxruntime:onnxruntime-android")
         ),
         feature(

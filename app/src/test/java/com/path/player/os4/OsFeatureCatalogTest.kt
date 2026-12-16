@@ -73,7 +73,9 @@ class OsFeatureCatalogTest {
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("playback.hdr")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("ecosystem.second.device")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("ecosystem.plugins")!!.status)
-        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("search.embedding")!!.status)
+        assertEquals(OsFeatureStatus.UNAVAILABLE, OsFeatureCatalog.find("search.embedding")!!.status)
+        assertFalse(OsFeatureCatalog.find("search.embedding")!!.blocker.isNullOrBlank())
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("assistant.semantic.search")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("vision.vqa")!!.status)
         assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("asr.offline.vosk")!!.status)
     }

@@ -278,6 +278,8 @@ class StudioStore(context: Context) {
         put("updatedAtMs", transcript.updatedAtMs)
         transcript.providerId?.let { put("providerId", it) }
         transcript.modelId?.let { put("modelId", it) }
+        transcript.translatedFrom?.let { put("translatedFrom", it) }
+        transcript.translationProviderId?.let { put("translationProviderId", it) }
         put("cues", JSONArray().apply {
             transcript.cues.forEach { cue ->
                 put(JSONObject().apply {
@@ -316,7 +318,9 @@ class StudioStore(context: Context) {
                 .getOrDefault(TranscriptSource.IMPORTED),
             updatedAtMs = root.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
             providerId = root.optStringOrNull("providerId"),
-            modelId = root.optStringOrNull("modelId")
+            modelId = root.optStringOrNull("modelId"),
+            translatedFrom = root.optStringOrNull("translatedFrom"),
+            translationProviderId = root.optStringOrNull("translationProviderId")
         )
     }
 

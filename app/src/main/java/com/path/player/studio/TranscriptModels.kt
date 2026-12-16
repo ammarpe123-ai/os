@@ -43,7 +43,11 @@ data class VideoTranscript(
     /** ASR engine that produced this transcript, when known. */
     val providerId: String? = null,
     /** Installed model identifier that produced this transcript, when known. */
-    val modelId: String? = null
+    val modelId: String? = null,
+    /** Source language this transcript was machine-translated from, when it was translated. */
+    val translatedFrom: String? = null,
+    /** Translation provider that produced the displayed text, when it was translated. */
+    val translationProviderId: String? = null
 ) {
     init {
         require(mediaUri.isNotBlank()) { "Transcript media URI cannot be blank." }
@@ -76,7 +80,9 @@ data class VideoTranscript(
             rawCues: List<SubtitleCue> = cues,
             cueConfidence: List<Float?> = emptyList(),
             providerId: String? = null,
-            modelId: String? = null
+            modelId: String? = null,
+            translatedFrom: String? = null,
+            translationProviderId: String? = null
         ): VideoTranscript {
             require(rawCues.size == cues.size) { "Raw and normalized cues must align." }
             require(cueConfidence.isEmpty() || cueConfidence.size == cues.size) {
@@ -98,7 +104,9 @@ data class VideoTranscript(
                 source = source,
                 updatedAtMs = updatedAtMs,
                 providerId = providerId,
-                modelId = modelId
+                modelId = modelId,
+                translatedFrom = translatedFrom,
+                translationProviderId = translationProviderId
             )
         }
     }

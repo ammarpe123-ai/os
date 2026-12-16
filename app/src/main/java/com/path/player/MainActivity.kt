@@ -2039,21 +2039,30 @@ private fun OsPlayerApp(
         val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
         coroutineScope.launch {
             try {
-                val transcript = withContext(Dispatchers.IO) { studioStore.transcript(mediaUri) }
+                // Prefer the SRT the transcription service already wrote: re-saving would
+                // create a duplicate revision and lose the translated display name.
                 val attached = withContext(Dispatchers.IO) {
-                    if (transcript != null && transcript.isUsable) {
-                        val engineName = transcript.providerId
-                            ?.let { id -> AsrEngineId.entries.firstOrNull { it.providerId == id }?.displayName }
-                            ?: "Vosk"
-                        subtitleAttachments.saveCues(
-                            mediaUri = mediaUri,
-                            cues = transcript.toSubtitleCues(),
-                            format = SubtitleFormat.SRT,
-                            displayName = "زیرنویس خودکار ($engineName)",
-                            languageTag = transcript.languageTag
-                        )
-                    } else {
-                        subtitleAttachments.load(mediaUri)
+                    subtitleAttachments.load(mediaUri) ?: run {
+                        val transcript = studioStore.transcript(mediaUri)
+                        if (transcript != null && transcript.isUsable) {
+                            val engineName = transcript.providerId
+                                ?.let { id -> AsrEngineId.entries.firstOrNull { it.providerId == id }?.displayName }
+                                ?: "Vosk"
+                            val displayName = if (transcript.translatedFrom != null) {
+                                "زیرنویس ترجمه‌شده (${transcript.translatedFrom}→${transcript.languageTag})"
+                            } else {
+                                "زیرنویس خودکار ($engineName)"
+                            }
+                            subtitleAttachments.saveCues(
+                                mediaUri = mediaUri,
+                                cues = transcript.toSubtitleCues(),
+                                format = SubtitleFormat.SRT,
+                                displayName = displayName,
+                                languageTag = transcript.languageTag
+                            )
+                        } else {
+                            null
+                        }
                     }
                 } ?: run {
                     playbackError = "زیرنویس ساخته شد اما فایل قابل اتصال پیدا نشد. دوباره رونویسی کن."
@@ -2172,6 +2181,12 @@ private fun OsPlayerApp(
                 if (playerUri != null && MediaIdentity.same(playerUri, state.mediaUri)) {
                     handledTranscriptionCompletion = key
                     attachGeneratedSubtitle(state.mediaUri)
+                }
+            }
+            if (state is TranscriptionUiState.Failed && isPlayerOpen) {
+                val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                if (playerUri != null && MediaIdentity.same(playerUri, state.mediaUri)) {
+                    playbackError = state.message
                 }
             }
         }

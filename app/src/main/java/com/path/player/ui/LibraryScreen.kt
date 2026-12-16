@@ -1,6 +1,7 @@
 package com.path.player.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -163,26 +166,52 @@ internal fun LibraryScreen(
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             fullWidth {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("کتابخانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            if (state.videos.isNotEmpty()) {
-                                "${OsNumbers.count(state.videos.size)} ویدیو • ${OsNumbers.count(moviesCount)} فیلم • ${OsNumbers.count(seriesCount)} قسمت سریال"
-                            } else {
-                                "همهٔ ویدیوهای در دسترس، در یک جا"
-                            },
-                            color = OsPalette.textSecondary,
-                            style = MaterialTheme.typography.bodyMedium
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(OsPalette.accentContainer, OsPalette.card, OsPalette.surfaceRaised)
+                            ),
+                            RoundedCornerShape(24.dp)
                         )
-                    }
-                    if (state.videos.isNotEmpty()) {
-                        IconButton(onClick = { selectionMode = !selectionMode; if (!selectionMode) selectedUris = emptySet() }) {
-                            Icon(
-                                Icons.Outlined.SelectAll,
-                                contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
-                                tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
-                            )
+                        .padding(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "AURORA LIBRARY",
+                                    color = OsPalette.accent,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text("کتابخانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (state.videos.isNotEmpty()) {
+                                        "${OsNumbers.count(state.videos.size)} ویدیو در دسترس"
+                                    } else {
+                                        "همهٔ ویدیوهای در دسترس، در یک جا"
+                                    },
+                                    color = OsPalette.textSecondary,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            if (state.videos.isNotEmpty()) {
+                                IconButton(onClick = { selectionMode = !selectionMode; if (!selectionMode) selectedUris = emptySet() }) {
+                                    Icon(
+                                        Icons.Outlined.SelectAll,
+                                        contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
+                                        tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
+                                    )
+                                }
+                            }
+                        }
+                        if (state.videos.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LibraryStatPill("${OsNumbers.count(moviesCount)} فیلم")
+                                LibraryStatPill("${OsNumbers.count(seriesCount)} قسمت سریال")
+                            }
                         }
                     }
                 }
@@ -519,6 +548,21 @@ internal fun LibraryScreen(
                 selectedUris = emptySet()
             }
         )
+    }
+}
+
+@Composable
+private fun LibraryStatPill(label: String) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(OsPalette.surface.copy(alpha = 0.5f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(OsPalette.accent))
+        Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.labelSmall)
     }
 }
 

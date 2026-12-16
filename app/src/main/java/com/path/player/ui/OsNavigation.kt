@@ -50,6 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -121,40 +123,51 @@ internal fun OsBottomNavigationBar(
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
-    val topBorder = OsPalette.glassBorder
-    NavigationBar(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawLine(
-                    color = topBorder,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx()
+    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = OsPalette.surfaceElevated.copy(alpha = 0.98f),
+            border = BorderStroke(1.dp, OsPalette.glassBorder),
+            shadowElevation = 14.dp
+        ) {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, OsPalette.accent, Color.Transparent)
+                            )
+                        )
                 )
-            },
-        containerColor = OsPalette.surface.copy(alpha = 0.97f),
-        contentColor = OsPalette.textSecondary,
-        tonalElevation = 0.dp
-    ) {
-        OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
-            NavigationBarItem(
-                selected = selected == destination,
-                onClick = { onSelect(destination) },
-                icon = { Icon(destination.icon, contentDescription = null) },
-                label = { Text(destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                alwaysShowLabel = true,
-                colors = osNavigationItemColors()
-            )
+                NavigationBar(
+                    containerColor = Color.Transparent,
+                    contentColor = OsPalette.textSecondary,
+                    tonalElevation = 0.dp
+                ) {
+                    OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
+                        NavigationBarItem(
+                            selected = selected == destination,
+                            onClick = { onSelect(destination) },
+                            icon = { Icon(destination.icon, contentDescription = null) },
+                            label = { Text(destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            alwaysShowLabel = true,
+                            colors = osNavigationItemColors()
+                        )
+                    }
+                    NavigationBarItem(
+                        selected = !OsNavigationModel.isPrimary(selected),
+                        onClick = onOpenMore,
+                        icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = null) },
+                        label = { Text("بیشتر", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        alwaysShowLabel = true,
+                        colors = osNavigationItemColors()
+                    )
+                }
+            }
         }
-        NavigationBarItem(
-            selected = !OsNavigationModel.isPrimary(selected),
-            onClick = onOpenMore,
-            icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = null) },
-            label = { Text("بیشتر", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            alwaysShowLabel = true,
-            colors = osNavigationItemColors()
-        )
     }
 }
 

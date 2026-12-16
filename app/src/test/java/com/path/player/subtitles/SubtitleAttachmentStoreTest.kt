@@ -1,5 +1,6 @@
 package com.path.player.subtitles
 
+import com.path.player.studio.SubtitleStudioEditor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -181,5 +182,31 @@ class SubtitleAttachmentStoreTest {
             mediaUri = "   ",
             cues = listOf(SubtitleCue(0L, 1_000L, "یک"))
         )
+    }
+
+    @Test
+    fun `translated Persian cues attach as a valid SRT with the target language`() {
+        val index = MemoryIndex()
+        val mediaUri = "content://media/external/video/42"
+        val saved = store(index).saveCues(
+            mediaUri = mediaUri,
+            cues = listOf(
+                SubtitleCue(0L, 1_500L, "سلام، این یک زیرنویس فارسی است."),
+                SubtitleCue(2_000L, 3_500L, "زمان‌بندی حفظ شده است.")
+            ),
+            format = SubtitleFormat.SRT,
+            displayName = "زیرنویس ترجمه‌شده (en-US→fa)",
+            languageTag = "fa"
+        )
+        assertTrue(saved.file.isFile)
+        val text = saved.file.readText()
+        assertTrue(text.contains("00:00:00,000 --> 00:00:01,500"))
+        assertTrue(text.contains("سلام، این یک زیرنویس فارسی است."))
+        assertEquals("fa", saved.languageTag)
+
+        val reloaded = store(index).load(mediaUri)
+        assertNotNull(reloaded)
+        assertEquals("fa", reloaded!!.languageTag)
+        assertEquals(2, SubtitleStudioEditor.parseSrt(reloaded.file.readText()).size)
     }
 }

@@ -153,6 +153,15 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Plugins: `plugin/{PluginManifest,PluginSignature,PluginRegistry,PluginRuntime}.kt`. Versioned
   manifest, fixed permission allowlist, ECDSA P-256 trust store, persistent lifecycle, bounded
   declarative transform sandbox. Arbitrary DEX is intentionally not executed in-process.
-- Whisper.cpp: UNAVAILABLE — no NDK/CMake in this environment. Offline ASR ships through Vosk.
+- Whisper.cpp: UNAVAILABLE in-app (no JNI binding / device validation). Offline ASR ships through
+  Vosk. `.github/workflows/whisper-ndk.yml` is an opt-in, checksum-pinned (v1.9.6) NDK build of
+  static libs only; it does not wire them into the APK.
+- Vector search: engine real and tested but model/vocab are not bundled, there is no install path,
+  and it is not wired to live search — catalog reports `search.embedding` UNAVAILABLE. Live search is
+  labelled BM25.
 - UI: `ui/studio/AdvancedEnginesScreen.kt` (Studio → «موتورهای پیشرفتهٔ OS 4.1»).
-- Docs: `docs/OS4.1-ADVANCED-ENGINES-2026-12-16.md`.
+- Docs: `docs/OS4.1-ADVANCED-ENGINES-2026-12-16.md`, `docs/OS4.1-RELEASE-STATUS-FA.md`.
+- Release gate: CI artifact `os-player-4.1.0-apks` (includes `apk-metadata.txt`). Machine-verifiable
+  capability matrix lives at `app/src/test/resources/os4-capability-matrix.json`; regenerate with
+  `OS_MATRIX_WRITE=1 ./gradlew :app:testDebugUnitTest --tests '*CapabilityMatrixSnapshotTest'`.
+  Release APK is unsigned (no signing key in repo); debug APK is debug-signed.

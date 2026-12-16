@@ -12,9 +12,9 @@ substitution, or a UI-only control.
 
 | # | Capability | Status | Real runtime | Tests |
 |---|---|---|---|---|
-| 1 | Whisper.cpp ASR | **BLOCKED** | none (no NDK/CMake); Vosk ASR remains IMPLEMENTED | — |
+| 1 | Whisper.cpp ASR | **BLOCKED** | no trusted native/JNI binding; opt-in NDK workflow builds static libs only; Vosk ASR remains IMPLEMENTED | `whisper-ndk.yml` (build) |
 | 2 | Neural translation (fa) | **COMPLETE** | ML Kit Translate, on-device after model download | `TranslationLanguagesTest` |
-| 3 | Vector semantic search | **PARTIAL** | ONNX Runtime + WordPiece + persistent vector index + hybrid BM25 | `EmbeddingIndexTest`, `HybridTranscriptSearchTest`, `VectorMathTest`, `WordPieceTokenizerTest` |
+| 3 | Vector semantic search | **UNAVAILABLE in-app** | ONNX Runtime + WordPiece + persistent vector index (engine real and tested) but no bundled model, no in-app install path, and not wired to live search; live search is labelled BM25 | `EmbeddingIndexTest`, `HybridTranscriptSearchTest`, `VectorMathTest`, `WordPieceTokenizerTest` |
 | 4 | Speaker diarization | **PARTIAL** | MFCC → speaker embedding → agglomerative clustering | `MfccExtractorTest`, `SpeakerClustererTest`, `DiarizationEvaluatorTest`, `DiarizationPipelineTest` |
 | 5 | Visual video Q&A | **PARTIAL** | Frame extraction + ML Kit labels/OCR + grounded citations | `VisionGroundingTest` |
 | 6 | Real transcoding | **PARTIAL** | Media3 Transformer decode→effect→encode→mux | `TranscodePlanTest` |
@@ -24,14 +24,18 @@ substitution, or a UI-only control.
 
 ## Exact blockers and honest limits
 
-- **Whisper.cpp (BLOCKED).** This environment has no NDK/CMake and no trusted prebuilt
-  `whisper.cpp`/`ggml` library. Compiling native code for Android ABIs is impossible here, and
-  shipping unverified binaries would be unsafe. Offline ASR is provided by the existing Vosk
-  integration, which downloads official models with consent and validates their structure.
-- **Embeddings (PARTIAL).** The inference pipeline is real (ONNX Runtime Mobile, WordPiece,
-  attention-masked mean pooling, cosine index). The ONNX encoder and `vocab.txt` are not bundled;
-  they must be supplied locally. Without them the hybrid search runs the lexical BM25 path and
-  labels it as such.
+- **Whisper.cpp (BLOCKED).** No trusted prebuilt `whisper.cpp`/`ggml` library is in the repo, so
+  shipping unverified binaries would be unsafe and offline ASR ships through Vosk. A reproducible
+  opt-in workflow (`.github/workflows/whisper-ndk.yml`) fetches pinned `whisper.cpp` `v1.9.6`
+  (SHA-256 `7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445`), builds static
+  libraries for `arm64-v8a` and `armeabi-v7a` with NDK `27.2.12479018` + CMake `3.22.1`, and uploads
+  them as artifacts. The libraries are **not** wired into the APK: there is no JNI binding yet and no
+  device validation, so the app truthfully reports Whisper.cpp as unavailable.
+- **Embeddings (UNAVAILABLE in-app).** The inference pipeline is real (ONNX Runtime Mobile, WordPiece,
+  attention-masked mean pooling, cosine index) and unit-tested, but the ONNX encoder and `vocab.txt`
+  are not bundled, there is no in-app install path for them, and the vector engine is not wired into
+  live search. Live search therefore runs the lexical BM25 path and labels it as such; vector mode is
+  reported unavailable rather than pretending.
 - **Diarization (PARTIAL).** The path is genuinely acoustic (MFCC + clustering), but it is not a
   DNN speaker-embedding model (e.g. ECAPA-TDNN). Short or low-confidence windows are labelled
   «نامشخص». Accuracy depends on audio quality; evaluation tests use synthetic fixtures.
