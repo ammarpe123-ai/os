@@ -416,7 +416,7 @@
       "pillar": "ECOSYSTEM",
       "status": "PARTIAL",
       "runnable": true,
-      "summary": "مانیفست نسخه\u200cدار با مجوزهای محدود، امضای ECDSA P-256 و فهرست کلیدهای مورد اعتماد، نصب/فعال/غیرفعال/حذف پایدار و اجرای قاعدهٔ جایگزینی محدود بدون کد دلخواه درون\u200cفرایندی. اجرای DEX ثالث عمداً پشتیبانی نمی\u200cشود.",
+      "summary": "مانیفست نسخه\u200cدار با مجوزهای محدود، امضای ECDSA P-256 و فهرست کلیدهای مورد اعتماد، نصب/فعال/غیرفعال/حذف پایدار و سندباکس قاعدهٔ جایگزینی محدود بدون کد دلخواه درون\u200cفرایندی. قواعد هنوز به\u200cطور خودکار روی زیرنویس پخش اعمال نمی\u200cشوند و اجرای DEX ثالث عمداً پشتیبانی نمی\u200cشود.",
       "evidence": "plugin/PluginManifest.kt + PluginSignature.kt + PluginRegistry.kt + PluginRuntime.kt + plugin tests",
       "blocker": null,
       "dependencies": ["JCE ECDSA"]

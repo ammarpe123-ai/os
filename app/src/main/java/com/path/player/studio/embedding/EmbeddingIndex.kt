@@ -1,5 +1,7 @@
 package com.path.player.studio.embedding
 
+import com.path.player.core.io.AtomicFileWriter
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -59,8 +61,12 @@ class EmbeddingIndex(
     init {
         require(modelId.isNotBlank()) { "Model id must not be blank." }
         require(dimensions > 0) { "Vector dimension must be positive." }
+        require(entries.size <= MAX_ENTRIES) { "Vector index contains too many entries." }
         require(entries.all { it.vector.size == dimensions }) {
             "Every entry must match the declared dimension."
+        }
+        require(entries.all { it.text.length <= MAX_TEXT_CHARACTERS }) {
+            "Vector index entry text is too long."
         }
     }
 
@@ -79,8 +85,8 @@ class EmbeddingIndex(
     }
 
     fun save(file: File) {
-        file.parentFile?.mkdirs()
-        DataOutputStream(file.outputStream().buffered()).use { out ->
+        val buffer = ByteArrayOutputStream()
+        DataOutputStream(buffer).use { out ->
             out.writeInt(MAGIC)
             out.writeInt(VERSION)
             out.writeUTF(modelId)
@@ -94,6 +100,7 @@ class EmbeddingIndex(
                 entry.vector.forEach { out.writeFloat(it) }
             }
         }
+        AtomicFileWriter.write(file, buffer.toByteArray())
     }
 
     companion object {
@@ -103,6 +110,7 @@ class EmbeddingIndex(
         private const val MAX_ENTRIES = 200_000
         private const val MAX_TEXT_CHARACTERS = 8_192
         private const val MAX_DIMENSION = 4_096
+        private const val MAX_VECTOR_VALUES = 20_000_000L
 
         fun load(file: File): EmbeddingIndex {
             if (!file.isFile) throw IOException("فایل شاخص برداری وجود ندارد.")
@@ -116,6 +124,9 @@ class EmbeddingIndex(
                 if (dimensions !in 1..MAX_DIMENSION) throw IOException("ابعاد شاخص برداری نامعتبر است.")
                 val count = input.readInt()
                 if (count < 0 || count > MAX_ENTRIES) throw IOException("تعداد ورودی‌های شاخص نامعتبر است.")
+                if (count.toLong() * dimensions > MAX_VECTOR_VALUES) {
+                    throw IOException("حجم شاخص برداری بیش از حد مجاز است.")
+                }
                 val entries = ArrayList<EmbeddingEntry>(count)
                 repeat(count) {
                     val cueIndex = input.readInt()

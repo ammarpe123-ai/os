@@ -12,7 +12,9 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -20,6 +22,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import com.path.player.feature.player.HdrToneMapStrategy
 import com.path.player.studio.TranscodeCapability
 import com.path.player.studio.TranscodeRequest
@@ -44,7 +47,12 @@ data class TranscodeResult(
     val videoMime: String,
     val hasAudio: Boolean,
     val sizeBytes: Long,
-    val toneMapped: Boolean
+    val toneMapped: Boolean,
+    val requestedVideoBitrateKbps: Int,
+    val requestedAudioBitrateKbps: Int,
+    val actualVideoBitrateKbps: Int? = null,
+    val actualAudioBitrateKbps: Int? = null,
+    val warnings: List<String> = emptyList()
 )
 
 /**
@@ -80,13 +88,60 @@ object VideoTranscoder {
         val progressJob = startProgressPump(transformer, onProgress)
 
         val composition = buildComposition(source, request, hdrStrategy)
+        val toneMapApplied = request.toneMapHdrToSdr &&
+            hdrStrategy in setOf(
+                HdrToneMapStrategy.TONE_MAP_MEDIACODEC,
+                HdrToneMapStrategy.TONE_MAP_OPENGL,
+                HdrToneMapStrategy.SDR_FALLBACK
+            ) &&
+            isHdrSource(context, source)
         try {
             transformer.start(composition, output.absolutePath)
             val result = completion.await()
             progressJob.cancel()
             onProgress(1f)
-            val validated = validateOutput(context, output, request, result)
-            validated
+            val validated = validateOutput(context, output, request, result, toneMapApplied)
+            val warnings = buildList {
+                val (requestedWidth, requestedHeight) = request.outputDimensions()
+                if (validated.width != requestedWidth || validated.height != requestedHeight) {
+                    add(
+                        "رزولوشن خروجی ${validated.width}×${validated.height} با درخواست " +
+                            "${requestedWidth}×${requestedHeight} متفاوت است؛ رمزگذار دستگاه آن را تغییر داد."
+                    )
+                }
+                if (validated.videoMime != request.videoCodec.mime) {
+                    add(
+                        "کدک خروجی ${validated.videoMime} با درخواست ${request.videoCodec.mime} متفاوت است؛ " +
+                            "رمزگذار دستگاه کدک دیگری انتخاب کرد."
+                    )
+                }
+                val actualVideo = validated.actualVideoBitrateKbps
+                if (actualVideo != null && actualVideo > 0 &&
+                    kotlin.math.abs(actualVideo - request.videoBitrateKbps) >
+                    (request.videoBitrateKbps * 0.3).toInt()
+                ) {
+                    add(
+                        "نرخ بیت ویدیوی خروجی حدود ${actualVideo} کیلوبیت/ثانیه است، نه " +
+                            "${request.videoBitrateKbps}؛ رمزگذار دستگاه آن را محدود کرد."
+                    )
+                }
+                val actualAudio = validated.actualAudioBitrateKbps
+                if (request.keepsAudio && actualAudio != null && actualAudio > 0 &&
+                    kotlin.math.abs(actualAudio - request.audioBitrateKbps) >
+                    (request.audioBitrateKbps * 0.3).toInt()
+                ) {
+                    add(
+                        "نرخ بیت صدای خروجی حدود ${actualAudio} کیلوبیت/ثانیه است، نه " +
+                            "${request.audioBitrateKbps}؛ رمزگذار دستگاه آن را محدود کرد."
+                    )
+                }
+                if (request.toneMapHdrToSdr && !toneMapApplied) {
+                    add("منبع HDR نبود یا مسیر نگاشت تن انتخاب نشد؛ فایل بدون نگاشت تن ساخته شد.")
+                } else if (toneMapApplied && isHdrSource(context, Uri.fromFile(output))) {
+                    add("خروجی هنوز نشانه‌های HDR دارد؛ نگاشت تن کامل اعمال نشد.")
+                }
+            }
+            validated.copy(warnings = warnings)
         } catch (cancelled: CancellationException) {
             transformer.cancel()
             progressJob.cancel()
@@ -118,9 +173,26 @@ object VideoTranscoder {
                 completion.completeExceptionally(exportException)
             }
         }
+        val encoderFactory = DefaultEncoderFactory.Builder(context)
+            .setRequestedVideoEncoderSettings(
+                VideoEncoderSettings.Builder()
+                    .setBitrate(request.videoBitrateKbps * 1_000)
+                    .build()
+            )
+            .apply {
+                if (request.keepsAudio) {
+                    setRequestedAudioEncoderSettings(
+                        AudioEncoderSettings.Builder()
+                            .setBitrate(request.audioBitrateKbps * 1_000)
+                            .build()
+                    )
+                }
+            }
+            .build()
         return Transformer.Builder(context)
             .setVideoMimeType(request.videoCodec.mime)
             .apply { if (request.keepsAudio) setAudioMimeType(request.audioCodec.mime) }
+            .setEncoderFactory(encoderFactory)
             .addListener(listener)
             .build()
     }
@@ -197,7 +269,8 @@ object VideoTranscoder {
         context: Context,
         output: File,
         request: TranscodeRequest,
-        exportResult: ExportResult
+        exportResult: ExportResult,
+        toneMapped: Boolean
     ): TranscodeResult {
         if (!output.isFile || output.length() <= 0L) {
             throw IOException("فایل خروجی ساخته نشد.")
@@ -208,6 +281,8 @@ object VideoTranscoder {
             var width = 0
             var height = 0
             var videoMime: String? = null
+            var videoBitrate: Int? = null
+            var audioBitrate: Int? = null
             var hasAudio = false
             for (index in 0 until extractor.trackCount) {
                 val format = extractor.getTrackFormat(index)
@@ -216,8 +291,14 @@ object VideoTranscoder {
                     videoMime = mime
                     width = format.optInt(MediaFormat.KEY_WIDTH)
                     height = format.optInt(MediaFormat.KEY_HEIGHT)
+                    videoBitrate = format.optInt(MediaFormat.KEY_BIT_RATE).takeIf { it > 0 }
                 }
-                if (mime.startsWith("audio/")) hasAudio = true
+                if (mime.startsWith("audio/")) {
+                    hasAudio = true
+                    if (audioBitrate == null) {
+                        audioBitrate = format.optInt(MediaFormat.KEY_BIT_RATE).takeIf { it > 0 }
+                    }
+                }
             }
             if (videoMime == null) throw IOException("خروجی هیچ جریان ویدیویی معتبری ندارد.")
             if (!request.removeAudio && !hasAudio) throw IOException("خروجی جریان صدا را از دست داد.")
@@ -232,7 +313,11 @@ object VideoTranscoder {
                 videoMime = videoMime,
                 hasAudio = hasAudio,
                 sizeBytes = output.length(),
-                toneMapped = request.toneMapHdrToSdr
+                toneMapped = toneMapped,
+                requestedVideoBitrateKbps = request.videoBitrateKbps,
+                requestedAudioBitrateKbps = request.audioBitrateKbps,
+                actualVideoBitrateKbps = videoBitrate?.div(1_000),
+                actualAudioBitrateKbps = audioBitrate?.div(1_000)
             )
         } finally {
             runCatching { extractor.release() }

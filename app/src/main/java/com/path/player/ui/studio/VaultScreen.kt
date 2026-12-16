@@ -106,9 +106,9 @@ internal fun VaultScreen(
     var pendingExport by remember { mutableStateOf<VaultItem?>(null) }
 
     suspend fun refresh() {
-        items = withContext(Dispatchers.IO) {
-            runCatching { repository.list() }.getOrDefault(emptyList())
-        }
+        val listed = withContext(Dispatchers.IO) { runCatching { repository.list() } }
+        items = listed.getOrDefault(emptyList())
+        listed.exceptionOrNull()?.let { message = "فهرست گنجینه خوانده نشد: ${it.message ?: "خطای نامشخص"}" }
         if (available == null) {
             available = withContext(Dispatchers.IO) { repository.isAvailable() }
         }
@@ -303,10 +303,16 @@ internal fun VaultScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        withContext(Dispatchers.IO) { repository.delete(target.id) }
-                        refresh()
+                        val deleted = withContext(Dispatchers.IO) {
+                            runCatching { repository.delete(target.id) }.getOrDefault(false)
+                        }
                         deleteTarget = null
-                        message = "فایل حذف شد."
+                        if (deleted) {
+                            refresh()
+                            message = "فایل حذف شد."
+                        } else {
+                            message = "حذف ناموفق بود؛ فایل و فهرست گنجینه دست‌نخورده ماندند."
+                        }
                     }
                 }) { Text("حذف", color = OsPalette.error) }
             },

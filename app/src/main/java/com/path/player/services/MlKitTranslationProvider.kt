@@ -46,28 +46,59 @@ class MlKitTranslationProvider(
             )
             try {
                 translator.ensureModel()
-                val output = ArrayList<TranslatedCue>(request.cues.size)
-                request.cues.forEach { cue ->
-                    val text = cue.text.trim()
+                val texts = request.cues.map { it.text.trim() }
+                texts.forEachIndexed { index, text ->
                     if (text.isEmpty()) {
-                        output += TranslatedCue(cue.startMs, cue.endMs, cue.text)
-                    } else {
-                        if (text.length > MAX_CHARACTERS_PER_CUE) {
-                            throw IOException("یک دیالوگ برای ترجمهٔ روی‌دستگاه بیش از حد بلند است.")
-                        }
-                        val translated = translator.translate(text).awaitText()
-                        output += TranslatedCue(
-                            startMs = cue.startMs,
-                            endMs = cue.endMs,
-                            text = translated.ifBlank { cue.text }
-                        )
+                        throw IOException("دیالوگ ${index + 1} برای ترجمه خالی است.")
+                    }
+                    if (text.length > MAX_CHARACTERS_PER_CUE) {
+                        throw IOException("دیالوگ ${index + 1} برای ترجمهٔ روی‌دستگاه بیش از حد بلند است.")
                     }
                 }
+                val output = ArrayList<TranslatedCue>(request.cues.size)
+                val groups = BoundedSentenceBatcher.groups(
+                    texts = texts,
+                    maxCharacters = MAX_CONTEXT_CHARACTERS,
+                    maxCues = MAX_CONTEXT_CUES
+                )
+                for (group in groups) {
+                    if (group.size == 1) {
+                        val index = group.single()
+                        output += translator.translateCue(request.cues[index], texts[index])
+                        continue
+                    }
+                    val joined = group.joinToString(" ") { texts[it] }
+                    val translated = translator.translate(joined).awaitText().trim()
+                    if (translated.isBlank()) {
+                        throw IOException("ترجمهٔ یک جملهٔ کامل خالی برگشت؛ خروجی ناقص رد شد.")
+                    }
+                    val parts = BoundedSentenceBatcher.split(translated, group.map { texts[it].length })
+                    if (parts == null) {
+                        // Too few words to split safely: translate each cue on its own.
+                        group.forEach { index ->
+                            output += translator.translateCue(request.cues[index], texts[index])
+                        }
+                    } else {
+                        group.forEachIndexed { offset, index ->
+                            val cue = request.cues[index]
+                            output += TranslatedCue(cue.startMs, cue.endMs, parts[offset])
+                        }
+                    }
+                }
+                TranslationQualityGuard.requireValid(output, request.targetLanguageTag)
                 output
             } finally {
                 translator.close()
             }
         }
+
+    private suspend fun Translator.translateCue(cue: com.path.player.subtitles.SubtitleCue, text: String): TranslatedCue {
+        val translated = translate(text).awaitText().trim()
+        if (translated.isBlank()) {
+            throw IOException("ترجمهٔ دیالوگ ${cue.startMs / 1000} ثانیه خالی برگشت؛ متن اصلی جایگزین نشد.")
+        }
+        return TranslatedCue(cue.startMs, cue.endMs, translated)
+    }
 
     /** Downloads the model pair if needed. Call this only after the user opts in to the download. */
     suspend fun prepareModel(sourceLanguageTag: String, targetLanguageTag: String) =
@@ -90,7 +121,9 @@ class MlKitTranslationProvider(
         }
 
     private suspend fun Translator.ensureModel() {
-        val conditions = DownloadConditions.Builder().build()
+        val conditions = DownloadConditions.Builder().apply {
+            if (!allowMeteredDownload) requireWifi()
+        }.build()
         downloadModelIfNeeded(conditions).awaitUnit()
     }
 
@@ -109,6 +142,8 @@ class MlKitTranslationProvider(
 
     companion object {
         private const val MAX_CHARACTERS_PER_CUE = 4_000
+        private const val MAX_CONTEXT_CHARACTERS = 600
+        private const val MAX_CONTEXT_CUES = 4
 
         /** ML Kit translation is bundled; the model download needs network on first use. */
         fun isSupported(sourceLanguageTag: String, targetLanguageTag: String): Boolean =

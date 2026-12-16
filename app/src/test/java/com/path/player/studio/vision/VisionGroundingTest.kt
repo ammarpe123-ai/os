@@ -55,11 +55,42 @@ class VisionGroundingTest {
     }
 
     @Test
+    fun `short label prefixes do not produce false matches`() {
+        val frames = listOf(frame(1_000L, "Telephone"))
+        val answer = VisionGrounding.answer("tele", frames)
+        assertFalse(answer.matched)
+        assertTrue(answer.usedFrameTimestampsMs.isEmpty())
+    }
+
+    @Test
+    fun `persian plural labels still match their stem`() {
+        val frames = listOf(frame(2_000L, "ماشینها"))
+        val answer = VisionGrounding.answer("ماشین", frames)
+        assertTrue(answer.matched)
+        assertEquals(listOf(2_000L), answer.usedFrameTimestampsMs)
+    }
+
+    @Test
+    fun `answer shows the model confidence of cited labels`() {
+        val frames = listOf(frame(1_000L, "Car"))
+        val answer = VisionGrounding.answer("car", frames)
+        assertTrue(answer.answerText.contains("٪"))
+    }
+
+    @Test
     fun `recognized text is searched as well as labels`() {
         val frames = listOf(frame(3_000L, text = "SALE 50% OFF"))
         val answer = VisionGrounding.answer("sale", frames)
         assertTrue(answer.matched)
         assertEquals(listOf(3_000L), answer.usedFrameTimestampsMs)
+    }
+
+    @Test
+    fun `ocr substrings inside unrelated words do not match`() {
+        val frames = listOf(frame(1_000L, text = "SEPARATE SECTION"))
+        val answer = VisionGrounding.answer("rate", frames)
+        assertFalse(answer.matched)
+        assertTrue(answer.usedFrameTimestampsMs.isEmpty())
     }
 
     @Test

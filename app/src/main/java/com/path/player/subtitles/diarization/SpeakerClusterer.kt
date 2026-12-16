@@ -4,13 +4,16 @@ data class DiarizationOptions(
     val maxSpeakers: Int = 4,
     val mergeDistanceThreshold: Double = 0.35,
     val minConfidence: Double = 0.45,
-    val minSegmentDurationMs: Long = 600L
+    val minSegmentDurationMs: Long = 600L,
+    /** Hard CPU/memory bound for agglomerative clustering; longer inputs are truncated. */
+    val maxAnalysisSegments: Int = 256
 ) {
     init {
         require(maxSpeakers in 1..8) { "Speaker count is outside the supported range." }
         require(mergeDistanceThreshold in 0.0..1.5) { "Distance threshold is outside the supported range." }
         require(minConfidence in 0.0..1.0) { "Confidence threshold is outside the supported range." }
         require(minSegmentDurationMs in 0L..30_000L) { "Minimum segment duration is outside the supported range." }
+        require(maxAnalysisSegments in 8..512) { "Analysis segment cap is outside the supported range." }
     }
 }
 
@@ -43,6 +46,9 @@ object SpeakerClusterer {
     ): ClusteringResult {
         require(embeddings.size == durationsMs.size) { "Embeddings and durations must align." }
         if (embeddings.isEmpty()) return ClusteringResult(emptyList(), 0)
+        require(embeddings.size <= options.maxAnalysisSegments) {
+            "Too many embeddings for bounded clustering; truncate before calling."
+        }
         require(embeddings.all { it.isNotEmpty() }) { "Embeddings must not be empty." }
         val dimensions = embeddings[0].size
         require(embeddings.all { it.size == dimensions }) { "Embeddings must share a dimension." }

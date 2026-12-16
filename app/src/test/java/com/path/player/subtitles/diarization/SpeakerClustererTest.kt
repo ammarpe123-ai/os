@@ -47,6 +47,15 @@ class SpeakerClustererTest {
         assertTrue(result.speakerCount <= 2)
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun `input beyond the CPU cap is rejected`() {
+        SpeakerClusterer.cluster(
+            List(20) { floatArrayOf(1f, 0f) },
+            List(20) { 2_000L },
+            DiarizationOptions(maxAnalysisSegments = 10)
+        )
+    }
+
     @Test
     fun `empty input yields an empty result`() {
         val result = SpeakerClusterer.cluster(emptyList(), emptyList())

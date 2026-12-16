@@ -1,6 +1,7 @@
 package com.path.player.studio
 
 import android.content.Context
+import com.path.player.core.io.AtomicFileWriter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -80,24 +81,27 @@ class StudioStore(context: Context) {
         require(transcript.mediaUri.isNotBlank()) { "Transcript media URI cannot be blank." }
         transcriptDirectory.mkdirs()
         val target = transcriptFile(transcript.mediaUri)
-        val temporary = File(target.parentFile, target.name + ".tmp")
-        temporary.writeText(transcriptToJson(transcript).toString(), Charsets.UTF_8)
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
-        }
+        AtomicFileWriter.writeText(target, transcriptToJson(transcript).toString())
     }
 
     @Synchronized
-    fun deleteTranscript(mediaUri: String) {
-        transcriptFile(mediaUri).delete()
+    fun deleteTranscript(mediaUri: String): Boolean {
+        val file = transcriptFile(mediaUri)
+        return !file.exists() || file.delete()
     }
 
+    /**
+     * Writes every replacement before deleting old files. A failure leaves the
+     * previous transcripts in place instead of emptying the directory first.
+     */
     @Synchronized
     fun replaceTranscripts(values: Collection<VideoTranscript>) {
-        transcriptDirectory.mkdirs()
-        transcriptDirectory.listFiles()?.forEach { it.delete() }
-        values.take(MAX_TRANSCRIPTS).forEach { saveTranscript(it) }
+        val targets = LinkedHashMap<File, String>()
+        values.take(MAX_TRANSCRIPTS).forEach { transcript ->
+            require(transcript.mediaUri.isNotBlank()) { "Transcript media URI cannot be blank." }
+            targets[transcriptFile(transcript.mediaUri)] = transcriptToJson(transcript).toString()
+        }
+        TranscriptFileSet.replace(transcriptDirectory, targets)
     }
 
     @Synchronized

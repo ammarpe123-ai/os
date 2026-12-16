@@ -20,10 +20,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,8 +58,10 @@ import com.path.player.sync.SyncSettingsSnapshot
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsStatusPill
 import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -129,6 +133,10 @@ private fun DiarizationCard(
         subtitle = "MFCC + خوشه‌بندی هویتی روی صدای واقعی؛ برچسب «نامشخص» به‌جای حدس."
     ) {
         Text("بر پایهٔ زیرنویس ذخیره‌شده و پنجره‌های ۱٫۵ ثانیه‌ای صدا.", color = OsPalette.textMuted)
+        Text(
+            "این خوشه‌بندی آکوستیک است و هویت واقعی گوینده را نمی‌شناسد؛ برچسب‌ها نسبی‌اند و ممکن است با تغییر صدا اشتباه شوند.",
+            color = OsPalette.textMuted
+        )
         Button(
             onClick = {
                 val target = video ?: run { error = "ابتدا یک ویدیو انتخاب کن."; return@Button }
@@ -230,9 +238,12 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
     val scope = rememberCoroutineScope()
     var presetIndex by remember { mutableStateOf(0) }
     var running by remember { mutableStateOf(false) }
+    var choosingOutput by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
     var result by remember { mutableStateOf<String?>(null) }
+    var warnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val capability = remember { TranscodeCapabilities.probe() }
     val presets = listOf(
         "H.264 • 720p" to (TranscodeVideoCodec.H264 to 1280),
@@ -242,34 +253,49 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
     var pendingVideo by remember { mutableStateOf<LibraryVideo?>(null) }
     var pendingRequest by remember { mutableStateOf<TranscodeRequest?>(null) }
     val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { outputUri ->
+        choosingOutput = false
         val target = pendingVideo
         val request = pendingRequest
-        if (outputUri == null || target == null || request == null) return@rememberLauncherForActivityResult
-        scope.launch {
+        pendingVideo = null
+        pendingRequest = null
+        if (outputUri == null || target == null || request == null) {
+            running = false
+            if (outputUri == null) error = "ذخیرهٔ خروجی لغو شد."
+            return@rememberLauncherForActivityResult
+        }
+        running = true
+        progress = 0f
+        activeJob = scope.launch {
+            var temp: File? = null
             try {
-                val temp = File(context.cacheDir, "transcode-${System.currentTimeMillis()}.mp4")
+                val tempFile = File(context.cacheDir, "transcode-${System.currentTimeMillis()}.mp4")
+                temp = tempFile
                 val transcoded = VideoTranscoder.transcode(
                     context = context,
                     source = Uri.parse(target.uri),
                     request = request,
-                    output = temp,
+                    output = tempFile,
                     capability = capability,
                     onProgress = { progress = it }
                 )
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(outputUri)?.use { out ->
-                        temp.inputStream().use { it.copyTo(out) }
+                        tempFile.inputStream().use { it.copyTo(out) }
                     } ?: throw IllegalStateException("نوشتن فایل خروجی ممکن نشد.")
-                    temp.delete()
                 }
                 result = "خروجی ساخته شد: ${transcoded.width}×${transcoded.height}، " +
-                    "${transcoded.sizeBytes / 1024 / 1024} مگابایت، کدک ${transcoded.videoMime}"
+                    "${transcoded.sizeBytes / 1024 / 1024} مگابایت، کدک ${transcoded.videoMime}، " +
+                    "نرخ بیت درخواستی ${transcoded.requestedVideoBitrateKbps} کیلوبیت/ثانیه"
+                warnings = transcoded.warnings
             } catch (cancelled: CancellationException) {
+                error = "تبدیل ویدیو لغو شد."
                 throw cancelled
             } catch (failure: Exception) {
                 error = failure.message ?: "تبدیل ویدیو ناموفق بود."
             } finally {
+                temp?.delete()
                 running = false
+                activeJob = null
             }
         }
     }
@@ -285,6 +311,7 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
         }
         Button(
             onClick = {
+                if (running || choosingOutput || activeJob?.isActive == true) return@Button
                 val target = video ?: run { error = "ابتدا یک ویدیو انتخاب کن."; return@Button }
                 val (codec, longEdge) = presets[presetIndex].second
                 val meta = readMetadata(context, Uri.parse(target.uri))
@@ -303,13 +330,48 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
                     return@Button
                 }
                 pendingVideo = target; pendingRequest = request
-                createDocument.launch("${target.displayName.substringBeforeLast('.')}-${codec.extension}.mp4")
+                choosingOutput = true
+                progress = 0f
+                result = null
+                warnings = emptyList()
+                error = null
+                runCatching {
+                    createDocument.launch("${target.displayName.substringBeforeLast('.')}-${codec.extension}.mp4")
+                }.onFailure {
+                    choosingOutput = false
+                    pendingVideo = null
+                    pendingRequest = null
+                    error = it.message ?: "انتخاب مقصد خروجی ممکن نشد."
+                }
             },
-            enabled = !running,
+            enabled = !running && !choosingOutput,
             colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
-        ) { Text(if (running) "در حال تبدیل… ${(progress * 100).toInt()}٪" else "شروع تبدیل") }
+        ) {
+            Text(
+                when {
+                    running -> "در حال تبدیل… ${(progress * 100).toInt()}٪"
+                    choosingOutput -> "در حال انتخاب مقصد…"
+                    else -> "شروع تبدیل"
+                }
+            )
+        }
+        if (running) {
+            OutlinedButton(
+                onClick = {
+                    activeJob?.cancel()
+                    activeJob = null
+                    pendingVideo = null
+                    pendingRequest = null
+                    running = false
+                    progress = 0f
+                    error = "تبدیل ویدیو لغو شد."
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("لغو تبدیل", color = OsPalette.textPrimary) }
+        }
         Text("رمزگذارهای این دستگاه: ${capability.videoCodecs.joinToString { it.label }}", color = OsPalette.textMuted)
         result?.let { Text(it, color = OsPalette.success) }
+        warnings.forEach { Text(it, color = OsPalette.textMuted) }
         error?.let { Text(it, color = OsPalette.error) }
     }
 }
@@ -329,6 +391,17 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
     var joinSecret by remember { mutableStateOf("") }
     var client by remember { mutableStateOf<LocalSyncClient?>(null) }
     var joinStatus by remember { mutableStateOf<String?>(null) }
+
+    val currentHost by rememberUpdatedState(host)
+    val currentDiscovery by rememberUpdatedState(discovery)
+    val currentClient by rememberUpdatedState(client)
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { currentClient?.close() }
+            runCatching { currentDiscovery?.close() }
+            runCatching { currentHost?.close() }
+        }
+    }
 
     OsSectionCard(
         title = "همگام‌سازی و کنترل دستگاه دوم",
@@ -352,21 +425,26 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
                             )
                         },
                         onCommand = {
-                            lastCommand = it.type.label()
+                            scope.launch { lastCommand = it.type.label() }
                             onRemoteCommand(it)
                         },
                         onState = { }
                     )
+                    var newDiscovery: SyncDiscovery? = null
                     try {
                         port = newHost.start()
                         host = newHost
                         secret = newSecret
-                        discovery = SyncDiscovery(context, serviceResolved = {}).also {
-                            it.register(port, "OS Player")
-                        }
+                        newDiscovery = SyncDiscovery(context, serviceResolved = {})
+                        newDiscovery.register(port, "OS Player")
+                        discovery = newDiscovery
                     } catch (failure: Exception) {
                         error = failure.message ?: "راه‌اندازی میزبان ناموفق بود."
+                        runCatching { newDiscovery?.close() }
                         newHost.close()
+                        host = null
+                        secret = null
+                        port = 0
                     }
                 },
                 enabled = host == null,
@@ -399,22 +477,32 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
             Button(
                 onClick = {
                     scope.launch {
+                        var newClient: LocalSyncClient? = null
                         try {
                             val parsedSecret = PairingSecret.importBase64(joinSecret.trim())
-                            val newClient = LocalSyncClient(
+                            val connecting = LocalSyncClient(
                                 secret = parsedSecret,
                                 deviceId = "os-remote-${System.currentTimeMillis()}",
                                 deviceName = "OS Remote",
                                 hostAddress = joinAddress.trim(),
                                 port = joinPort.trim().toInt()
                             )
-                            withContext(Dispatchers.IO) { newClient.connect() }
-                            client = newClient
+                            newClient = connecting
+                            withContext(Dispatchers.IO) { connecting.connect() }
+                            // Leaving the screen cancels this scope; do not publish a
+                            // connected client after disposal or its socket would leak.
+                            coroutineContext.ensureActive()
+                            client = connecting
                             joinStatus = "متصل شد"
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
                             joinStatus = failure.message ?: "اتصال ناموفق بود."
+                        } finally {
+                            val pending = newClient
+                            if (pending != null && client !== pending) {
+                                runCatching { pending.close() }
+                            }
                         }
                     }
                 },
@@ -461,7 +549,11 @@ private fun PluginCard(context: Context) {
         PluginRegistry(File(context.filesDir, "os_plugins/registry.json"), trustedKeys)
     }
     var plugins by remember(registry) { mutableStateOf(registry.installed()) }
-    fun refresh() { plugins = registry.installed() }
+    var loadError by remember(registry) { mutableStateOf(registry.loadError()) }
+    fun refresh() {
+        plugins = registry.installed()
+        loadError = registry.loadError()
+    }
 
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -527,8 +619,11 @@ private fun PluginCard(context: Context) {
             }
         }
         message?.let { Text(it, color = OsPalette.textMuted) }
+        loadError?.let { Text("فهرست افزونه‌ها خوانده نشد: $it", color = OsPalette.error) }
         Text(
-            "اجرای افزونه فقط به قواعد جایگزینی محدود است؛ کد دلخواه اجرا نمی‌شود (${PluginSandbox.MAX_INPUT_CHARS} نویسه سقف ورودی).",
+            "اجرای افزونه فقط به قواعد جایگزینی محدود است؛ کد دلخواه اجرا نمی‌شود " +
+                "(${PluginSandbox.MAX_INPUT_CHARS} نویسه سقف ورودی). " +
+                "در این نسخه قواعد به‌طور خودکار روی زیرنویس پخش اعمال نمی‌شوند.",
             color = OsPalette.textMuted
         )
     }

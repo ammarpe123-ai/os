@@ -1,6 +1,7 @@
 package com.path.player.security.vault
 
 import android.content.Context
+import com.path.player.core.io.AtomicFileWriter
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -40,12 +41,16 @@ class VaultRepository(
 ) {
     fun isAvailable(): Boolean = runCatching { keyProvider.contentKey() }.isSuccess
 
-    fun list(): List<VaultItem> = readItems().sortedByDescending { it.createdAtEpochMillis }
+    fun list(): List<VaultItem> {
+        reconcileOrphans()
+        return readItems().sortedByDescending { it.createdAtEpochMillis }
+    }
 
     @Synchronized
     fun import(input: InputStream, displayName: String, mimeType: String?): VaultItem {
         val key = keyProvider.contentKey()
         ensureRoot()
+        reconcileOrphans()
         val id = UUID.randomUUID().toString()
         val target = fileFor(id)
         val header = try {
@@ -61,7 +66,12 @@ class VaultRepository(
             plaintextSizeBytes = header.plaintextLength,
             createdAtEpochMillis = clock()
         )
-        writeItems(readItems() + item)
+        try {
+            writeItems(readItems() + item)
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
+        }
         return item
     }
 
@@ -101,15 +111,27 @@ class VaultRepository(
     @Synchronized
     fun delete(id: String): Boolean {
         if (!VaultItem.ID_PATTERN.matches(id)) return false
-        val removed = fileFor(id).delete()
-        writeItems(readItems().filterNot { it.id == id })
-        return removed
+        val file = fileFor(id)
+        val trash = File(rootDirectory, "$id.osv.deleting")
+        if (file.exists() && !file.renameTo(trash)) return false
+        return try {
+            writeItems(readItems().filterNot { it.id == id })
+            trash.delete()
+            true
+        } catch (failure: Throwable) {
+            if (trash.exists()) trash.renameTo(file)
+            throw failure
+        }
     }
 
     @Synchronized
-    fun removeAll() {
+    fun removeAll(): Boolean {
         ensureRoot()
-        rootDirectory.listFiles()?.forEach { it.delete() }
+        var success = true
+        rootDirectory.listFiles()?.forEach { file ->
+            if (!file.delete()) success = false
+        }
+        return success
     }
 
     fun fileFor(id: String): File {
@@ -131,15 +153,51 @@ class VaultRepository(
     private fun indexFile(): File = File(rootDirectory, INDEX_FILE)
 
     private fun readItems(): MutableList<VaultItem> {
+        val root = readIndexObject() ?: return mutableListOf()
+        val array = root.optJSONArray("items")
+            ?: throw VaultUnavailableException("Vault index is malformed; refusing to overwrite it.")
+        return (0 until array.length()).map { index ->
+            parseItem(array.optJSONObject(index))
+                ?: throw VaultUnavailableException("Vault index contains an invalid item.")
+        }.toMutableList()
+    }
+
+    private fun readIndexObject(): JSONObject? {
         val file = indexFile()
-        if (!file.isFile) return mutableListOf()
-        return runCatching {
-            val root = JSONObject(file.readText())
-            val array = root.optJSONArray("items") ?: JSONArray()
+        if (!file.isFile) return null
+        return try {
+            JSONObject(file.readText())
+        } catch (failure: Throwable) {
+            throw VaultUnavailableException("Vault index is corrupt; refusing to overwrite it.", failure)
+        }
+    }
+
+    /**
+     * Restores a deletion marker when the index still lists the item (crash before the
+     * index commit) and removes it only when the index commit already happened.
+     */
+    private fun reconcileOrphans() {
+        if (!rootDirectory.isDirectory) return
+        val indexedIds = runCatching {
+            val root = readIndexObject() ?: return
+            val array = root.optJSONArray("items") ?: return
             (0 until array.length()).mapNotNull { index ->
-                parseItem(array.optJSONObject(index))
-            }.toMutableList()
-        }.getOrElse { mutableListOf() }
+                array.optJSONObject(index)?.optString("id")?.takeIf { it.isNotBlank() }
+            }.toSet()
+        }.getOrNull() ?: return
+        rootDirectory.listFiles()?.forEach { file ->
+            when {
+                file.name.endsWith(".osv.deleting") -> {
+                    val id = file.name.removeSuffix(".osv.deleting")
+                    if (id in indexedIds) {
+                        file.renameTo(File(rootDirectory, "$id.osv"))
+                    } else {
+                        file.delete()
+                    }
+                }
+                file.name == "$INDEX_FILE.tmp" -> file.delete()
+            }
+        }
     }
 
     private fun parseItem(json: JSONObject?): VaultItem? {
@@ -169,13 +227,7 @@ class VaultRepository(
             )
         }
         val payload = JSONObject().put("version", 1).put("items", array).toString()
-        val temporary = File(rootDirectory, "$INDEX_FILE.tmp")
-        temporary.writeText(payload)
-        val destination = indexFile()
-        if (!temporary.renameTo(destination)) {
-            destination.writeText(payload)
-            temporary.delete()
-        }
+        AtomicFileWriter.writeText(indexFile(), payload)
     }
 
     private fun sanitizeName(name: String): String =

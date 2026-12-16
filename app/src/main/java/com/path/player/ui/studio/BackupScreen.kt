@@ -118,69 +118,93 @@ internal fun BackupScreen(
     }
 
     fun applyBackup(backup: OsBackup, replace: Boolean) {
-        var rollback: (() -> Unit)? = null
-        runCatching {
-            val importedHistory = backup.history.map { it.toEntry() }
-            val importedPlaylists = backup.playlists.map { it.toPlaylist() }
-            val importedMetadata = backup.metadata
-            val importedTranscripts = backup.transcripts.map { it.toTranscript() }
-            val importedCollections = backup.collections
-            val currentHistory = repository.all()
-            val currentPlaylists = playlistStore.all()
-            val currentSettings = store.settings()
-            val currentMetadata = store.metadata()
-            val currentTranscripts = store.transcripts()
-            val currentCollections = store.userCollections()
-            val currentFavorites = favoritesPreferences.getStringSet("uris", emptySet()).orEmpty()
-            rollback = {
-                repository.replaceAll(currentHistory)
-                playlistStore.replaceAll(currentPlaylists)
-                store.replaceMetadata(currentMetadata.values)
-                store.replaceTranscripts(currentTranscripts.values)
-                store.replaceUserCollections(currentCollections)
-                store.replaceSettings(currentSettings)
-                favoritesPreferences.edit().putStringSet("uris", currentFavorites).apply()
+        if (busy) return
+        busy = true
+        error = null
+        notice = null
+        scope.launch {
+            var summary: String? = null
+            var failureMessage: String? = null
+            var rollbackFailure: String? = null
+            withContext(Dispatchers.IO) {
+                var rollback: (() -> Unit)? = null
+                runCatching {
+                    val importedHistory = backup.history.map { it.toEntry() }
+                    val importedPlaylists = backup.playlists.map { it.toPlaylist() }
+                    val importedMetadata = backup.metadata
+                    val importedTranscripts = backup.transcripts.map { it.toTranscript() }
+                    val importedCollections = backup.collections
+                    val currentHistory = repository.all()
+                    val currentPlaylists = playlistStore.all()
+                    val currentSettings = store.settings()
+                    val currentMetadata = store.metadata()
+                    val currentTranscripts = store.transcripts()
+                    val currentCollections = store.userCollections()
+                    val currentFavorites = favoritesPreferences.getStringSet("uris", emptySet()).orEmpty()
+                    rollback = {
+                        repository.replaceAll(currentHistory)
+                        playlistStore.replaceAll(currentPlaylists)
+                        store.replaceMetadata(currentMetadata.values)
+                        store.replaceTranscripts(currentTranscripts.values)
+                        store.replaceUserCollections(currentCollections)
+                        store.replaceSettings(currentSettings)
+                        favoritesPreferences.edit().putStringSet("uris", currentFavorites).apply()
+                    }
+
+                    val history = if (replace) importedHistory
+                    else BackupMerger.mergeHistory(currentHistory, backup.history)
+                    repository.replaceAll(history)
+
+                    val playlists = if (replace) importedPlaylists
+                    else BackupMerger.mergePlaylists(currentPlaylists, backup.playlists)
+                    playlistStore.replaceAll(playlists)
+
+                    val mergedMetadata = if (replace) importedMetadata.associateBy { it.mediaUri }
+                    else BackupMerger.mergeMetadata(currentMetadata, importedMetadata)
+                    store.replaceMetadata(mergedMetadata.values)
+
+                    val mergedTranscripts = if (replace) importedTranscripts.associateBy { it.mediaUri }
+                    else BackupMerger.mergeTranscripts(currentTranscripts, backup.transcripts)
+                    store.replaceTranscripts(mergedTranscripts.values)
+
+                    val mergedCollections = if (replace) importedCollections
+                    else (currentCollections + importedCollections.filterNot { imported ->
+                        currentCollections.any { it.id == imported.id }
+                    }).take(30)
+                    store.replaceUserCollections(mergedCollections)
+
+                    val mergedSettings = if (replace) backup.settings else currentSettings + backup.settings
+                    store.replaceSettings(mergedSettings)
+
+                    val importedFavorites = backup.settings["favorites.uris"]
+                        ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() }
+                        ?.let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) } }
+                        ?: emptyList()
+                    val favorites = if (replace) importedFavorites.toSet() else currentFavorites + importedFavorites
+                    favoritesPreferences.edit().putStringSet("uris", favorites).apply()
+
+                    summary = "بازیابی انجام شد: ${OsNumbers.count(history.size)} تاریخچه، ${OsNumbers.count(playlists.size)} فهرست، ${OsNumbers.count(mergedMetadata.size)} فراداده، ${OsNumbers.count(mergedTranscripts.size)} زیرنویس."
+                }.onFailure { failure ->
+                    rollbackFailure = runCatching { rollback?.invoke() }.exceptionOrNull()?.message
+                        ?: "خطای نامشخص"
+                    failureMessage = failure.message
+                }
             }
-
-            val history = if (replace) importedHistory
-            else BackupMerger.mergeHistory(currentHistory, backup.history)
-            repository.replaceAll(history)
-
-            val playlists = if (replace) importedPlaylists
-            else BackupMerger.mergePlaylists(currentPlaylists, backup.playlists)
-            playlistStore.replaceAll(playlists)
-
-            val mergedMetadata = if (replace) importedMetadata.associateBy { it.mediaUri }
-            else BackupMerger.mergeMetadata(currentMetadata, importedMetadata)
-            store.replaceMetadata(mergedMetadata.values)
-
-            val mergedTranscripts = if (replace) importedTranscripts.associateBy { it.mediaUri }
-            else BackupMerger.mergeTranscripts(currentTranscripts, backup.transcripts)
-            store.replaceTranscripts(mergedTranscripts.values)
-
-            val mergedCollections = if (replace) importedCollections
-            else (currentCollections + importedCollections.filterNot { imported ->
-                currentCollections.any { it.id == imported.id }
-            }).take(30)
-            store.replaceUserCollections(mergedCollections)
-
-            val mergedSettings = if (replace) backup.settings else currentSettings + backup.settings
-            store.replaceSettings(mergedSettings)
-
-            val importedFavorites = backup.settings["favorites.uris"]
-                ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() }
-                ?.let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) } }
-                ?: emptyList()
-            val favorites = if (replace) importedFavorites.toSet() else currentFavorites + importedFavorites
-            favoritesPreferences.edit().putStringSet("uris", favorites).apply()
-
-            notice = "بازیابی انجام شد: ${OsNumbers.count(history.size)} تاریخچه، ${OsNumbers.count(playlists.size)} فهرست، ${OsNumbers.count(mergedMetadata.size)} فراداده، ${OsNumbers.count(mergedTranscripts.size)} زیرنویس."
-            pendingImport = null
-            onChanged()
-            onRestored()
-        }.onFailure { failure ->
-            runCatching { rollback?.invoke() }
-            error = failure.message ?: "بازیابی ناموفق بود؛ تلاش برای بازگردانی داده‌های قبلی انجام شد."
+            busy = false
+            val completed = summary
+            if (completed != null) {
+                notice = completed
+                pendingImport = null
+                onChanged()
+                onRestored()
+            } else {
+                error = if (rollbackFailure != null) {
+                    "بازیابی ناموفق بود و بازگردانی خودکار نیز کامل نشد: " +
+                        (rollbackFailure ?: "خطای نامشخص")
+                } else {
+                    failureMessage ?: "بازیابی ناموفق بود؛ داده‌های قبلی بازگردانده شد."
+                }
+            }
         }
     }
 
@@ -194,7 +218,7 @@ internal fun BackupScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("پشتیبان و بازیابی", "فقط داده‌های محلی؛ بدون کپی فایل‌های رسانه", onBack) }
+        item { StudioSubHeader("پشتیبان و بازیابی", "داده‌های محلی؛ بدون فایل رسانه، پیوست زیرنویس یا گنجینه", onBack) }
         item {
             StudioCard {
                 Text("خروجی پشتیبان", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
@@ -232,7 +256,7 @@ internal fun BackupScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                 ) { Text("ساخت فایل پشتیبان") }
                 Text(
-                    "این فایل شامل مسیر/URI رسانه‌هاست، اما خود فایل‌های ویدیویی را کپی نمی‌کند.",
+                    "این فایل شامل مسیر/URI رسانه‌هاست، اما فایل‌های ویدیویی، فایل‌های پیوست زیرنویس (SRT/VTT) و فایل‌های گنجینهٔ خصوصی (Vault) را کپی نمی‌کند. زیرنویس‌های ذخیره‌شده در استودیو با متن و فرادادهٔ منبع/ترجمه پشتیبان می‌شوند.",
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -275,11 +299,13 @@ internal fun BackupScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { applyBackup(backup, replace = false) },
+                            enabled = !busy,
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
-                        ) { Text("ادغام") }
+                        ) { Text(if (busy) "در حال بازیابی…" else "ادغام") }
                         OutlinedButton(
                             onClick = { confirmReplace = true },
+                            enabled = !busy,
                             modifier = Modifier.weight(1f)
                         ) { Text("جایگزینی", color = OsPalette.error) }
                     }

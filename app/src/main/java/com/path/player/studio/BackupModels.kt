@@ -4,6 +4,7 @@ import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.feature.library.LocalPlaylist
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 data class BackupHistoryEntry(
     val uri: String,
@@ -50,7 +51,9 @@ data class BackupTranscript(
     val updatedAtMs: Long,
     val cues: List<TranscriptCue>,
     val providerId: String? = null,
-    val modelId: String? = null
+    val modelId: String? = null,
+    val translatedFrom: String? = null,
+    val translationProviderId: String? = null
 ) {
     fun toTranscript(): VideoTranscript = VideoTranscript(
         mediaUri = mediaUri,
@@ -59,7 +62,9 @@ data class BackupTranscript(
         source = source,
         updatedAtMs = updatedAtMs,
         providerId = providerId,
-        modelId = modelId
+        modelId = modelId,
+        translatedFrom = translatedFrom,
+        translationProviderId = translationProviderId
     )
 
     companion object {
@@ -70,7 +75,9 @@ data class BackupTranscript(
             updatedAtMs = transcript.updatedAtMs,
             cues = transcript.cues,
             providerId = transcript.providerId,
-            modelId = transcript.modelId
+            modelId = transcript.modelId,
+            translatedFrom = transcript.translatedFrom,
+            translationProviderId = transcript.translationProviderId
         )
     }
 }
@@ -160,6 +167,8 @@ object BackupCodec {
                     put("updatedAtMs", transcript.updatedAtMs)
                     transcript.providerId?.let { put("providerId", it) }
                     transcript.modelId?.let { put("modelId", it) }
+                    transcript.translatedFrom?.let { put("translatedFrom", it) }
+                    transcript.translationProviderId?.let { put("translationProviderId", it) }
                     put("cues", JSONArray().apply {
                         transcript.cues.forEach { cue ->
                             put(JSONObject().apply {
@@ -186,17 +195,26 @@ object BackupCodec {
         root.put("settings", JSONObject().apply {
             backup.settings.forEach { (key, value) -> put(key, value) }
         })
-        val serialized = root.toString()
-        require(serialized.length <= MAX_SERIALIZED_CHARACTERS) {
+        val canonical = canonicalJson(root)
+        require(canonical.length <= MAX_SERIALIZED_CHARACTERS) {
             "حجم فایل پشتیبان از حد مجاز ۲۵ مگابایت بیشتر است."
         }
-        return serialized
+        root.put("checksum", sha256(canonical))
+        return root.toString()
     }
 
     fun decode(serialized: String): OsBackup {
         require(serialized.isNotBlank()) { "فایل پشتیبان خالی است." }
         require(serialized.length <= MAX_SERIALIZED_CHARACTERS) { "فایل پشتیبان بیش از حد بزرگ است." }
         val root = JSONObject(serialized)
+        val expectedChecksum = root.optString("checksum")
+        require(expectedChecksum.isNotBlank()) {
+            "فایل پشتیبان چک‌سام ندارد؛ نمی‌توان یکپارچگی آن را تأیید کرد."
+        }
+        root.remove("checksum")
+        require(sha256(canonicalJson(root)).equals(expectedChecksum, ignoreCase = true)) {
+            "چک‌سام فایل پشتیبان معتبر نیست؛ فایل تغییر کرده یا ناقص است."
+        }
         val schemaVersion = root.optInt("schemaVersion", -1)
         require(schemaVersion in 1..OsBackup.CURRENT_SCHEMA_VERSION) {
             "نسخهٔ فایل پشتیبان با این نسخهٔ OS سازگار نیست."
@@ -259,7 +277,9 @@ object BackupCodec {
                 updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
                 cues = cues,
                 providerId = item.optStringOrNull("providerId"),
-                modelId = item.optStringOrNull("modelId")
+                modelId = item.optStringOrNull("modelId"),
+                translatedFrom = item.optStringOrNull("translatedFrom"),
+                translationProviderId = item.optStringOrNull("translationProviderId")
             )
         }
         val collections = root.optJSONArray("collections").toObjectList(100) { item ->
@@ -312,6 +332,24 @@ object BackupCodec {
 
     private fun JSONObject.optIntOrNull(key: String): Int? =
         if (has(key) && !isNull(key)) optInt(key) else null
+
+    private fun canonicalJson(value: Any?): String = when (value) {
+        null, JSONObject.NULL -> "null"
+        is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { key ->
+            JSONObject.quote(key) + ":" + canonicalJson(value.get(key))
+        }
+        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { index ->
+            canonicalJson(value.get(index))
+        }
+        is String -> JSONObject.quote(value)
+        is Number, is Boolean -> value.toString()
+        else -> JSONObject.quote(value.toString())
+    }
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 }
 
 object BackupMerger {

@@ -144,7 +144,9 @@ import com.path.player.ui.studio.StudioActions
 import ir.masir.os.core.common.OsResult
 import ir.masir.os.core.playback.PlaybackCommand
 import ir.masir.os.core.library.MediaLibraryRepository as CoreMediaLibraryRepository
+import com.path.player.feature.player.AttachedSubtitleMatcher
 import com.path.player.feature.player.PlaybackErrorClassifier
+import com.path.player.feature.player.SubtitleTrackIdentity
 import com.path.player.feature.player.TrackOption
 import com.path.player.feature.player.TrackSelectionPanel
 import com.path.player.feature.player.PlaybackSpeedPanel
@@ -1035,61 +1037,75 @@ private fun OsPlayerApp(
                 currentVideoFormat = selectedTrackFormat(tracks, C.TRACK_TYPE_VIDEO)
                 currentAudioFormat = selectedTrackFormat(tracks, C.TRACK_TYPE_AUDIO)
 
-                val mediaKey = currentMediaUri?.toString()
-                if (mediaKey != null && player.currentMediaItem?.localConfiguration?.uri?.toString() == mediaKey) {
-                    var parameters = player.trackSelectionParameters.buildUpon()
-                    var changed = false
-                    if (audioOptions.isNotEmpty() && restoredAudioPreferencesFor != mediaKey) {
-                        restoredAudioPreferencesFor = mediaKey
-                        val fingerprint = trackPreferences.getString(trackPreferenceKey(mediaKey, C.TRACK_TYPE_AUDIO), null)
-                        val preferred = audioOptions.firstOrNull { it.fingerprint == fingerprint }
-                        if (preferred != null) {
-                            parameters.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-                                .setOverrideForType(TrackSelectionOverride(preferred.group.mediaTrackGroup, preferred.trackIndex))
+                // Read the item from the player, not a composition snapshot: this listener is
+                // remembered per player and a captured `currentMediaUri` would go stale.
+                val mediaKey = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: return
+                var parameters = player.trackSelectionParameters.buildUpon()
+                var changed = false
+                if (audioOptions.isNotEmpty() && restoredAudioPreferencesFor != mediaKey) {
+                    restoredAudioPreferencesFor = mediaKey
+                    val fingerprint = trackPreferences.getString(trackPreferenceKey(mediaKey, C.TRACK_TYPE_AUDIO), null)
+                    val preferred = audioOptions.firstOrNull { it.fingerprint == fingerprint }
+                    if (preferred != null) {
+                        parameters.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .setOverrideForType(TrackSelectionOverride(preferred.group.mediaTrackGroup, preferred.trackIndex))
+                        changed = true
+                    }
+                }
+                if (subtitleOptions.isNotEmpty() &&
+                    (restoredSubtitlePreferencesFor != mediaKey || pendingSubtitleAutoSelect)
+                ) {
+                    if (restoredSubtitlePreferencesFor != mediaKey) {
+                        restoredSubtitlePreferencesFor = mediaKey
+                        val fingerprint = trackPreferences.getString(
+                            trackPreferenceKey(mediaKey, C.TRACK_TYPE_TEXT),
+                            null
+                        )
+                        val subtitlesDisabled = SubtitleVisibilityPolicy.shouldDisableTrack(
+                            userDisabledSubtitles = trackPreferences.getBoolean(
+                                trackPreferenceDisabledKey(mediaKey),
+                                false
+                            ),
+                            forceVisible = pendingSubtitleAutoSelect
+                        )
+                        val preferred = subtitleOptions.firstOrNull { it.fingerprint == fingerprint }
+                        if (subtitlesDisabled) {
+                            parameters.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            changed = true
+                        } else if (preferred != null) {
+                            parameters.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(
+                                    TrackSelectionOverride(
+                                        preferred.group.mediaTrackGroup,
+                                        preferred.trackIndex
+                                    )
+                                )
                             changed = true
                         }
                     }
-                    if (subtitleOptions.isNotEmpty() &&
-                        (restoredSubtitlePreferencesFor != mediaKey || pendingSubtitleAutoSelect)
-                    ) {
-                        if (restoredSubtitlePreferencesFor != mediaKey) {
-                            restoredSubtitlePreferencesFor = mediaKey
-                            val fingerprint = trackPreferences.getString(
-                                trackPreferenceKey(mediaKey, C.TRACK_TYPE_TEXT),
-                                null
+                    // A freshly generated/attached subtitle must be visible without
+                    // requiring a second manual selection.
+                    if (pendingSubtitleAutoSelect) {
+                        pendingSubtitleAutoSelect = false
+                        val attachedUri = selectedSubtitleUri?.toString()
+                        val identities = subtitleOptions.map { option ->
+                            val format = option.group.getTrackFormat(option.trackIndex)
+                            SubtitleTrackIdentity(
+                                mimeType = format.sampleMimeType,
+                                id = format.id,
+                                label = format.label,
+                                language = format.language
                             )
-                            val subtitlesDisabled = SubtitleVisibilityPolicy.shouldDisableTrack(
-                                userDisabledSubtitles = trackPreferences.getBoolean(
-                                    trackPreferenceDisabledKey(mediaKey),
-                                    false
-                                ),
-                                forceVisible = pendingSubtitleAutoSelect
-                            )
-                            val preferred = subtitleOptions.firstOrNull { it.fingerprint == fingerprint }
-                            if (subtitlesDisabled) {
-                                parameters.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                changed = true
-                            } else if (preferred != null) {
-                                parameters.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                    .setOverrideForType(
-                                        TrackSelectionOverride(
-                                            preferred.group.mediaTrackGroup,
-                                            preferred.trackIndex
-                                        )
-                                    )
-                                changed = true
-                            }
                         }
-                        // A freshly generated/attached subtitle must be visible without
-                        // requiring a second manual selection.
-                        if (pendingSubtitleAutoSelect) {
-                            pendingSubtitleAutoSelect = false
-                            val attachedMime = selectedSubtitleSource?.media3MimeType
-                            val target = attachedMime?.let { mime ->
-                                subtitleOptions.firstOrNull {
-                                    it.group.getTrackFormat(it.trackIndex).sampleMimeType == mime
-                                }
-                            } ?: subtitleOptions.first()
+                        val match = AttachedSubtitleMatcher.best(
+                            candidates = identities,
+                            mimeType = selectedSubtitleSource?.media3MimeType,
+                            uri = attachedUri,
+                            fileName = attachedUri?.substringAfterLast('/')?.substringAfterLast(':'),
+                            languageTag = null
+                        )
+                        if (match != null) {
+                            val target = subtitleOptions[match]
                             parameters.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                                 .setOverrideForType(
                                     TrackSelectionOverride(target.group.mediaTrackGroup, target.trackIndex)
@@ -1097,8 +1113,8 @@ private fun OsPlayerApp(
                             changed = true
                         }
                     }
-                    if (changed) player.trackSelectionParameters = parameters.build()
                 }
+                if (changed) player.trackSelectionParameters = parameters.build()
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -2557,43 +2573,45 @@ private fun OsPlayerApp(
                         .orEmpty()
                 },
                 onAttachSubtitle = { mediaUri, fileName, bytes ->
-                    coroutineScope.launch {
-                        try {
-                            val descriptor = SubtitleSourceResolver.resolve(fileName, null)
-                                ?: throw IllegalArgumentException(
-                                    "فرمت زیرنویس پشتیبانی نمی‌شود. SRT، VTT، ASS یا TTML انتخاب کن."
-                                )
-                            val attached = withContext(Dispatchers.IO) {
-                                subtitleAttachments.saveBytes(
-                                    mediaUri = mediaUri,
-                                    bytes = bytes,
-                                    extension = descriptor.extension,
-                                    mimeType = descriptor.media3MimeType,
-                                    format = descriptor.format,
-                                    displayName = fileName
-                                )
-                            }
-                            clearSubtitlesDisabledPreference(mediaUri)
-                            val active = player.currentMediaItem?.localConfiguration?.uri?.toString()
-                            if (active != null && MediaIdentity.same(active, mediaUri)) {
-                                selectedSubtitleUri = attached.toUri()
-                                selectedSubtitleSource = attached.descriptor()
-                                subtitleOffsetMs = 0
-                                startPlayback(
-                                    mediaUri = Uri.parse(mediaUri),
-                                    subtitleUri = attached.toUri(),
-                                    description = sourceDescription,
-                                    subtitleSource = attached.descriptor(),
-                                    queuedMediaUris = remainingQueueUris(),
-                                    attachStoredSubtitle = false,
-                                    startPlaying = player.playWhenReady,
-                                    forceSubtitleVisible = true
-                                )
-                            }
-                            playbackError = null
-                        } catch (error: Exception) {
-                            playbackError = error.message ?: "اتصال زیرنویس ناموفق بود."
+                    try {
+                        val descriptor = SubtitleSourceResolver.resolve(fileName, null)
+                            ?: throw IllegalArgumentException(
+                                "فرمت زیرنویس پشتیبانی نمی‌شود. SRT، VTT، ASS یا TTML انتخاب کن."
+                            )
+                        val attached = withContext(Dispatchers.IO) {
+                            subtitleAttachments.saveBytes(
+                                mediaUri = mediaUri,
+                                bytes = bytes,
+                                extension = descriptor.extension,
+                                mimeType = descriptor.media3MimeType,
+                                format = descriptor.format,
+                                displayName = fileName
+                            )
                         }
+                        clearSubtitlesDisabledPreference(mediaUri)
+                        val active = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                        if (active != null && MediaIdentity.same(active, mediaUri)) {
+                            selectedSubtitleUri = attached.toUri()
+                            selectedSubtitleSource = attached.descriptor()
+                            subtitleOffsetMs = 0
+                            startPlayback(
+                                mediaUri = Uri.parse(mediaUri),
+                                subtitleUri = attached.toUri(),
+                                description = sourceDescription,
+                                subtitleSource = attached.descriptor(),
+                                queuedMediaUris = remainingQueueUris(),
+                                attachStoredSubtitle = false,
+                                startPlaying = player.playWhenReady,
+                                forceSubtitleVisible = true
+                            )
+                        }
+                        playbackError = null
+                        Result.success(Unit)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        playbackError = error.message ?: "اتصال زیرنویس ناموفق بود."
+                        Result.failure(error)
                     }
                 }
             )

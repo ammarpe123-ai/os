@@ -174,7 +174,10 @@ class TranscriptionService : Service() {
             mediaUri = mediaUri,
             languageTag = model.languageTag,
             resumeWords = checkpoint?.words ?: emptyList(),
-            resumeFromMs = checkpoint?.resumeFromMs ?: 0L
+            resumeFromMs = checkpoint?.resumeFromMs ?: 0L,
+            // Prefer the audio track whose language matches the selected ASR model;
+            // AudioTrackSelector falls back to the container default when none matches.
+            preferredAudioLanguageTag = model.languageTag
         )
         _state.value = TranscriptionUiState.Running(
             mediaUri = mediaUri,

@@ -119,7 +119,7 @@ internal data class StudioActions(
     val onJumpTo: (LibraryVideo, Long) -> Unit,
     val onPlayVault: (VaultItem) -> Unit,
     /** Binds a saved subtitle to the exact media identity it was authored for. */
-    val onAttachSubtitle: (mediaUri: String, fileName: String, bytes: ByteArray) -> Unit,
+    val onAttachSubtitle: suspend (mediaUri: String, fileName: String, bytes: ByteArray) -> Result<Unit>,
     val onLibraryRestored: () -> Unit
 )
 

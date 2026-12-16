@@ -1,9 +1,12 @@
 package com.path.player.plugin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 
 class PluginRegistryTest {
 
@@ -105,7 +108,30 @@ class PluginRegistryTest {
         val file = File.createTempFile("plugins", ".json")
         try {
             file.writeText("{not valid json")
-            assertTrue(PluginRegistry(file, emptySet()).installed().isEmpty())
+            val registry = PluginRegistry(file, emptySet())
+            assertTrue(registry.installed().isEmpty())
+            assertNotNull(registry.loadError())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `corrupt registry is never overwritten by install`() {
+        val file = File.createTempFile("plugins", ".json")
+        try {
+            file.writeText("{not valid json")
+            val keyPair = testKeyPair()
+            val publicKey = PluginSignature.encode(keyPair.public)
+            val registry = PluginRegistry(file, setOf(publicKey))
+            assertThrows(IOException::class.java) {
+                registry.install(
+                    manifestBytes(),
+                    PluginSignature.sign(manifestBytes(), keyPair.private),
+                    publicKey
+                )
+            }
+            assertEquals("{not valid json", file.readText())
         } finally {
             file.delete()
         }

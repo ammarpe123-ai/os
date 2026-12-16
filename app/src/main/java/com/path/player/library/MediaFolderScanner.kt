@@ -102,7 +102,7 @@ object MediaFolderScanner {
             return false
         }
 
-        fun visit(directory: DocumentFile, depth: Int) {
+        fun visit(directory: DocumentFile, depth: Int, path: String) {
             if (depth > maxDepth) {
                 if (containsVideoBeyondLimit(directory)) {
                     throw IllegalStateException(
@@ -123,7 +123,15 @@ object MediaFolderScanner {
             for (child in children) {
                 try {
                     when {
-                        child.isDirectory -> visit(child, depth + 1)
+                        child.isDirectory -> {
+                            val childName = child.name.orEmpty()
+                            val childPath = when {
+                                childName.isBlank() -> path
+                                path.isBlank() -> childName
+                                else -> "$path/$childName"
+                            }
+                            visit(child, depth + 1, childPath)
+                        }
                         child.isFile -> {
                             val name = child.name.orEmpty()
                             if (isSupportedVideo(name, child.type)) {
@@ -137,7 +145,7 @@ object MediaFolderScanner {
                                     displayName = name.ifBlank { "Video" },
                                     sizeBytes = child.length().coerceAtLeast(0L),
                                     lastModified = child.lastModified().coerceAtLeast(0L),
-                                    relativePath = runCatching { child.parentFile?.name }.getOrNull()
+                                    relativePath = path.takeIf { it.isNotBlank() }
                                 )
                             }
                         }
@@ -158,7 +166,7 @@ object MediaFolderScanner {
             }
         }
 
-        visit(root, 0)
+        visit(root, 0, root.name.orEmpty())
         return videos.sortedWith(
             compareByDescending<LibraryVideo> { it.lastModified }
                 .thenBy { it.displayName.lowercase(Locale.ROOT) }

@@ -78,7 +78,7 @@ object VisionGrounding {
 
         val scored = frames.map { frame -> frame to scoreFrame(keywords, frame) }
         val matchedFrames = scored
-            .filter { it.second > 0.0 }
+            .filter { it.second >= MIN_MATCH_SCORE }
             .sortedWith(compareByDescending<Pair<FrameAnnotation, Double>> { it.second }.thenBy { it.first.timestampMs })
             .take(maxCitedFrames)
             .map { it.first }
@@ -95,7 +95,9 @@ object VisionGrounding {
         }
 
         val body = matchedFrames.joinToString(separator = "\n") { frame ->
-            val labels = frame.labels.take(5).joinToString("، ") { it.text }
+            val labels = frame.labels.take(5).joinToString("، ") {
+                "${it.text} (${(it.confidence * 100).toInt()}٪)"
+            }
             val text = frame.recognizedText.trim().take(120)
             buildString {
                 append("زمان ").append(formatTimestamp(frame.timestampMs)).append(": ")
@@ -124,20 +126,39 @@ object VisionGrounding {
 
     private fun scoreFrame(keywords: List<String>, frame: FrameAnnotation): Double {
         var score = 0.0
-        val labelTexts = frame.labels.map { it.text.lowercase() }
         val recognized = frame.recognizedText.lowercase()
+        val recognizedTokens = recognized.split(TOKEN_SPLIT).filter { it.isNotBlank() }.toSet()
         keywords.forEach { keyword ->
-            labelTexts.forEach { label ->
-                if (label.contains(keyword) || keyword.contains(label)) score += 1.0
+            frame.labels.forEach { label ->
+                val text = label.text.lowercase()
+                val tokens = text.split(TOKEN_SPLIT).filter { it.isNotBlank() }.toSet()
+                val confidenceFactor = 0.5 + label.confidence * 0.5
+                when {
+                    text == keyword -> score += 2.0 * confidenceFactor
+                    keyword in tokens -> score += 1.5 * confidenceFactor
+                    // Allow a short Persian plural/derivational suffix, but not arbitrary prefixes.
+                    keyword.length >= 3 &&
+                        (text.startsWith(keyword) || text.endsWith(keyword)) &&
+                        text.length - keyword.length <= 2 -> score += 0.75 * confidenceFactor
+                }
             }
-            if (recognized.contains(keyword)) score += 0.5
+            when {
+                keyword in recognizedTokens -> score += 1.0
+                keyword.length >= 4 && recognizedTokens.any { token ->
+                    token.startsWith(keyword) && token.length - keyword.length <= 2
+                } -> score += 0.5
+            }
         }
         return score
     }
 
+    private val TOKEN_SPLIT = Regex("[^\\p{L}\\p{N}]+")
+    private const val MIN_MATCH_SCORE = 0.5
+
     private fun disclaimerFor(mode: VisionMode): String = when (mode) {
         VisionMode.ON_DEVICE_LABELS_OCR ->
-            "پاسخ فقط بر پایهٔ فریم‌های نمونه‌برداری‌شده و برچسب/متن روی‌دستگاه است؛ فریم‌های بررسی‌نشده ادعا نمی‌شوند."
+            "پاسخ فقط بر پایهٔ فریم‌های نمونه‌برداری‌شده و برچسب/متن روی‌دستگاه است؛ " +
+                "فریم‌های بررسی‌نشده ادعا نمی‌شوند و برچسب/OCR ممکن است ناقص یا نادرست باشد."
         VisionMode.REMOTE_VLM ->
             "پاسخ از یک مدل چندوجهی از راه دور آمده و فقط فریم‌های ارسال‌شده را دیده است؛ با رضایت صریح کاربر ارسال شده."
     }

@@ -76,8 +76,14 @@ class SecureChannel(key: ByteArray) {
     private var sendCounter = 0L
     private var receiveCounter = 0L
 
+    @Synchronized
     fun seal(plaintext: ByteArray, associatedData: ByteArray = ByteArray(0)): ByteArray {
+        if (sendCounter < 0L || sendCounter == Long.MAX_VALUE) {
+            throw SecurityException("شمارندهٔ ارسال قاب‌ها به پایان رسیده است.")
+        }
         val counter = sendCounter++
+        // Fresh 96-bit random IV per frame: a deterministic salt+counter IV could
+        // collide across reconnects that reuse the same derived key.
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
         val cipher = Cipher.getInstance(AES_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(TAG_BITS, iv))
@@ -93,11 +99,17 @@ class SecureChannel(key: ByteArray) {
         }
     }
 
+    @Synchronized
     fun open(frame: ByteArray, associatedData: ByteArray = ByteArray(0)): ByteArray {
         require(frame.size > 1 + 8 + IV_BYTES) { "Encrypted frame is too short." }
         if (frame[0] != PROTOCOL_VERSION) throw SecurityException("نسخهٔ پروتکل پشتیبانی نمی‌شود.")
         val counter = bytesToLong(frame, 1)
-        if (counter < receiveCounter) throw SecurityException("قاب تکراری یا قدیمی رد شد.")
+        if (counter < 0L || counter < receiveCounter) {
+            throw SecurityException("قاب تکراری، قدیمی یا خارج از محدوده رد شد.")
+        }
+        if (counter == Long.MAX_VALUE) {
+            throw SecurityException("شمارندهٔ دریافت قاب‌ها به پایان رسیده است.")
+        }
         val iv = frame.copyOfRange(9, 9 + IV_BYTES)
         val ciphertext = frame.copyOfRange(9 + IV_BYTES, frame.size)
         val cipher = Cipher.getInstance(AES_TRANSFORMATION)

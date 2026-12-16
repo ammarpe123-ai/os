@@ -27,11 +27,20 @@ class OnnxEmbeddingEngine(
     intraOpThreads: Int = 2
 ) : Closeable {
 
+    private data class InputBinding(
+        val ids: String,
+        val mask: String?,
+        val tokenTypes: String?,
+        val positionIds: String?
+    )
+
     private val tokenizer: WordPieceTokenizer
     private val environment: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val sessionOptions: OrtSession.SessionOptions
     private val session: OrtSession
+    private val inputBinding: InputBinding
     private val outputName: String
+    private val outputIndex: Int
     private val outputRank: Int
 
     val dimensions: Int
@@ -51,8 +60,11 @@ class OnnxEmbeddingEngine(
         } catch (error: OrtException) {
             throw IOException("مدل embedding بارگذاری نشد: ${error.message}", error)
         }
-        outputName = session.outputNames.firstOrNull()
-            ?: throw IOException("مدل embedding هیچ خروجی ندارد.")
+        inputBinding = resolveInputBinding()
+        val outputNames = session.outputNames.toList()
+        if (outputNames.isEmpty()) throw IOException("مدل embedding هیچ خروجی ندارد.")
+        outputName = OUTPUT_PREFERENCE.firstOrNull { it in outputNames } ?: outputNames.first()
+        outputIndex = outputNames.indexOf(outputName)
         outputRank = runCatching {
             (session.getOutputInfo()[outputName]?.info as? TensorInfo)?.shape?.size ?: 3
         }.getOrDefault(3)
@@ -64,31 +76,37 @@ class OnnxEmbeddingEngine(
 
     fun embed(text: String): FloatArray {
         val encoded = tokenizer.encode(text)
-        val inputIds = OnnxTensor.createTensor(
-            environment,
-            arrayOf(encoded.inputIds)
-        )
-        val attention = OnnxTensor.createTensor(
-            environment,
-            arrayOf(encoded.attentionMask)
-        )
-        val tokenTypes = OnnxTensor.createTensor(
-            environment,
-            arrayOf(encoded.tokenTypeIds)
-        )
+        return runModel(encoded)
+    }
+
+    private fun runModel(encoded: WordPieceTokenizer.Encoded): FloatArray {
+        val tensors = mutableListOf<OnnxTensor>()
         try {
             val inputs = HashMap<String, OnnxTensor>(3)
-            inputs["input_ids"] = inputIds
-            inputs["attention_mask"] = attention
-            inputs["token_type_ids"] = tokenTypes
+            fun bind(name: String?, data: LongArray) {
+                if (name == null) return
+                val tensor = OnnxTensor.createTensor(environment, arrayOf(data))
+                tensors += tensor
+                inputs[name] = tensor
+            }
+            bind(inputBinding.ids, encoded.inputIds)
+            bind(inputBinding.mask, encoded.attentionMask)
+            bind(inputBinding.tokenTypes, encoded.tokenTypeIds)
+            bind(
+                inputBinding.positionIds,
+                LongArray(encoded.inputIds.size) { it.toLong() }
+            )
             session.run(inputs).use { result ->
-                val tensor = result.get(0) as? OnnxTensor
+                val tensor = result.get(outputIndex) as? OnnxTensor
                     ?: throw IOException("خروجی مدل embedding نامعتبر است.")
                 val buffer = tensor.floatBuffer
                 val floats = FloatArray(buffer.remaining())
                 buffer.get(floats)
-                return when (outputRank) {
-                    2 -> VectorMath.l2Normalize(floats)
+                // Read the concrete tensor rank: some exports have dynamic or
+                // differently-ranked outputs than the session metadata suggested.
+                val actualRank = (tensor.info as? TensorInfo)?.shape?.size ?: outputRank
+                return when (actualRank) {
+                    0, 1, 2 -> VectorMath.l2Normalize(floats)
                     else -> {
                         val sequence = encoded.inputIds.size
                         if (floats.size % sequence != 0) {
@@ -108,41 +126,60 @@ class OnnxEmbeddingEngine(
         } catch (error: OrtException) {
             throw IOException("استنتاج embedding ناموفق بود: ${error.message}", error)
         } finally {
-            runCatching { inputIds.close() }
-            runCatching { attention.close() }
-            runCatching { tokenTypes.close() }
+            tensors.forEach { runCatching { it.close() } }
         }
     }
 
     private fun resolveDimensions(): Int {
         // A single probe run gives the true hidden size even when the model shape is dynamic.
         val encoded = tokenizer.encode("probe")
-        val inputIds = OnnxTensor.createTensor(environment, arrayOf(encoded.inputIds))
-        val attention = OnnxTensor.createTensor(environment, arrayOf(encoded.attentionMask))
-        val tokenTypes = OnnxTensor.createTensor(environment, arrayOf(encoded.tokenTypeIds))
-        try {
-            val inputs = mapOf(
-                "input_ids" to inputIds,
-                "attention_mask" to attention,
-                "token_type_ids" to tokenTypes
+        val total = runModel(encoded).size
+        return total
+    }
+
+    /**
+     * Maps the model's real input names instead of assuming one export's spelling. BERT-family
+     * exports use several conventions (`input_ids`, `input.1`, `input_ids:0`, …), and some omit
+     * `token_type_ids` entirely; sending an unknown input makes ONNX Runtime reject the run.
+     */
+    private fun resolveInputBinding(): InputBinding {
+        val names = session.inputNames
+        fun find(vararg candidates: String): String? = candidates.firstOrNull { it in names }
+        val ids = find("input_ids", "input.1", "input_ids:0", "ids", "tokens")
+            ?: throw IOException(
+                "ورودی input_ids در مدل embedding پیدا نشد؛ ورودی‌های مدل: ${names.joinToString()}"
             )
-            session.run(inputs).use { result ->
-                val tensor = result.get(0) as OnnxTensor
-                val total = tensor.floatBuffer.remaining()
-                return when (outputRank) {
-                    2 -> total
-                    else -> total / encoded.inputIds.size
-                }
-            }
-        } finally {
-            runCatching { inputIds.close() }
-            runCatching { attention.close() }
-            runCatching { tokenTypes.close() }
+        val mask = find("attention_mask", "input_mask", "attention_mask:0", "mask", "input.2")
+        val tokenTypes = find("token_type_ids", "segment_ids", "token_type_ids:0", "input.3")
+        val positionIds = find("position_ids", "position_ids:0")
+        val known = setOfNotNull(ids, mask, tokenTypes, positionIds)
+        val unsupported = names.filterNot { it in known }
+        if (unsupported.isNotEmpty()) {
+            throw IOException(
+                "مدل embedding ورودی پشتیبانی‌نشده دارد: ${unsupported.joinToString()}؛ " +
+                    "این خروجی با توکنایزر BERT سازگار نیست."
+            )
         }
+        return InputBinding(
+            ids = ids,
+            mask = mask,
+            tokenTypes = tokenTypes,
+            positionIds = positionIds
+        )
     }
 
     override fun close() {
         runCatching { session.close() }
         runCatching { sessionOptions.close() }
+    }
+
+    private companion object {
+        val OUTPUT_PREFERENCE = listOf(
+            "sentence_embedding",
+            "pooler_output",
+            "last_hidden_state",
+            "token_embeddings",
+            "output"
+        )
     }
 }

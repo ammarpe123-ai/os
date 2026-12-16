@@ -117,6 +117,47 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun `a corrupt index is reported and never overwritten`() {
+        val root = temporaryFolder.newFolder()
+        val index = File(root, VaultRepository.INDEX_FILE)
+        index.writeText("{not json")
+        val repository = repository(root = root)
+        assertThrows(VaultUnavailableException::class.java) { repository.list() }
+        assertThrows(VaultUnavailableException::class.java) {
+            repository.import(ByteArrayInputStream(ByteArray(10)), "x.mp4", null)
+        }
+        assertEquals("{not json", index.readText())
+        assertTrue(root.listFiles().orEmpty().none { it.extension == "osv" })
+    }
+
+    @Test
+    fun `an interrupted delete is restored when the index still lists the item`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(512)), "keep.mp4", null)
+        val blob = repository.fileFor(item.id)
+        val marker = File(root, "${item.id}.osv.deleting")
+        assertTrue(blob.renameTo(marker))
+
+        assertEquals(1, repository.list().size)
+        assertTrue(blob.isFile)
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun `a committed delete marker is cleaned without touching indexed items`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(512)), "gone.mp4", null)
+        val marker = File(root, "${item.id}.osv.deleting")
+        assertTrue(repository.fileFor(item.id).renameTo(marker))
+        File(root, VaultRepository.INDEX_FILE).writeText("""{"version":1,"items":[]}""")
+
+        assertTrue(repository.list().isEmpty())
+        assertFalse(marker.exists())
+    }
+
+    @Test
     fun `open reader exposes the plaintext length`() {
         val repository = repository()
         val item = repository.import(ByteArrayInputStream(ByteArray(5000)), "c.mp4", null)

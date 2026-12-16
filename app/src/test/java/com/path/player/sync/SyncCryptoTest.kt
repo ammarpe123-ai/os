@@ -63,6 +63,33 @@ class SyncCryptoTest {
     }
 
     @Test
+    fun `every sealed frame uses a distinct nonce`() {
+        val channel = SecureChannel(key)
+        val nonces = (0 until 500).map { index ->
+            val frame = channel.seal("frame-$index".toByteArray())
+            frame.copyOfRange(9, 21).toList()
+        }
+        assertEquals(nonces.size, nonces.toSet().size)
+    }
+
+    @Test
+    fun `concurrent sealing produces distinct counters and nonces`() {
+        val channel = SecureChannel(key)
+        val frames = java.util.Collections.synchronizedList(ArrayList<ByteArray>())
+        val threads = (0 until 8).map {
+            Thread {
+                repeat(100) { index -> frames += channel.seal("x$index".toByteArray()) }
+            }
+        }
+        threads.forEach(Thread::start)
+        threads.forEach(Thread::join)
+        val counters = frames.map { frame -> frame.copyOfRange(1, 9).toList() }
+        val nonces = frames.map { frame -> frame.copyOfRange(9, 21).toList() }
+        assertEquals(800, counters.toSet().size)
+        assertEquals(800, nonces.toSet().size)
+    }
+
+    @Test
     fun `wrong key cannot open a frame`() {
         val sender = SecureChannel(key)
         val frame = sender.seal("data".toByteArray())

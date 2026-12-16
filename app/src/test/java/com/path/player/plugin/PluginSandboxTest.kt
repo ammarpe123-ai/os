@@ -82,6 +82,34 @@ class PluginSandboxTest {
         assertEquals("۰۱۲۳", output)
     }
 
+    @Test
+    fun `pipeline skips disabled plugins instead of aborting`() {
+        val disabled = plugin(digits, state = PluginState.DISABLED)
+        val enabled = plugin(listOf(PluginRule("4", "۴")))
+        val result = PluginSandbox.applyPipelineDetailed(
+            listOf(disabled, enabled), "01234", setOf(PluginPermission.READ_TRANSCRIPT)
+        )
+        assertEquals("0123۴", result.output)
+        assertEquals(1, result.applied.size)
+        assertEquals(1, result.skipped.size)
+        assertEquals(disabled.manifest.id, result.skipped.single().pluginId)
+    }
+
+    @Test
+    fun `pipeline isolates a plugin that fails its permission check`() {
+        val denied = plugin(
+            digits,
+            permissions = setOf(PluginPermission.READ_TRANSCRIPT, PluginPermission.READ_MEDIA_METADATA)
+        )
+        val allowed = plugin(listOf(PluginRule("4", "۴")))
+        val result = PluginSandbox.applyPipelineDetailed(
+            listOf(denied, allowed), "01234", setOf(PluginPermission.READ_TRANSCRIPT)
+        )
+        assertEquals("0123۴", result.output)
+        assertEquals(listOf(allowed.manifest.id), result.applied)
+        assertEquals(1, result.skipped.size)
+    }
+
     private fun assertSecurity(block: () -> Unit) {
         var failed = false
         try {

@@ -16,9 +16,12 @@ class SubtitleAttachmentStoreTest {
 
     private class MemoryIndex : SubtitleAttachmentIndex {
         var records: Map<String, SubtitleAttachmentRecord> = emptyMap()
+        var failSaves = false
         override fun load(): Map<String, SubtitleAttachmentRecord> = records
-        override fun save(records: Map<String, SubtitleAttachmentRecord>) {
+        override fun save(records: Map<String, SubtitleAttachmentRecord>): Boolean {
+            if (failSaves) return false
             this.records = records.toMap()
+            return true
         }
     }
 
@@ -147,6 +150,97 @@ class SubtitleAttachmentStoreTest {
         saved.file.delete()
         assertNull(store.load("file:///tmp/c.mp4"))
         assertTrue(index.records.isEmpty())
+    }
+
+    @Test
+    fun `a missing current file falls back to the last good revision`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        store.saveCues("file:///tmp/recover.mp4", listOf(SubtitleCue(0L, 1_000L, "نسخهٔ اول")))
+        val current = store.saveCues(
+            "file:///tmp/recover.mp4",
+            listOf(SubtitleCue(0L, 1_000L, "نسخهٔ دوم"))
+        )
+        current.file.delete()
+
+        val recovered = store.load("file:///tmp/recover.mp4")
+        assertNotNull(recovered)
+        assertTrue(recovered!!.file.isFile)
+        assertTrue(recovered.file.readText().contains("نسخهٔ اول"))
+        assertTrue(store.versions("file:///tmp/recover.mp4").isEmpty())
+    }
+
+    @Test
+    fun `a failed first index write removes the uncommitted attachment`() {
+        val index = MemoryIndex().apply { failSaves = true }
+        val store = store(index)
+        val failed = runCatching {
+            store.saveCues("file:///tmp/f.mp4", listOf(SubtitleCue(0L, 1_000L, "یک")))
+        }
+        assertTrue(failed.isFailure)
+        assertTrue(index.records.isEmpty())
+        assertNull(store.load("file:///tmp/f.mp4"))
+        val files = java.io.File(temporaryFolder.root, "subtitles/attachments")
+            .listFiles()?.filter { it.extension == "srt" }.orEmpty()
+        assertTrue(files.isEmpty())
+    }
+
+    @Test
+    fun `a failed index update preserves the previous current revision`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val previous = store.saveCues(
+            "file:///tmp/g.mp4",
+            listOf(SubtitleCue(0L, 1_000L, "نسخهٔ قبلی"))
+        )
+        index.failSaves = true
+        val failed = runCatching {
+            store.saveCues("file:///tmp/g.mp4", listOf(SubtitleCue(0L, 1_000L, "نسخهٔ جدید")))
+        }
+        assertTrue(failed.isFailure)
+        val current = store.load("file:///tmp/g.mp4")
+        assertNotNull(current)
+        assertEquals(previous.file, current!!.file)
+        assertTrue(current.file.readText().contains("نسخهٔ قبلی"))
+    }
+
+    @Test
+    fun `a failed save after the current file vanished does not expose the new bytes`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val previous = store.saveCues(
+            "file:///tmp/missing.mp4",
+            listOf(SubtitleCue(0L, 1_000L, "نسخهٔ قبلی"))
+        )
+        previous.file.delete()
+        index.failSaves = true
+        val failed = runCatching {
+            store.saveCues("file:///tmp/missing.mp4", listOf(SubtitleCue(0L, 1_000L, "نسخهٔ جدید")))
+        }
+        assertTrue(failed.isFailure)
+        assertNull(store.load("file:///tmp/missing.mp4"))
+        assertFalse(previous.file.exists())
+    }
+
+    @Test
+    fun `a failed index write during clear keeps the attachment`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val saved = store.saveCues("file:///tmp/h.mp4", listOf(SubtitleCue(0L, 1_000L, "یک")))
+        index.failSaves = true
+        assertFalse(store.clear("file:///tmp/h.mp4"))
+        assertTrue(saved.file.isFile)
+        assertNotNull(store.load("file:///tmp/h.mp4"))
+    }
+
+    @Test
+    fun `prune does not delete files when the index is empty`() {
+        val attachments = java.io.File(temporaryFolder.root, "subtitles/attachments")
+        assertTrue(attachments.mkdirs())
+        val orphan = java.io.File(attachments, "recoverable.srt")
+        orphan.writeText("keep me")
+        store(MemoryIndex()).prune()
+        assertTrue(orphan.isFile)
     }
 
     @Test

@@ -105,7 +105,7 @@ import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
 import com.path.player.ui.components.OsFilterChip
 
-private enum class PlayerSheetKind { NONE, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP }
+private enum class PlayerSheetKind { NONE, TOOLS, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP }
 
 /**
  * Video-first player. The video owns the screen; Media3's transient controller handles
@@ -298,6 +298,55 @@ internal fun PlayerScreen(
         }
 
         when (sheet) {
+            PlayerSheetKind.TOOLS -> PlayerSheet("ابزارهای پخش", { sheet = PlayerSheetKind.NONE }) {
+                Text(
+                    "تنظیمات لازم را انتخاب کن؛ هر بخش در همان صفحه باز می‌شود.",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerToolTile(
+                        icon = Icons.Outlined.Speed,
+                        title = "سرعت پخش",
+                        subtitle = "پروفایل و ضریب",
+                        modifier = Modifier.weight(1f)
+                    ) { sheet = PlayerSheetKind.SPEED }
+                    PlayerToolTile(
+                        icon = Icons.Outlined.Audiotrack,
+                        title = "ترک‌ها",
+                        subtitle = "صدا و زیرنویس",
+                        modifier = Modifier.weight(1f)
+                    ) { sheet = PlayerSheetKind.TRACKS }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerToolTile(
+                        icon = Icons.Outlined.Subtitles,
+                        title = "زیرنویس",
+                        subtitle = "ظاهر و هماهنگی",
+                        modifier = Modifier.weight(1f)
+                    ) { sheet = PlayerSheetKind.SUBTITLES }
+                    PlayerToolTile(
+                        icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        title = "صدا",
+                        subtitle = "اکولایزر و تقویت",
+                        modifier = Modifier.weight(1f)
+                    ) { sheet = PlayerSheetKind.AUDIO }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerToolTile(
+                        icon = Icons.Outlined.Bedtime,
+                        title = "تایمر خواب",
+                        subtitle = "توقف خودکار",
+                        modifier = Modifier.weight(1f)
+                    ) { sheet = PlayerSheetKind.SLEEP }
+                    PlayerToolTile(
+                        icon = Icons.Outlined.Info,
+                        title = "جزئیات",
+                        subtitle = "فرمت و پیش‌بررسی",
+                        modifier = Modifier.weight(1f)
+                    ) { sheet = PlayerSheetKind.DETAILS }
+                }
+            }
             PlayerSheetKind.PLAYBACK -> PlayerSheet("پخش", { sheet = PlayerSheetKind.NONE }) {
                 PlaybackProgressPanel(
                     positionMs = ui.playback.positionMs,
@@ -674,40 +723,70 @@ private fun CompactNowPlaying(
                 )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable { onOpenSheet(PlayerSheetKind.TOOLS) },
+            shape = MaterialTheme.shapes.small,
+            color = OsPalette.surface
         ) {
-            ToolTile(Icons.Outlined.Speed, "سرعت", { onOpenSheet(PlayerSheetKind.SPEED) }, Modifier.width(82.dp))
-            ToolTile(Icons.Outlined.Audiotrack, "ترک‌ها", { onOpenSheet(PlayerSheetKind.TRACKS) }, Modifier.width(82.dp))
-            ToolTile(Icons.Outlined.Subtitles, "زیرنویس", { onOpenSheet(PlayerSheetKind.SUBTITLES) }, Modifier.width(82.dp))
-            ToolTile(Icons.AutoMirrored.Outlined.VolumeUp, "صدا", { onOpenSheet(PlayerSheetKind.AUDIO) }, Modifier.width(82.dp))
-            ToolTile(Icons.Outlined.Bedtime, "خواب", { onOpenSheet(PlayerSheetKind.SLEEP) }, Modifier.width(82.dp))
-            ToolTile(Icons.Outlined.Info, "جزئیات", { onOpenSheet(PlayerSheetKind.DETAILS) }, Modifier.width(82.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Tune, contentDescription = null, tint = OsPalette.accent)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("ابزارهای پخش", color = OsPalette.textPrimary, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        buildString {
+                            append("سرعت ")
+                            append(OsBidiText.isolateLtr("${ui.speed}×"))
+                            append(if (ui.subtitleUri != null) " • زیرنویس روشن" else " • زیرنویس خاموش")
+                            ui.sleepTimerLabel?.let { append(" • ").append(it) }
+                        },
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(Icons.Outlined.MoreVert, contentDescription = "باز کردن ابزارهای پخش", tint = OsPalette.textSecondary)
+            }
         }
     }
 }
 
 @Composable
-private fun ToolTile(
+private fun PlayerToolTile(
     icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    OsSpatialSurface(
+    Surface(
         modifier = modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick),
         shape = MaterialTheme.shapes.small,
-        depth = OsDepth.RAISED,
         color = OsPalette.surface
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(19.dp))
-            Text(label, color = OsPalette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Icon(icon, contentDescription = null, tint = OsPalette.accent)
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    subtitle,
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

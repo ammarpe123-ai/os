@@ -106,7 +106,7 @@ internal fun FoldersScreen(
     val gap = OsDimens.cardGap(density)
     val historyByUri = remember(state.history) { state.history.associateBy { it.uri } }
 
-    var selectedFolderName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedFolderPath by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(FolderSort.NAME) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
@@ -119,14 +119,14 @@ internal fun FoldersScreen(
             sort
         )
     }
-    val detail = sortedFolders.firstOrNull { it.name == selectedFolderName }
+    val detail = sortedFolders.firstOrNull { it.path == selectedFolderPath }
     val isListView = appearance.libraryView == OsLibraryView.LIST
 
-    LaunchedEffect(selectedFolderName, sortedFolders) {
-        if (selectedFolderName != null && detail == null) selectedFolderName = null
+    LaunchedEffect(selectedFolderPath, sortedFolders) {
+        if (selectedFolderPath != null && detail == null) selectedFolderPath = null
     }
 
-    BackHandler(enabled = selectedFolderName != null) { selectedFolderName = null }
+    BackHandler(enabled = selectedFolderPath != null) { selectedFolderPath = null }
 
     if (detail != null) {
         FolderDetail(
@@ -152,7 +152,7 @@ internal fun FoldersScreen(
             onCloseSelection = { selectionMode = false; selectedUris = emptySet() },
             onSetFavorite = onSetFavorite,
             onOpenPlaylistPicker = { playlistPickerOpen = true },
-            onBack = { selectedFolderName = null },
+            onBack = { selectedFolderPath = null },
             onPlay = onPlay,
             onToggleFavorite = onToggleFavorite,
             onAddToPlaylist = onAddToPlaylist
@@ -348,10 +348,10 @@ internal fun FoldersScreen(
                 )
             }
         } else {
-            items(sortedFolders, key = { "folder-${it.name}" }) { folder ->
+            items(sortedFolders, key = { "folder-${it.path}" }) { folder ->
                 FolderRow(
                     folder = folder,
-                    onClick = { selectedFolderName = folder.name }
+                    onClick = { selectedFolderPath = folder.path }
                 )
             }
         }
@@ -410,6 +410,15 @@ private fun FolderRow(folder: FolderEntry, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (folder.path != folder.name) {
+                    Text(
+                        folder.path,
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     "${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}",
                     color = OsPalette.textMuted,

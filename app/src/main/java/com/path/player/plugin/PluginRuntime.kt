@@ -37,18 +37,48 @@ object PluginSandbox {
         return output
     }
 
-    /** Applies every enabled transform plugin in install order. */
+    data class SkippedPlugin(val pluginId: String, val reason: String)
+
+    data class PipelineResult(
+        val output: String,
+        val applied: List<String>,
+        val skipped: List<SkippedPlugin>
+    )
+
+    /**
+     * Applies every enabled transform plugin in install order. Disabled plugins, plugins without the
+     * transform capability, and plugins that fail their sandbox checks are skipped and reported; one
+     * bad plugin must not abort the whole pipeline.
+     */
+    fun applyPipelineDetailed(
+        plugins: List<InstalledPlugin>,
+        input: String,
+        grantedPermissions: Set<PluginPermission>
+    ): PipelineResult {
+        var output = input
+        val applied = mutableListOf<String>()
+        val skipped = mutableListOf<SkippedPlugin>()
+        plugins.forEach { plugin ->
+            val id = plugin.manifest.id
+            when {
+                !plugin.isEnabled -> skipped += SkippedPlugin(id, "افزونه غیرفعال است.")
+                PluginCapability.SUBTITLE_TRANSFORM !in plugin.manifest.capabilities ->
+                    skipped += SkippedPlugin(id, "قابلیت تبدیل زیرنویس ندارد.")
+                else -> runCatching {
+                    output = applySubtitleTransform(plugin, output, grantedPermissions)
+                    applied += id
+                }.onFailure { failure ->
+                    skipped += SkippedPlugin(id, failure.message ?: "اجرای افزونه ناموفق بود.")
+                }
+            }
+        }
+        return PipelineResult(output, applied, skipped)
+    }
+
+    /** Applies every enabled transform plugin in install order, ignoring skipped plugins. */
     fun applyPipeline(
         plugins: List<InstalledPlugin>,
         input: String,
         grantedPermissions: Set<PluginPermission>
-    ): String {
-        var output = input
-        plugins
-            .filter { PluginCapability.SUBTITLE_TRANSFORM in it.manifest.capabilities }
-            .forEach { plugin ->
-                output = applySubtitleTransform(plugin, output, grantedPermissions)
-            }
-        return output
-    }
+    ): String = applyPipelineDetailed(plugins, input, grantedPermissions).output
 }

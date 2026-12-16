@@ -3,7 +3,13 @@ package com.path.player.subtitles
 import java.util.Locale
 
 data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String, val identifier: String? = null, val settings: String? = null)
-data class SubtitleDocument(val cues: List<SubtitleCue>, val sourceFormat: SubtitleFormat, val headerBlocks: List<String> = emptyList())
+data class SubtitleDocument(
+    val cues: List<SubtitleCue>,
+    val sourceFormat: SubtitleFormat,
+    val headerBlocks: List<String> = emptyList(),
+    /** Blocks that were not valid cues; they are reported instead of disappearing silently. */
+    val warnings: List<String> = emptyList()
+)
 enum class SubtitleFormat { SRT, WEBVTT }
 
 /** Defensive bounds for untrusted subtitle documents. */
@@ -23,11 +29,22 @@ object SubtitleDocumentParser {
         val normalized = source.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val blocks = normalized.split(Regex("""\n\s*\n"""))
         val cues = mutableListOf<SubtitleCue>()
+        val warnings = mutableListOf<String>()
 
         blocks.forEach { block ->
             val lines = block.lines()
             val timeIndex = lines.indexOfFirst { it.contains("-->") }
-            if (timeIndex < 0) return@forEach
+            if (timeIndex < 0) {
+                val trimmed = block.trim()
+                val isWebVttHeader = format == SubtitleFormat.WEBVTT && (
+                    trimmed.startsWith("WEBVTT") || trimmed.startsWith("NOTE") ||
+                        trimmed.startsWith("STYLE") || trimmed.startsWith("REGION")
+                    )
+                if (!isWebVttHeader && trimmed.isNotEmpty()) {
+                    warnings += "بلوک بدون خط زمان نادیده گرفته شد: ${trimmed.take(80)}"
+                }
+                return@forEach
+            }
 
             val timingLine = lines[timeIndex]
             val start = parseTimestamp(timingLine.substringBefore("-->").trim())
@@ -64,7 +81,7 @@ object SubtitleDocumentParser {
                 block.startsWith("STYLE") || block.startsWith("REGION") || block.startsWith("NOTE")
             }
         } else emptyList()
-        return SubtitleDocument(orderedCues, format, headerBlocks)
+        return SubtitleDocument(orderedCues, format, headerBlocks, warnings)
     }
 
     private fun parseTimestamp(value: String): Long? {

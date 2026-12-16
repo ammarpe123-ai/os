@@ -301,7 +301,7 @@ object OsFeatureCatalog {
         feature(
             "ecosystem.plugins", "سامانهٔ افزونهٔ امن", OsFeaturePillar.ECOSYSTEM,
             OsFeatureStatus.PARTIAL,
-            "مانیفست نسخه‌دار با مجوزهای محدود، امضای ECDSA P-256 و فهرست کلیدهای مورد اعتماد، نصب/فعال/غیرفعال/حذف پایدار و اجرای قاعدهٔ جایگزینی محدود بدون کد دلخواه درون‌فرایندی. اجرای DEX ثالث عمداً پشتیبانی نمی‌شود.",
+            "مانیفست نسخه‌دار با مجوزهای محدود، امضای ECDSA P-256 و فهرست کلیدهای مورد اعتماد، نصب/فعال/غیرفعال/حذف پایدار و سندباکس قاعدهٔ جایگزینی محدود بدون کد دلخواه درون‌فرایندی. قواعد هنوز به‌طور خودکار روی زیرنویس پخش اعمال نمی‌شوند و اجرای DEX ثالث عمداً پشتیبانی نمی‌شود.",
             "plugin/PluginManifest.kt + PluginSignature.kt + PluginRegistry.kt + PluginRuntime.kt + plugin tests",
             dependencies = listOf("JCE ECDSA")
         ),

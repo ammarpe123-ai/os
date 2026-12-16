@@ -6,15 +6,54 @@ import org.junit.Test
 class SubtitleQualityFixerTest {
 
     @Test
-    fun `consecutive identical cues are removed`() {
+    fun `overlapping identical cues are removed`() {
         val cues = listOf(
             SubtitleCue(0, 2_000, "همان جمله"),
-            SubtitleCue(2_100, 4_000, "همان جمله"),
+            SubtitleCue(1_500, 4_000, "همان جمله"),
             SubtitleCue(4_100, 6_000, "جملهٔ دیگر")
         )
         val result = SubtitleQualityFixer.removeDuplicateCues(cues)
         assertEquals(2, result.cues.size)
         assertEquals(1, result.removed)
+    }
+
+    @Test
+    fun `legitimate repeated dialogue at different times is kept`() {
+        val cues = listOf(
+            SubtitleCue(0, 2_000, "نمی‌دانم."),
+            SubtitleCue(2_100, 4_000, "نمی‌دانم."),
+            SubtitleCue(4_100, 6_000, "باشه.")
+        )
+        val result = SubtitleQualityFixer.removeDuplicateCues(cues)
+        assertEquals(3, result.cues.size)
+        assertEquals(0, result.removed)
+    }
+
+    @Test
+    fun `simultaneous bilingual cues are not shifted`() {
+        val cues = listOf(
+            SubtitleCue(0, 2_000, "Hello"),
+            SubtitleCue(0, 2_000, "سلام"),
+            SubtitleCue(2_100, 4_000, "Next line")
+        )
+        val result = SubtitleQualityFixer.resolveOverlaps(cues)
+        assertEquals(0, result.resolved)
+        assertEquals(1, result.unresolved)
+        assertEquals(0L, result.cues[1].startMs)
+        assertEquals(2_000L, result.cues[1].endMs)
+    }
+
+    @Test
+    fun `simultaneous bilingual cues with unequal durations are not shifted`() {
+        val cues = listOf(
+            SubtitleCue(0, 2_000, "Hello"),
+            SubtitleCue(0, 2_700, "سلام، این جمله کمی طولانی‌تر است."),
+            SubtitleCue(2_800, 4_000, "Next line")
+        )
+        val result = SubtitleQualityFixer.resolveOverlaps(cues)
+        assertEquals(0, result.resolved)
+        assertEquals(1, result.unresolved)
+        assertEquals(2_700L, result.cues[1].endMs)
     }
 
     @Test

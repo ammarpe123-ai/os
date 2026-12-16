@@ -14,8 +14,9 @@ class SubtitleAttachmentLanguageTest {
     private class MemoryIndex : SubtitleAttachmentIndex {
         var records: Map<String, SubtitleAttachmentRecord> = emptyMap()
         override fun load(): Map<String, SubtitleAttachmentRecord> = records
-        override fun save(records: Map<String, SubtitleAttachmentRecord>) {
+        override fun save(records: Map<String, SubtitleAttachmentRecord>): Boolean {
             this.records = records.toMap()
+            return true
         }
     }
 

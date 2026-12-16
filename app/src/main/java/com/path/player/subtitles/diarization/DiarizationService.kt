@@ -32,8 +32,13 @@ object DiarizationService {
         maxWindows: Int = 400,
         onProgress: (Float) -> Unit = {}
     ): Result = withContext(Dispatchers.Default) {
+        require(windowMs in 100L..30_000L) { "Diarization window is outside the supported range." }
+        require(maxWindows in 1..4_000) { "Diarization window cap is outside the supported range." }
         val sampleRate = 16_000
         val windowSamples = (sampleRate * windowMs / 1_000L).toInt().coerceAtLeast(1)
+        require(maxWindows.toLong() * windowSamples <= MAX_TOTAL_ANALYSIS_SAMPLES) {
+            "حجم صدای انتخاب‌شده برای تحلیل گویندگان بیش از سقف حافظه است؛ بازه یا تعداد پنجره را کم کن."
+        }
         val segments = ArrayList<AudioSegment>(maxWindows)
         val buffer = ShortArray(windowSamples)
         var filled = 0
@@ -44,6 +49,9 @@ object DiarizationService {
         AudioPcmDecoder.decode(
             context = context,
             uri = uri,
+            // Stop decoding once the analysis cap is reached instead of decoding the
+            // whole file and merely discarding later windows.
+            shouldContinue = { segments.size < maxWindows },
             onProgress = onProgress,
             onPcm16Mono = { samples, count, presentationTimeUs ->
                 if (baseMs < 0L) baseMs = (presentationTimeUs / 1_000L).coerceAtLeast(0L)
@@ -73,8 +81,16 @@ object DiarizationService {
             val floats = FloatArray(filled) { buffer[it] / 32_768f }
             segments += AudioSegment(startMs, startMs + (filled * 1_000L / sampleRate), floats)
         }
+        if (segments.size >= maxWindows) truncated = true
 
         val report = DiarizationPipeline.diarize(segments, sampleRate, options)
-        Result(report, DiarizationPipeline.assignToCues(cues, report), truncated)
+        Result(
+            report = report,
+            cueSpeakers = DiarizationPipeline.assignToCues(cues, report),
+            truncated = truncated || report.truncated
+        )
     }
+
+    /** 10 minutes of 16 kHz mono PCM is ~38 MB of float windows. */
+    private const val MAX_TOTAL_ANALYSIS_SAMPLES = 10L * 60L * 16_000L
 }

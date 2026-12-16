@@ -27,6 +27,34 @@ class FolderBrowseModelTest {
     }
 
     @Test
+    fun `distinct folders with the same basename stay separate`() {
+        val folders = FolderBrowseModel.group(
+            listOf(
+                folderVideo("a", "Movies/Action"),
+                folderVideo("b", "Series/Action")
+            ),
+            showHidden = false
+        )
+
+        assertEquals(2, folders.size)
+        assertEquals(listOf("Movies/Action", "Series/Action"), folders.map { it.path }.sorted())
+        assertEquals(setOf("Action"), folders.map { it.name }.toSet())
+    }
+
+    @Test
+    fun `a hidden segment hides the whole nested path`() {
+        val folders = FolderBrowseModel.group(
+            listOf(
+                folderVideo("a", ".cache/Movies"),
+                folderVideo("b", "Movies")
+            ),
+            showHidden = false
+        )
+
+        assertEquals(listOf("Movies"), folders.map { it.path })
+    }
+
+    @Test
     fun `videos without a provider path land in the unfiled folder`() {
         val folders = FolderBrowseModel.group(listOf(folderVideo("a", null)), showHidden = false)
 

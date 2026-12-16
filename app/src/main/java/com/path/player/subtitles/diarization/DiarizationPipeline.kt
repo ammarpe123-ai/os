@@ -24,7 +24,8 @@ data class DiarizedSegment(
 data class DiarizationReport(
     val segments: List<DiarizedSegment>,
     val speakerCount: Int,
-    val unknownSegments: Int
+    val unknownSegments: Int,
+    val truncated: Boolean = false
 ) {
     val isEmpty: Boolean get() = segments.isEmpty()
 }
@@ -43,11 +44,17 @@ object DiarizationPipeline {
         options: DiarizationOptions = DiarizationOptions()
     ): DiarizationReport {
         if (segments.isEmpty()) return DiarizationReport(emptyList(), 0, 0)
+        val analyzed = if (segments.size > options.maxAnalysisSegments) {
+            segments.take(options.maxAnalysisSegments)
+        } else {
+            segments
+        }
+        val truncated = analyzed.size < segments.size
         val extractor = MfccExtractor(sampleRateHz = sampleRateHz)
         val embeddings = ArrayList<FloatArray>()
         val durations = ArrayList<Long>()
         val sourceIndices = ArrayList<Int>()
-        segments.forEachIndexed { index, segment ->
+        analyzed.forEachIndexed { index, segment ->
             val frames = extractor.compute(segment.samples)
             val embedding = SpeakerEmbedding.fromMfcc(frames)
             if (embedding != null) {
@@ -58,15 +65,15 @@ object DiarizationPipeline {
         }
 
         if (embeddings.isEmpty()) {
-            val unknown = segments.map {
+            val unknown = analyzed.map {
                 DiarizedSegment(it.startMs, it.endMs, SpeakerClusterer.UNKNOWN_SPEAKER, 0.0, true)
             }
-            return DiarizationReport(unknown, 0, unknown.size)
+            return DiarizationReport(unknown, 0, unknown.size, truncated)
         }
 
         val clustering = SpeakerClusterer.cluster(embeddings, durations, options)
         val bySource = clustering.segments.associateBy { sourceIndices[it.index] }
-        val output = segments.mapIndexed { index, segment ->
+        val output = analyzed.mapIndexed { index, segment ->
             val clustered = bySource[index]
             if (clustered == null) {
                 DiarizedSegment(segment.startMs, segment.endMs, SpeakerClusterer.UNKNOWN_SPEAKER, 0.0, true)
@@ -77,7 +84,8 @@ object DiarizationPipeline {
         return DiarizationReport(
             segments = output,
             speakerCount = clustering.speakerCount,
-            unknownSegments = output.count { it.isUnknown }
+            unknownSegments = output.count { it.isUnknown },
+            truncated = truncated
         )
     }
 

@@ -1,5 +1,6 @@
 package com.path.player.plugin
 
+import com.path.player.core.io.AtomicFileWriter
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,6 +35,12 @@ class PluginRegistry(
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
 
+    @Volatile
+    private var lastLoadError: String? = null
+
+    /** Non-null when the last [installed] read found a corrupt registry. */
+    fun loadError(): String? = lastLoadError
+
     fun installed(): List<InstalledPlugin> = load()
 
     fun enabled(): List<InstalledPlugin> = load().filter { it.isEnabled }
@@ -46,7 +53,7 @@ class PluginRegistry(
             throw SecurityException("امضای افزونه معتبر نیست.")
         }
         val manifest = PluginManifest.parse(manifestBytes)
-        val current = load().toMutableList()
+        val current = loadStrict().toMutableList()
         val existing = current.firstOrNull { it.manifest.id == manifest.id }
         if (existing != null && existing.publicKeyBase64 != publicKeyBase64) {
             throw SecurityException("افزونه‌ای با این شناسه و کلید دیگر قبلاً نصب شده است.")
@@ -70,14 +77,14 @@ class PluginRegistry(
     }
 
     fun remove(id: String): Boolean {
-        val current = load().toMutableList()
+        val current = loadStrict().toMutableList()
         val removed = current.removeAll { it.manifest.id == id }
         if (removed) persist(current)
         return removed
     }
 
     fun setEnabled(id: String, enabled: Boolean): Boolean {
-        val current = load().toMutableList()
+        val current = loadStrict().toMutableList()
         val index = current.indexOfFirst { it.manifest.id == id }
         if (index < 0) return false
         current[index] = current[index].copy(
@@ -88,19 +95,39 @@ class PluginRegistry(
     }
 
     private fun load(): List<InstalledPlugin> {
+        lastLoadError = null
+        return runCatching { loadStrict() }
+            .onFailure { lastLoadError = it.message ?: "فایل افزونه‌ها خوانده نشد." }
+            .getOrDefault(emptyList())
+    }
+
+    private fun loadStrict(): List<InstalledPlugin> {
         if (!file.isFile) return emptyList()
-        val raw = runCatching { file.readText() }.getOrNull() ?: return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val raw = try {
+            file.readText()
+        } catch (failure: Throwable) {
+            throw IOException("فایل افزونه‌ها خوانده نشد.", failure)
+        }
+        if (raw.isBlank()) return emptyList()
+        val array = try {
+            JSONArray(raw)
+        } catch (failure: Throwable) {
+            throw IOException("فایل افزونه‌ها خراب است و بازنویسی نمی‌شود.", failure)
+        }
         val result = ArrayList<InstalledPlugin>(array.length())
         for (index in 0 until array.length()) {
-            val entry = array.optJSONObject(index) ?: continue
+            val entry = array.optJSONObject(index)
+                ?: throw IOException("فایل افزونه‌ها یک ورودی نامعتبر دارد.")
             val manifestJson = entry.optString("manifest")
             val signature = entry.optString("signature")
             val publicKey = entry.optString("publicKey")
-            if (manifestJson.isBlank() || signature.isBlank() || publicKey.isBlank()) continue
+            if (manifestJson.isBlank() || signature.isBlank() || publicKey.isBlank()) {
+                throw IOException("فایل افزونه‌ها یک ورودی ناقص دارد.")
+            }
             if (publicKey !in trustedPublicKeys) continue
             if (!PluginSignature.verify(manifestJson.toByteArray(), signature, publicKey)) continue
-            val manifest = runCatching { PluginManifest.parse(manifestJson.toByteArray()) }.getOrNull() ?: continue
+            val manifest = runCatching { PluginManifest.parse(manifestJson.toByteArray()) }.getOrNull()
+                ?: throw IOException("فایل افزونه‌ها یک مانیفست نامعتبر دارد.")
             result += InstalledPlugin(
                 manifest = manifest,
                 manifestJson = manifestJson,
@@ -126,15 +153,7 @@ class PluginRegistry(
                     .put("installedAtMs", plugin.installedAtMs)
             )
         }
-        file.parentFile?.mkdirs()
-        val temporary = File(file.parentFile, "${file.name}.tmp")
-        try {
-            temporary.writeText(array.toString())
-            if (file.exists() && !file.delete()) throw IOException("نوشتن فایل افزونه‌ها ناموفق بود.")
-            if (!temporary.renameTo(file)) throw IOException("جابه‌جایی فایل افزونه‌ها ناموفق بود.")
-        } finally {
-            if (temporary.exists()) temporary.delete()
-        }
+        AtomicFileWriter.writeText(file, array.toString())
     }
 
 }

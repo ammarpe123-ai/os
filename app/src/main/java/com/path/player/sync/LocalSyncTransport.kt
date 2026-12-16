@@ -46,7 +46,7 @@ internal object SyncHandshake {
         val clientHello = SyncProtocol.decode(SyncFraming.read(socket.getInputStream(), SyncProtocol.MAX_FRAME_BYTES))
         if (clientHello.type != SyncProtocol.MessageType.HELLO) throw IOException("Handshake did not start with HELLO.")
         val clientId = clientHello.fields["deviceId"].orEmpty()
-        if (clientId.isBlank()) throw IOException("Client device id is missing.")
+        if (clientId.isBlank() || clientId.length > 128) throw IOException("Client device id is invalid.")
         val key = secret.deriveSessionKey(deviceId, clientId, salt)
         return SecureChannel(key) to clientId
     }
@@ -56,7 +56,9 @@ internal object SyncHandshake {
         if (hostHello.type != SyncProtocol.MessageType.HELLO) throw IOException("Handshake did not start with HELLO.")
         val hostId = hostHello.fields["deviceId"].orEmpty()
         val salt = java.util.Base64.getDecoder().decode(hostHello.fields["salt"].orEmpty())
-        if (hostId.isBlank() || salt.isEmpty()) throw IOException("Host handshake is incomplete.")
+        if (hostId.isBlank() || hostId.length > 128 || salt.size != 16) {
+            throw IOException("Host handshake is incomplete or invalid.")
+        }
         SyncFraming.write(socket.getOutputStream(), SyncProtocol.encode(
             SyncProtocol.hello(deviceId, deviceName, "client", hostHello.fields["salt"].orEmpty())
         ))
@@ -78,12 +80,16 @@ class LocalSyncHost(
     private val deviceName: String,
     private val initialState: () -> SyncSettingsSnapshot,
     private val onCommand: (RemoteCommand) -> Unit,
-    private val onState: (SyncSettingsSnapshot) -> Unit
+    private val onState: (SyncSettingsSnapshot) -> Unit,
+    private val readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS
 ) : Closeable {
 
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private var worker: Thread? = null
+
+    @Volatile
+    private var activeSocket: Socket? = null
 
     /** Starts listening and returns the actual bound port (ephemeral when [port] is 0). */
     fun start(port: Int = 0): Int {
@@ -116,47 +122,70 @@ class LocalSyncHost(
 
     private fun serve(socket: Socket) {
         socket.tcpNoDelay = true
-        val (channel, _) = SyncHandshake.host(socket, secret, deviceId, deviceName)
-        val input = socket.getInputStream()
-        val output = socket.getOutputStream()
-        SyncFraming.write(output, channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState()))))
-        while (running.get() && !socket.isClosed) {
-            val sealed = try {
-                SyncFraming.read(input, SyncProtocol.MAX_FRAME_BYTES)
-            } catch (error: IOException) {
-                break
-            }
-            val message = runCatching { SyncProtocol.decode(channel.open(sealed)) }.getOrNull() ?: continue
-            when (message.type) {
-                SyncProtocol.MessageType.COMMAND -> {
-                    val command = runCatching { SyncProtocol.parseCommand(message) }.getOrNull()
-                    if (command != null) {
-                        onCommand(command)
-                        SyncFraming.write(output, channel.seal(SyncProtocol.encode(SyncProtocol.ack(command.type.wire))))
-                    }
-                }
-                SyncProtocol.MessageType.STATE -> {
-                    val snapshot = runCatching { SyncProtocol.parseState(message) }.getOrNull()
-                    if (snapshot != null) {
-                        onState(snapshot)
-                        SyncFraming.write(output, channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState()))))
-                    }
-                }
-                SyncProtocol.MessageType.REVOKE -> {
-                    running.set(false)
+        socket.soTimeout = readTimeoutMs
+        activeSocket = socket
+        try {
+            val (channel, _) = SyncHandshake.host(socket, secret, deviceId, deviceName)
+            val input = socket.getInputStream()
+            val output = socket.getOutputStream()
+            SyncFraming.write(output, channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState()))))
+            while (running.get() && !socket.isClosed) {
+                val sealed = try {
+                    SyncFraming.read(input, SyncProtocol.MAX_FRAME_BYTES)
+                } catch (error: IOException) {
                     break
                 }
-                else -> Unit
+                val opened = try {
+                    channel.open(sealed)
+                } catch (error: SecurityException) {
+                    break
+                }
+                val message = runCatching { SyncProtocol.decode(opened) }.getOrNull() ?: continue
+                when (message.type) {
+                    SyncProtocol.MessageType.COMMAND -> {
+                        val command = runCatching { SyncProtocol.parseCommand(message) }.getOrNull()
+                        if (command != null) {
+                            runCatching { onCommand(command) }
+                            SyncFraming.write(
+                                output,
+                                channel.seal(SyncProtocol.encode(SyncProtocol.ack(command.type.wire)))
+                            )
+                        }
+                    }
+                    SyncProtocol.MessageType.STATE -> {
+                        val snapshot = runCatching { SyncProtocol.parseState(message) }.getOrNull()
+                        if (snapshot != null) {
+                            runCatching { onState(snapshot) }
+                            SyncFraming.write(
+                                output,
+                                channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState())))
+                            )
+                        }
+                    }
+                    SyncProtocol.MessageType.REVOKE -> {
+                        running.set(false)
+                        break
+                    }
+                    else -> Unit
+                }
             }
+        } finally {
+            if (activeSocket === socket) activeSocket = null
         }
     }
 
     override fun close() {
         running.set(false)
+        runCatching { activeSocket?.close() }
+        activeSocket = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         worker?.interrupt()
         worker = null
+    }
+
+    companion object {
+        const val DEFAULT_READ_TIMEOUT_MS = 30_000
     }
 }
 
@@ -170,35 +199,51 @@ class LocalSyncClient(
     private val deviceName: String,
     private val hostAddress: String,
     private val port: Int,
-    private val connectTimeoutMs: Int = 5_000
+    private val connectTimeoutMs: Int = 5_000,
+    private val readTimeoutMs: Int = LocalSyncHost.DEFAULT_READ_TIMEOUT_MS
 ) : Closeable {
 
+    @Volatile
     private var socket: Socket? = null
+    @Volatile
     private var channel: SecureChannel? = null
+    @Volatile
     private var hostId: String = ""
 
+    @Synchronized
     fun connect() {
+        close()
         val newSocket = Socket()
-        newSocket.connect(InetSocketAddress(hostAddress, port), connectTimeoutMs)
-        newSocket.tcpNoDelay = true
-        socket = newSocket
-        val (newChannel, resolvedHostId) = SyncHandshake.client(newSocket, secret, deviceId, deviceName)
-        channel = newChannel
-        hostId = resolvedHostId
+        try {
+            newSocket.connect(InetSocketAddress(hostAddress, port), connectTimeoutMs)
+            newSocket.tcpNoDelay = true
+            newSocket.soTimeout = readTimeoutMs
+            val (newChannel, resolvedHostId) =
+                SyncHandshake.client(newSocket, secret, deviceId, deviceName)
+            socket = newSocket
+            channel = newChannel
+            hostId = resolvedHostId
+        } catch (failure: Throwable) {
+            runCatching { newSocket.close() }
+            throw failure
+        }
     }
 
+    @Synchronized
     fun sendCommand(command: RemoteCommand) {
         val active = channel ?: throw IllegalStateException("ابتدا اتصال همگام‌سازی را برقرار کن.")
         val out = socket?.getOutputStream() ?: throw IllegalStateException("اتصال بسته است.")
         SyncFraming.write(out, active.seal(SyncProtocol.encode(SyncProtocol.command(command))))
     }
 
+    @Synchronized
     fun sendState(snapshot: SyncSettingsSnapshot) {
         val active = channel ?: throw IllegalStateException("ابتدا اتصال همگام‌سازی را برقرار کن.")
         val out = socket?.getOutputStream() ?: throw IllegalStateException("اتصال بسته است.")
         SyncFraming.write(out, active.seal(SyncProtocol.encode(SyncProtocol.state(snapshot))))
     }
 
+    @Synchronized
     fun readMessage(): SyncProtocol.SyncMessage {
         val active = channel ?: throw IllegalStateException("ابتدا اتصال همگام‌سازی را برقرار کن.")
         val input = socket?.getInputStream() ?: throw IllegalStateException("اتصال بسته است.")
@@ -208,8 +253,11 @@ class LocalSyncClient(
     fun hostDeviceId(): String = hostId
 
     override fun close() {
-        runCatching { socket?.close() }
+        // Deliberately not synchronized: a blocked readMessage() holds the monitor,
+        // and closing the socket is what unblocks it promptly.
+        val active = socket
         socket = null
         channel = null
+        runCatching { active?.close() }
     }
 }
