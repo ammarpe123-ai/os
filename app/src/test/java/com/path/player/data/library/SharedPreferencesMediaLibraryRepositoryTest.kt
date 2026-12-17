@@ -56,6 +56,17 @@ class SharedPreferencesMediaLibraryRepositoryTest {
     }
 
     @Test
+    fun quarantineDoesNotPreserveVaultReferences() {
+        val preferences = FakePreferences()
+        preferences.values["entries"] = "broken osvault://private-id payload"
+        val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
+
+        assertTrue(repository.all().isEmpty())
+        val quarantined = repository.quarantinedHistory().orEmpty()
+        assertTrue(quarantined.contains("osvault").not())
+    }
+
+    @Test
     fun replaceAllKeepsRestoredTimestampsAndWritesOneDurablePayload() {
         val preferences = FakePreferences()
         val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))

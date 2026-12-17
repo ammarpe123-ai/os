@@ -79,9 +79,22 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
     private fun quarantine(raw: String) {
         if (preferences.contains(KEY_QUARANTINE)) return
         preferences.edit()
-            .putString(KEY_QUARANTINE, raw)
+            .putString(KEY_QUARANTINE, quarantineSafePayload(raw))
             .putLong(KEY_QUARANTINE_AT, System.currentTimeMillis())
             .apply()
+    }
+
+    /** A corrupt history payload must not preserve vault URIs or titles in plain text. */
+    private fun quarantineSafePayload(raw: String): String = runCatching {
+        val array = JSONArray(raw)
+        val filtered = JSONArray()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            if (!MediaIdentity.isVault(item.optString(FIELD_URI))) filtered.put(item)
+        }
+        filtered.toString()
+    }.getOrElse {
+        raw.replace(VAULT_URI_PATTERN, "[redacted]")
     }
 
     @Synchronized
@@ -135,6 +148,7 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
     }
 
     private companion object {
+        val VAULT_URI_PATTERN = Regex("(?i)osvault://[^\\s\"',}\\]]+")
         const val PREFERENCES_NAME = "os_media_library"
         const val KEY_ENTRIES = "entries"
         const val KEY_QUARANTINE = "entries_quarantine"

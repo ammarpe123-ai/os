@@ -196,9 +196,9 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   so they cannot merge with MediaStore paths. Folder selections reset on navigation and are
   pruned after rescans; folder scans and device scans cancel stale jobs and gates, including on
   permission loss.
-- Verification (2026-12-17): `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (848 tests,
+- Verification (2026-12-17): `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (849 tests,
   0 failures), `:app:lintDebug`, `:app:assembleDebug` all BUILD SUCCESSFUL. Debug APK:
   `app/build/outputs/apk/debug/app-debug.apk`, SHA-256
-  `41e14464e331dd24cf99146413429dd8b91bc11ede55aa6bb236a695d450e79f`, debug-signed
+  `8f0ace2e3f4bb6de93dda95a3224331eda36e81d450a226b6d2750faa9f9d31e`, debug-signed
   (`CN=Android Debug`). No physical-device QA was performed; vault/app-lock/PiP/gesture and
   provider-failure paths remain device QA pending.
