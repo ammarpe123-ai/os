@@ -4,11 +4,13 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.path.player.core.io.AtomicFileWriter
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.asr.VoskModelArchive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
@@ -82,34 +84,88 @@ object MediaIntegrityChecker {
     }
 }
 
-class LocalModelPackageStore(context: Context) : ModelInstallSink {
-    private val directory = File(context.applicationContext.filesDir, "studio/models")
+class LocalModelPackageStore internal constructor(
+    private val directory: File
+) : ModelInstallSink {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "studio/models"))
+
     private val manifestFile = File(directory, "manifest.json")
 
+    /**
+     * Read-only view for UI callers. A corrupt registry is quarantined and shown as empty
+     * instead of crashing the screen; mutations use [installedStrict] and fail closed.
+     */
     @Synchronized
-    fun installed(): List<InstalledLocalModel> {
+    fun installed(): List<InstalledLocalModel> =
+        try {
+            installedStrict()
+        } catch (failure: Exception) {
+            emptyList()
+        }
+
+    @Synchronized
+    internal fun installedStrict(): List<InstalledLocalModel> {
         if (!manifestFile.isFile) return emptyList()
-        return runCatching {
-            val array = JSONArray(manifestFile.readText(Charsets.UTF_8))
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                runCatching {
-                    InstalledLocalModel(
-                        id = item.getString("id"),
-                        kind = LocalModelKind.valueOf(item.getString("kind")),
-                        displayName = item.getString("displayName"),
-                        fileName = item.getString("fileName"),
-                        sizeBytes = item.getLong("sizeBytes"),
-                        sha256 = item.getString("sha256"),
-                        importedAtMs = item.getLong("importedAtMs"),
-                        format = runCatching {
-                            LocalModelFormat.valueOf(item.optString("format", LocalModelFormat.SINGLE_FILE.name))
-                        }.getOrDefault(LocalModelFormat.SINGLE_FILE),
-                        languageTag = item.optString("languageTag").takeIf { it.isNotBlank() }
-                    )
-                }.getOrNull()
+        if (manifestFile.length() > MAX_MANIFEST_BYTES) {
+            quarantineManifest()
+            throw IOException("فهرست مدل‌های نصب‌شده از حد مجاز بزرگ‌تر است.")
+        }
+        val raw = runCatching { manifestFile.readText(Charsets.UTF_8) }
+            .getOrElse { failure ->
+                throw IOException("خواندن فهرست مدل‌های نصب‌شده ناموفق بود.", failure)
             }
-        }.getOrDefault(emptyList())
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { index ->
+                val item = array.optJSONObject(index)
+                    ?: throw IOException("یک ردیف فهرست مدل‌ها شیء JSON نیست.")
+                val id = item.getString("id").trim()
+                val displayName = item.getString("displayName").trim()
+                val fileName = item.getString("fileName").trim()
+                val sha256 = item.getString("sha256").trim()
+                val sizeBytes = item.getLong("sizeBytes")
+                val importedAtMs = item.getLong("importedAtMs")
+                require(id.isNotBlank() && displayName.isNotBlank() && fileName.isNotBlank()) {
+                    "فهرست مدل‌ها فیلد اجباری خالی دارد."
+                }
+                require(sizeBytes > 0L && importedAtMs >= 0L && sha256.length == 64) {
+                    "فهرست مدل‌ها مقدار نامعتبر دارد."
+                }
+                require(safeModelFile(fileName) != null) {
+                    "مسیر فایل مدل از پوشهٔ مدل‌ها خارج است."
+                }
+                InstalledLocalModel(
+                    id = id,
+                    kind = LocalModelKind.valueOf(item.getString("kind")),
+                    displayName = displayName,
+                    fileName = fileName,
+                    sizeBytes = sizeBytes,
+                    sha256 = sha256,
+                    importedAtMs = importedAtMs,
+                    format = if (item.has("format")) {
+                        LocalModelFormat.valueOf(item.getString("format"))
+                    } else {
+                        LocalModelFormat.SINGLE_FILE
+                    },
+                    languageTag = item.optString("languageTag").takeIf { it.isNotBlank() }
+                )
+            }
+        } catch (failure: Throwable) {
+            quarantineManifest()
+            throw if (failure is IOException) failure
+            else IOException("فهرست مدل‌های نصب‌شده خراب است و بازنویسی نشد.", failure)
+        }
+    }
+
+    /** Keeps a copy of a corrupt manifest for recovery; the original is never moved or overwritten. */
+    private fun quarantineManifest() {
+        if (!manifestFile.isFile) return
+        val target = File(directory, "${manifestFile.name}.corrupt")
+        if (target.exists()) return
+        runCatching {
+            directory.mkdirs()
+            AtomicFileWriter.writeText(target, manifestFile.readText(Charsets.UTF_8))
+        }
     }
 
     @Synchronized
@@ -159,8 +215,8 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
                 format = LocalModelFormat.SINGLE_FILE,
                 languageTag = definition.languageTag
             )
-            val previous = installed().filter { it.id == definition.id }
-            persist(installed().filterNot { it.id == definition.id } + installed)
+            val previous = installedStrict().filter { it.id == definition.id }
+            persist(installedStrict().filterNot { it.id == definition.id } + installed)
             previous.forEach { deleteModelFiles(it) }
             return installed
         } catch (failure: Throwable) {
@@ -258,8 +314,8 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
                 format = LocalModelFormat.VOSK_DIRECTORY,
                 languageTag = definition.languageTag
             )
-            val previous = installed().filter { it.id == definition.id }
-            persist(installed().filterNot { it.id == definition.id } + installed)
+            val previous = installedStrict().filter { it.id == definition.id }
+            persist(installedStrict().filterNot { it.id == definition.id } + installed)
             previous.forEach { deleteModelFiles(it) }
             return installed
         } catch (failure: Throwable) {
@@ -271,7 +327,7 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
 
     @Synchronized
     fun delete(model: InstalledLocalModel): Boolean {
-        val updated = installed().filterNot { it.id == model.id }
+        val updated = installedStrict().filterNot { it.id == model.id }
         persist(updated)
         deleteModelFiles(model)
         return true
@@ -280,8 +336,22 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
     /** Resolves an installed Vosk model directory, validating its required files. */
     fun modelDirectory(model: InstalledLocalModel): File? {
         if (model.format != LocalModelFormat.VOSK_DIRECTORY) return null
-        val directory = File(this.directory, model.fileName)
-        return if (directory.isDirectory && File(directory, "am/final.mdl").isFile) directory else null
+        val modelDir = safeModelFile(model.fileName) ?: return null
+        return if (modelDir.isDirectory && File(modelDir, "am/final.mdl").isFile) modelDir else null
+    }
+
+    /**
+     * A persisted fileName is app-private state, but a corrupted or tampered manifest must never
+     * resolve outside the model root (e.g. `../../databases`).
+     */
+    private fun safeModelFile(fileName: String): File? {
+        if (fileName.isBlank()) return null
+        val root = runCatching { directory.canonicalFile }.getOrNull() ?: return null
+        val candidate = runCatching { File(directory, fileName).canonicalFile }.getOrNull() ?: return null
+        val rootPath = root.path.trimEnd(File.separatorChar)
+        return candidate.takeIf {
+            it.path != rootPath && it.path.startsWith(rootPath + File.separator)
+        }
     }
 
     fun totalBytes(): Long = installed().sumOf { it.sizeBytes }
@@ -305,11 +375,12 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
     ): InstalledLocalModel = importVoskModelArchive(archiveFile, definition, onProgress, shouldCancel)
 
     private fun deleteModelFiles(model: InstalledLocalModel) {
-        val file = File(directory, model.fileName)
+        val file = safeModelFile(model.fileName) ?: return
         if (model.format == LocalModelFormat.VOSK_DIRECTORY) {
             // Remove the whole imported container directory, not just the model root.
             val container = file.parentFile
-            if (container != null && container != directory && container.name.startsWith("${model.id}-")) {
+            val root = runCatching { directory.canonicalFile }.getOrNull()
+            if (container != null && container != root && container.name.startsWith("${model.id}-")) {
                 container.deleteRecursively()
             } else {
                 file.deleteRecursively()
@@ -335,12 +406,7 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
                 put("languageTag", model.languageTag.orEmpty())
             })
         }
-        val temporary = File(directory, "manifest.json.tmp")
-        temporary.writeText(array.toString(), Charsets.UTF_8)
-        if (!temporary.renameTo(manifestFile)) {
-            temporary.delete()
-            throw IllegalStateException("ذخیرهٔ فهرست مدل‌ها ناموفق بود.")
-        }
+        AtomicFileWriter.writeText(manifestFile, array.toString())
     }
 
     private fun displayName(context: Context, uri: Uri): String? =
@@ -366,6 +432,7 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
             .ifBlank { "model.bin" }
 
     private companion object {
+        const val MAX_MANIFEST_BYTES = 4L * 1024L * 1024L
         const val MAX_MODEL_BYTES = 2L * 1024L * 1024L * 1024L
         const val PROGRESS_STEP_BYTES = 512L * 1024L
         const val STORAGE_MARGIN_BYTES = 16L * 1024L * 1024L

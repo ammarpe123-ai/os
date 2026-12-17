@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import com.path.player.core.model.MediaLibraryEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -133,5 +134,20 @@ class SharedPreferencesMediaLibraryRepositoryTest {
         override fun apply() {
             commit()
         }
+    }
+
+    @Test
+    fun `replaceAll rejects an oversized restore without dropping history`() {
+        val preferences = FakePreferences()
+        val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
+        repository.replaceAll(
+            listOf(MediaLibraryEntry("content://video/keep", "Keep", 1L, 2L, 1L))
+        )
+
+        val oversized = (0..1_000).map { index ->
+            MediaLibraryEntry("content://video/$index", "Video $index", 1L, 2L, index.toLong())
+        }
+        assertThrows(IllegalArgumentException::class.java) { repository.replaceAll(oversized) }
+        assertEquals(setOf("content://video/keep"), repository.all().map { it.uri }.toSet())
     }
 }

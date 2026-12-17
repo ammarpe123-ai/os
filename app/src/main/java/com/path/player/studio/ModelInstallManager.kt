@@ -54,7 +54,7 @@ class ModelInstallManager private constructor(
 
     private val lock = Any()
     private val running = mutableMapOf<String, Running>()
-    private val cancelled = mutableSetOf<String>()
+    private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val registry = ModelInstallJobRegistry()
     private val _states = MutableStateFlow<Map<String, ModelInstallState>>(emptyMap())
 

@@ -42,4 +42,42 @@ class SubtitleDeliveryPolicyTest {
         val result = SubtitleDeliveryPolicy.evaluate(5, "/data/subtitles/1.srt", attachmentExists = false)
         assertTrue(result is SubtitleDelivery.Rejected)
     }
+
+    @Test
+    fun `attachment write failure is reported and keeps the checkpoint`() {
+        val result = SubtitleDeliveryPolicy.evaluate(
+            cueCount = 5,
+            attachmentPath = null,
+            attachmentExists = false,
+            attachmentFailure = "No space left on device"
+        )
+        assertTrue(result is SubtitleDelivery.Rejected)
+        assertTrue((result as SubtitleDelivery.Rejected).message.contains("No space left on device"))
+        assertFalse(SubtitleDeliveryPolicy.shouldClearCheckpoint(result))
+    }
+
+    @Test
+    fun `only a durable delivery clears the checkpoint`() {
+        assertTrue(
+            SubtitleDeliveryPolicy.shouldClearCheckpoint(
+                SubtitleDeliveryPolicy.evaluate(5, "/data/subtitles/1.srt", true)
+            )
+        )
+        assertFalse(
+            SubtitleDeliveryPolicy.shouldClearCheckpoint(
+                SubtitleDeliveryPolicy.evaluate(5, null, false)
+            )
+        )
+    }
+
+    @Test
+    fun `attachment failure takes precedence over a stale path`() {
+        val result = SubtitleDeliveryPolicy.evaluate(
+            cueCount = 5,
+            attachmentPath = "/data/subtitles/1.srt",
+            attachmentExists = true,
+            attachmentFailure = "write failed"
+        )
+        assertTrue(result is SubtitleDelivery.Rejected)
+    }
 }

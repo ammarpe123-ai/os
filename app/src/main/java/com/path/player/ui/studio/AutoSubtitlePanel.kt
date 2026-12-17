@@ -180,7 +180,7 @@ internal fun AutoSubtitlePanel(
                 TranscriptionService.resetState()
             }
             is TranscriptionUiState.Cancelled -> {
-                notice = "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
+                notice = value.message ?: "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
                 onChanged()
                 TranscriptionService.resetState()
             }

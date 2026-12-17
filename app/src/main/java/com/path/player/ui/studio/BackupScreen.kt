@@ -40,6 +40,7 @@ import com.path.player.studio.BackupCodec
 import com.path.player.studio.BackupHistoryEntry
 import com.path.player.studio.BackupMerger
 import com.path.player.studio.BackupPlaylist
+import com.path.player.studio.BackupRestoreJournal
 import com.path.player.studio.BackupTranscript
 import com.path.player.studio.LocalMediaMetadata
 import com.path.player.studio.OsBackup
@@ -134,6 +135,7 @@ internal fun BackupScreen(
         return settings + ("favorites.uris" to JSONArray(safe).toString())
     }
 
+    @Suppress("ApplySharedPref") // Restore/rollback must be durable, not queued behind process death.
     fun applyBackup(backup: OsBackup, replace: Boolean) {
         if (busy) return
         busy = true
@@ -181,6 +183,19 @@ internal fun BackupScreen(
                         .orEmpty()
                         .filterNot(MediaIdentity::isVault)
                         .toSet()
+                    val journalBackup = OsBackup(
+                        createdAtMs = System.currentTimeMillis(),
+                        appVersion = BuildConfig.VERSION_NAME,
+                        history = currentHistory.map(BackupHistoryEntry::from),
+                        playlists = currentPlaylists.map(BackupPlaylist::from),
+                        metadata = currentMetadata.values.toList(),
+                        transcripts = currentTranscripts.values.map(BackupTranscript::from),
+                        collections = currentCollections,
+                        settings = currentSettings + (
+                            "favorites.uris" to JSONArray(currentFavorites.toList()).toString()
+                        )
+                    )
+                    BackupRestoreJournal.write(context, journalBackup)
                     rollback = {
                         repository.replaceAll(currentHistory)
                         playlistStore.replaceAll(currentPlaylists)
@@ -188,7 +203,9 @@ internal fun BackupScreen(
                         store.replaceTranscripts(currentTranscripts.values)
                         store.replaceUserCollections(currentCollections)
                         store.replaceSettings(currentSettings)
-                        favoritesPreferences.edit().putStringSet("uris", currentFavorites).apply()
+                        check(
+                            favoritesPreferences.edit().putStringSet("uris", currentFavorites).commit()
+                        ) { "بازگردانی علاقه‌مندی‌ها روی حافظه ذخیره نشد." }
                     }
 
                     val history = if (replace) importedHistory
@@ -208,9 +225,9 @@ internal fun BackupScreen(
                     store.replaceTranscripts(mergedTranscripts.values)
 
                     val mergedCollections = if (replace) importedCollections
-                    else (currentCollections + importedCollections.filterNot { imported ->
+                    else currentCollections + importedCollections.filterNot { imported ->
                         currentCollections.any { it.id == imported.id }
-                    }).take(30)
+                    }
                     store.replaceUserCollections(mergedCollections)
 
                     val mergedSettings = sanitizeFavoritesSetting(
@@ -224,12 +241,18 @@ internal fun BackupScreen(
                         ?.filterNot(MediaIdentity::isVault)
                         ?: emptyList()
                     val favorites = if (replace) importedFavorites.toSet() else currentFavorites + importedFavorites
-                    favoritesPreferences.edit().putStringSet("uris", favorites).apply()
+                    check(
+                        favoritesPreferences.edit().putStringSet("uris", favorites).commit()
+                    ) { "علاقه‌مندی‌ها روی حافظه ذخیره نشد." }
 
+                    check(BackupRestoreJournal.clear(context)) {
+                        "نشانگر بازیابی روی حافظه پاک نشد."
+                    }
                     summary = "بازیابی انجام شد: ${OsNumbers.count(history.size)} تاریخچه، ${OsNumbers.count(playlists.size)} فهرست، ${OsNumbers.count(mergedMetadata.size)} فراداده، ${OsNumbers.count(mergedTranscripts.size)} زیرنویس."
                 }.onFailure { failure ->
                     // Only report a rollback problem when the rollback itself threw.
                     val rollbackError = runCatching { rollback?.invoke() }.exceptionOrNull()
+                    if (rollbackError == null) BackupRestoreJournal.clear(context)
                     rollbackFailure = rollbackError?.let { it.message ?: "خطای نامشخص" }
                     failureMessage = failure.message
                     if (failure is CancellationException) cancellation = failure

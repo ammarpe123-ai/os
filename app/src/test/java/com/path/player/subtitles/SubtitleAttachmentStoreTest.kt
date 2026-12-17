@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -186,6 +187,56 @@ class SubtitleAttachmentStoreTest {
     }
 
     @Test
+    fun `a partially malformed subtitle index is rejected instead of partially decoded`() {
+        val raw = """
+            {
+              "file:///tmp/ok.mp4": {"fileName":"ok.srt"},
+              "file:///tmp/bad.mp4": {"name":"missing fileName"}
+            }
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) {
+            SubtitleAttachmentIndexCodec.decode(raw)
+        }
+    }
+
+    @Test
+    fun `subtitle index rejects path traversal in a version record`() {
+        val raw = """
+            {
+              "file:///tmp/ok.mp4": {
+                "fileName":"ok.srt",
+                "versions":[{"fileName":"../../databases/secret"}]
+              }
+            }
+        """.trimIndent()
+        assertThrows(IllegalArgumentException::class.java) {
+            SubtitleAttachmentIndexCodec.decode(raw)
+        }
+    }
+
+    @Test
+    fun `index entries cannot escape the attachment directory`() {
+        val index = MemoryIndex()
+        val outside = java.io.File(temporaryFolder.root, "outside.srt").apply { writeText("secret") }
+        val mediaUri = "file:///tmp/escape.mp4"
+        index.records = mapOf(
+            mediaUri to SubtitleAttachmentRecord(
+                mediaUri = mediaUri,
+                fileName = "../../outside.srt",
+                mimeType = "application/x-subrip",
+                format = SubtitleFormat.SRT,
+                displayName = "unsafe",
+                updatedAtMs = 1L
+            )
+        )
+        val store = store(index)
+
+        assertTrue(store.clear(mediaUri))
+        assertNull(store.load(mediaUri))
+        assertTrue(outside.isFile)
+    }
+
+    @Test
     fun `a failed index update preserves the previous current revision`() {
         val index = MemoryIndex()
         val store = store(index)
@@ -341,5 +392,77 @@ class SubtitleAttachmentStoreTest {
         assertNull(store.load(mediaB))
         assertEquals(savedA.file, store.load(mediaA)?.file)
         assertTrue(savedA.file.readText().contains("ویدیوی یک"))
+    }
+
+    @Test
+    fun `concurrent saves from separate instances keep every index record`() {
+        val index = MemoryIndex()
+        val start = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val futures = (0 until 2).map { worker ->
+            pool.submit {
+                start.await()
+                val workerStore = store(index)
+                repeat(25) { item ->
+                    workerStore.saveCues(
+                        mediaUri = "content://media/external/video/$worker-$item",
+                        cues = listOf(SubtitleCue(0L, 1_000L, "زیرنویس $worker-$item"))
+                    )
+                }
+            }
+        }
+        start.countDown()
+        futures.forEach { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+        pool.shutdown()
+
+        assertEquals(50, index.records.size)
+    }
+
+    @Test
+    fun `purgeLegacyVaultAttachments drops records and files`() {
+        val index = MemoryIndex()
+        val file = java.io.File(temporaryFolder.root, "subtitles/attachments/legacy.srt")
+        file.parentFile?.mkdirs()
+        file.writeText("secret")
+        index.records = mapOf(
+            "osvault://secret" to SubtitleAttachmentRecord(
+                mediaUri = "osvault://secret",
+                fileName = "legacy.srt",
+                mimeType = "application/x-subrip",
+                format = SubtitleFormat.SRT,
+                displayName = "secret",
+                updatedAtMs = 1L
+            )
+        )
+
+        assertEquals(1, store(index).purgeLegacyVaultAttachments())
+
+        assertTrue(index.records.isEmpty())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `failed index save still removes legacy vault plaintext`() {
+        val index = MemoryIndex()
+        val file = java.io.File(temporaryFolder.root, "subtitles/attachments/legacy.srt")
+        file.parentFile?.mkdirs()
+        file.writeText("secret")
+        index.records = mapOf(
+            "osvault://secret" to SubtitleAttachmentRecord(
+                mediaUri = "osvault://secret",
+                fileName = "legacy.srt",
+                mimeType = "application/x-subrip",
+                format = SubtitleFormat.SRT,
+                displayName = "secret",
+                updatedAtMs = 1L
+            )
+        )
+        index.failSaves = true
+
+        assertEquals(1, store(index).purgeLegacyVaultAttachments())
+
+        // The record may remain until a later index write, but the plaintext is gone.
+        assertTrue(index.records.containsKey("osvault://secret"))
+        assertFalse(file.exists())
     }
 }

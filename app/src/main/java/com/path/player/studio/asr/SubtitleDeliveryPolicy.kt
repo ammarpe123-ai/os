@@ -12,9 +12,18 @@ sealed interface SubtitleDelivery {
 }
 
 object SubtitleDeliveryPolicy {
-    fun evaluate(cueCount: Int, attachmentPath: String?, attachmentExists: Boolean): SubtitleDelivery {
+    fun evaluate(
+        cueCount: Int,
+        attachmentPath: String?,
+        attachmentExists: Boolean,
+        attachmentFailure: String? = null
+    ): SubtitleDelivery {
         if (cueCount <= 0) {
             return SubtitleDelivery.Rejected("هیچ دیالوگی تولید نشد؛ زیرنویس ساخته نشد. مدل زبان و صدای ویدیو را بررسی کن.")
+        }
+        if (!attachmentFailure.isNullOrBlank()) {
+            val detail = attachmentFailure.take(200)
+            return SubtitleDelivery.Rejected("ذخیرهٔ فایل زیرنویس ناموفق بود؛ خروجی معتبر نیست. دوباره تلاش کن. ($detail)")
         }
         if (attachmentPath.isNullOrBlank()) {
             return SubtitleDelivery.Rejected("فایل زیرنویس ذخیره نشد؛ خروجی ساخته نشد. دوباره تلاش کن.")
@@ -24,4 +33,8 @@ object SubtitleDeliveryPolicy {
         }
         return SubtitleDelivery.Delivered(cueCount)
     }
+
+    /** Only a durable delivery may discard the resumable checkpoint. */
+    fun shouldClearCheckpoint(delivery: SubtitleDelivery): Boolean =
+        delivery is SubtitleDelivery.Delivered
 }

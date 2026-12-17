@@ -8,6 +8,7 @@ import com.path.player.core.io.AtomicFileWriter
 import com.path.player.core.model.MediaIdentity
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -72,14 +73,13 @@ class SubtitleAttachmentStore(
 ) {
     private val attachmentsDirectory = File(rootDirectory, ATTACHMENTS_DIRECTORY)
 
-    @Synchronized
     fun saveCues(
         mediaUri: String,
         cues: List<SubtitleCue>,
         format: SubtitleFormat = SubtitleFormat.SRT,
         displayName: String = DEFAULT_DISPLAY_NAME,
         languageTag: String = "und"
-    ): AttachedSubtitle {
+    ): AttachedSubtitle = synchronized(STORE_LOCK) {
         val key = requireKey(mediaUri)
         require(cues.isNotEmpty()) { "Cannot attach an empty subtitle document." }
         val text = when (format) {
@@ -87,7 +87,7 @@ class SubtitleAttachmentStore(
             SubtitleFormat.WEBVTT -> WebVttWriter.write(cues)
         }
         val extension = extensionFor(format)
-        return persist(
+        persist(
             mediaUri = key,
             bytes = text.toByteArray(Charsets.UTF_8),
             extension = extension,
@@ -98,7 +98,6 @@ class SubtitleAttachmentStore(
         )
     }
 
-    @Synchronized
     fun saveBytes(
         mediaUri: String,
         bytes: ByteArray,
@@ -107,13 +106,13 @@ class SubtitleAttachmentStore(
         format: SubtitleFormat?,
         displayName: String = DEFAULT_DISPLAY_NAME,
         languageTag: String = "und"
-    ): AttachedSubtitle {
+    ): AttachedSubtitle = synchronized(STORE_LOCK) {
         val key = requireKey(mediaUri)
         require(bytes.isNotEmpty()) { "Subtitle file is empty." }
         require(bytes.size <= MAX_ATTACHMENT_BYTES) { "Subtitle file exceeds the attachment size limit." }
         val safeExtension = extension.lowercase().removePrefix(".")
         require(safeExtension in SUPPORTED_EXTENSIONS) { "Unsupported subtitle attachment format." }
-        return persist(
+        persist(
             mediaUri = key,
             bytes = bytes,
             extension = safeExtension,
@@ -124,23 +123,23 @@ class SubtitleAttachmentStore(
         )
     }
 
-    @Synchronized
-    fun load(mediaUri: String): AttachedSubtitle? {
+    fun load(mediaUri: String): AttachedSubtitle? = synchronized(STORE_LOCK) {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty() || MediaIdentity.isVault(key)) return null
+        if (key.isEmpty() || MediaIdentity.isVault(key)) return@synchronized null
         val records = index.load()
-        val record = records[key] ?: return null
-        val file = File(attachmentsDirectory, record.fileName)
-        if (!file.isFile || file.length() <= 0L) {
+        val record = records[key] ?: return@synchronized null
+        val file = safeAttachmentFile(record.fileName)
+        if (file == null || !file.isFile || file.length() <= 0L) {
             // The current file vanished, but a previous revision may still be intact.
             val fallback = record.versions.firstOrNull {
-                val candidate = File(attachmentsDirectory, it.fileName)
-                candidate.isFile && candidate.length() > 0L
+                val candidate = safeAttachmentFile(it.fileName)
+                candidate != null && candidate.isFile && candidate.length() > 0L
             }
             if (fallback == null) {
                 index.save(records - key)
-                return null
+                return@synchronized null
             }
+            val fallbackFile = safeAttachmentFile(fallback.fileName) ?: return@synchronized null
             val recovered = record.copy(
                 fileName = fallback.fileName,
                 mimeType = fallback.mimeType,
@@ -150,10 +149,10 @@ class SubtitleAttachmentStore(
                 languageTag = fallback.languageTag,
                 versions = record.versions.filterNot { it.id == fallback.id }
             )
-            if (!index.save(records + (key to recovered))) return null
-            return AttachedSubtitle(
+            if (!index.save(records + (key to recovered))) return@synchronized null
+            return@synchronized AttachedSubtitle(
                 mediaUri = key,
-                file = File(attachmentsDirectory, fallback.fileName),
+                file = fallbackFile,
                 mimeType = fallback.mimeType,
                 format = fallback.format,
                 displayName = fallback.displayName,
@@ -161,7 +160,7 @@ class SubtitleAttachmentStore(
                 languageTag = fallback.languageTag
             )
         }
-        return AttachedSubtitle(
+        AttachedSubtitle(
             mediaUri = key,
             file = file,
             mimeType = record.mimeType,
@@ -172,13 +171,12 @@ class SubtitleAttachmentStore(
         )
     }
 
-    @Synchronized
-    fun all(): List<AttachedSubtitle> {
+    fun all(): List<AttachedSubtitle> = synchronized(STORE_LOCK) {
         val records = index.load()
-        return records.mapNotNull { (key, record) ->
+        records.mapNotNull { (key, record) ->
             if (MediaIdentity.isVault(key)) return@mapNotNull null
-            val file = File(attachmentsDirectory, record.fileName)
-            if (!file.isFile) null else AttachedSubtitle(
+            val file = safeAttachmentFile(record.fileName)
+            if (file == null || !file.isFile) null else AttachedSubtitle(
                 mediaUri = key,
                 file = file,
                 mimeType = record.mimeType,
@@ -190,18 +188,20 @@ class SubtitleAttachmentStore(
         }.sortedByDescending { it.updatedAtMs }
     }
 
-    @Synchronized
-    fun versions(mediaUri: String): List<SubtitleAttachmentVersion> {
+    fun versions(mediaUri: String): List<SubtitleAttachmentVersion> = synchronized(STORE_LOCK) {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty() || MediaIdentity.isVault(key)) return emptyList()
-        val record = index.load()[key] ?: return emptyList()
-        val existing = record.versions.filter { File(attachmentsDirectory, it.fileName).isFile }
+        if (key.isEmpty() || MediaIdentity.isVault(key)) return@synchronized emptyList()
+        val record = index.load()[key] ?: return@synchronized emptyList()
+        val existing = record.versions.filter { version ->
+            val file = safeAttachmentFile(version.fileName)
+            file != null && file.isFile
+        }
         if (existing.size != record.versions.size) {
             val records = index.load().toMutableMap()
             records[key] = record.copy(versions = existing)
             index.save(records)
         }
-        return existing.sortedByDescending { it.updatedAtMs }
+        existing.sortedByDescending { it.updatedAtMs }
     }
 
     /**
@@ -209,70 +209,76 @@ class SubtitleAttachmentStore(
      * a version, so restore is itself reversible. The restored snapshot is then
      * removed to prevent restoring the same revision twice.
      */
-    @Synchronized
-    fun restoreVersion(mediaUri: String, versionId: String): AttachedSubtitle? {
-        val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty() || MediaIdentity.isVault(key)) return null
-        val record = index.load()[key] ?: return null
-        val version = record.versions.firstOrNull { it.id == versionId } ?: return null
-        val versionFile = File(attachmentsDirectory, version.fileName)
-        if (!versionFile.isFile) return null
-        val restored = saveBytes(
-            mediaUri = key,
-            bytes = versionFile.readBytes(),
-            extension = versionFile.extension,
-            mimeType = version.mimeType,
-            format = version.format,
-            displayName = "بازیابی‌شده: ${version.displayName}",
-            languageTag = version.languageTag
-        )
-        val records = index.load().toMutableMap()
-        val latest = records[key] ?: return restored
-        records[key] = latest.copy(versions = latest.versions.filterNot { it.id == versionId })
-        if (!index.save(records)) {
-            throw IOException("ثبت نسخهٔ بازیابی‌شده در فهرست زیرنویس ناموفق بود.")
+    fun restoreVersion(mediaUri: String, versionId: String): AttachedSubtitle? =
+        synchronized(STORE_LOCK) {
+            val key = MediaIdentity.normalize(mediaUri)
+            if (key.isEmpty() || MediaIdentity.isVault(key)) return@synchronized null
+            val record = index.load()[key] ?: return@synchronized null
+            val version = record.versions.firstOrNull { it.id == versionId } ?: return@synchronized null
+            val versionFile = safeAttachmentFile(version.fileName) ?: return@synchronized null
+            if (!versionFile.isFile) return@synchronized null
+            if (versionFile.length() > MAX_ATTACHMENT_BYTES) return@synchronized null
+            val restored = saveBytes(
+                mediaUri = key,
+                bytes = versionFile.readBytes(),
+                extension = versionFile.extension,
+                mimeType = version.mimeType,
+                format = version.format,
+                displayName = "بازیابی‌شده: ${version.displayName}",
+                languageTag = version.languageTag
+            )
+            val records = index.load().toMutableMap()
+            val latest = records[key] ?: return@synchronized restored
+            records[key] = latest.copy(versions = latest.versions.filterNot { it.id == versionId })
+            if (!index.save(records)) {
+                throw IOException("ثبت نسخهٔ بازیابی‌شده در فهرست زیرنویس ناموفق بود.")
+            }
+            versionFile.delete()
+            restored
         }
-        versionFile.delete()
-        return restored
-    }
 
-    @Synchronized
-    fun deleteVersion(mediaUri: String, versionId: String): Boolean {
+    fun deleteVersion(mediaUri: String, versionId: String): Boolean = synchronized(STORE_LOCK) {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty() || MediaIdentity.isVault(key)) return false
+        if (key.isEmpty() || MediaIdentity.isVault(key)) return@synchronized false
         val records = index.load().toMutableMap()
-        val record = records[key] ?: return false
-        val version = record.versions.firstOrNull { it.id == versionId } ?: return false
+        val record = records[key] ?: return@synchronized false
+        val version = record.versions.firstOrNull { it.id == versionId } ?: return@synchronized false
         records[key] = record.copy(versions = record.versions.filterNot { it.id == versionId })
-        if (!index.save(records)) return false
-        File(attachmentsDirectory, version.fileName).delete()
-        return true
+        if (!index.save(records)) return@synchronized false
+        safeAttachmentFile(version.fileName)?.delete()
+        true
     }
 
-    @Synchronized
-    fun clear(mediaUri: String): Boolean {
+    fun clear(mediaUri: String): Boolean = synchronized(STORE_LOCK) {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty()) return false
+        if (key.isEmpty()) return@synchronized false
         val records = index.load()
-        val record = records[key] ?: return false
-        if (!index.save(records - key)) return false
-        File(attachmentsDirectory, record.fileName).delete()
-        record.versions.forEach { File(attachmentsDirectory, it.fileName).delete() }
-        return true
+        val record = records[key] ?: return@synchronized false
+        if (!index.save(records - key)) return@synchronized false
+        safeAttachmentFile(record.fileName)?.delete()
+        record.versions.forEach { safeAttachmentFile(it.fileName)?.delete() }
+        true
     }
 
     /** Removes index entries whose file disappeared and orphan files with no record. */
-    @Synchronized
-    fun prune() {
+    fun prune() = synchronized(STORE_LOCK) {
         val records = index.load()
         // A missing or unreadable index must never be treated as "no attachments":
         // deleting every file in that state would destroy recoverable subtitles.
-        if (records.isEmpty() && attachmentsDirectory.listFiles()?.any { it.isFile } == true) return
+        if (records.isEmpty() && attachmentsDirectory.listFiles()?.any { it.isFile } == true) {
+            return@synchronized
+        }
         val present = records.mapValues { (_, record) ->
-            val versions = record.versions.filter { File(attachmentsDirectory, it.fileName).isFile }
+            val versions = record.versions.filter { version ->
+                val file = safeAttachmentFile(version.fileName)
+                file != null && file.isFile
+            }
             if (versions.size != record.versions.size) record.copy(versions = versions) else record
-        }.filter { (_, record) -> File(attachmentsDirectory, record.fileName).isFile }
-        if (present != records && !index.save(present)) return
+        }.filter { (_, record) ->
+            val file = safeAttachmentFile(record.fileName)
+            file != null && file.isFile
+        }
+        if (present != records && !index.save(present)) return@synchronized
         val knownNames = buildSet {
             present.values.forEach { record ->
                 add(record.fileName)
@@ -288,6 +294,42 @@ class SubtitleAttachmentStore(
         }
     }
 
+    /**
+     * Drops attachment records and files that older builds stored for vault media.
+     *
+     * Plaintext files are deleted before the index is committed. If the process dies or the
+     * index write fails, the remaining record points at missing files and is dropped by
+     * [load]/[prune] on the next run; it can never restore the plaintext. A file that cannot
+     * be deleted keeps its record so the next call retries.
+     */
+    fun purgeLegacyVaultAttachments(): Int = synchronized(STORE_LOCK) {
+        val records = index.load()
+        val vaultKeys = records.keys.filter(MediaIdentity::isVault)
+        if (vaultKeys.isEmpty()) return@synchronized 0
+        var removedFiles = 0
+        val fullyRemoved = mutableSetOf<String>()
+        vaultKeys.forEach { key ->
+            val record = records[key] ?: return@forEach
+            val files = buildList {
+                safeAttachmentFile(record.fileName)?.let { add(it) }
+                record.versions.forEach { version ->
+                    safeAttachmentFile(version.fileName)?.let { add(it) }
+                }
+            }
+            var allGone = true
+            files.forEach { file ->
+                if (file.exists()) {
+                    if (file.delete()) removedFiles++ else allGone = false
+                }
+            }
+            if (allGone) fullyRemoved += key
+        }
+        if (fullyRemoved.isNotEmpty()) {
+            index.save(records - fullyRemoved)
+        }
+        removedFiles
+    }
+
     private fun persist(
         mediaUri: String,
         bytes: ByteArray,
@@ -298,53 +340,44 @@ class SubtitleAttachmentStore(
         languageTag: String
     ): AttachedSubtitle {
         attachmentsDirectory.mkdirs()
-        val fileName = "${digest(mediaUri)}.$extension"
+        val fileName = uniqueCurrentFile(mediaUri, extension)
         val target = File(attachmentsDirectory, fileName)
-        val records = index.load().toMutableMap()
-        val previous = records[mediaUri]
-        val versions = previous?.versions.orEmpty().toMutableList()
-        val staged = File(attachmentsDirectory, "$fileName.${System.nanoTime()}.new")
-        AtomicFileWriter.write(staged, bytes)
-
+        // Content files are immutable and uniquely named. The index is the only commit
+        // point, so a process death can leave an unreferenced file but can never make an
+        // old index entry point at newly written bytes.
+        AtomicFileWriter.write(target, bytes)
         var snapshot: File? = null
-        var previousFile: File? = null
-        val droppedVersions = ArrayList<SubtitleAttachmentVersion>()
         try {
-            // Snapshot the outgoing revision before the new file replaces it.
-            if (previous != null) {
-                previousFile = File(attachmentsDirectory, previous.fileName)
-                if (previousFile.isFile && previousFile.length() > 0L) {
-                    val candidate = uniqueVersionFile(previousFile)
-                    if (previousFile.renameTo(candidate)) {
-                        snapshot = candidate
-                        versions.add(
-                            0,
-                            SubtitleAttachmentVersion(
-                                id = candidate.name,
-                                fileName = candidate.name,
-                                mimeType = previous.mimeType,
-                                format = previous.format,
-                                displayName = previous.displayName,
-                                updatedAtMs = previous.updatedAtMs,
-                                sizeBytes = candidate.length(),
-                                languageTag = previous.languageTag
-                            )
-                        )
-                    } else if (previousFile == target) {
-                        // The only copy of the previous revision is the file we are
-                        // about to replace; without a snapshot a failed index write
-                        // would lose it.
-                        throw IOException("ذخیرهٔ نسخهٔ قبلی زیرنویس ناموفق بود.")
-                    }
+            val records = index.load().toMutableMap()
+            val previous = records[mediaUri]
+            val versions = previous?.versions.orEmpty().toMutableList()
+            val previousFile = previous?.let { safeAttachmentFile(it.fileName) }
+            val droppedVersions = ArrayList<SubtitleAttachmentVersion>()
+            if (previous != null && previousFile != null && previousFile.isFile && previousFile.length() > 0L) {
+                val candidate = uniqueVersionFile(previousFile)
+                try {
+                    copyDurable(previousFile, candidate)
+                } catch (failure: Throwable) {
+                    candidate.delete()
+                    throw IOException("ذخیرهٔ نسخهٔ قبلی زیرنویس ناموفق بود.", failure)
                 }
+                snapshot = candidate
+                versions.add(
+                    0,
+                    SubtitleAttachmentVersion(
+                        id = candidate.name,
+                        fileName = candidate.name,
+                        mimeType = previous.mimeType,
+                        format = previous.format,
+                        displayName = previous.displayName,
+                        updatedAtMs = previous.updatedAtMs,
+                        sizeBytes = candidate.length(),
+                        languageTag = previous.languageTag
+                    )
+                )
             }
             while (versions.size > MAX_VERSIONS) {
                 droppedVersions += versions.removeAt(versions.lastIndex)
-            }
-
-            if (!staged.renameTo(target)) {
-                AtomicFileWriter.write(target, bytes)
-                staged.delete()
             }
             val record = SubtitleAttachmentRecord(
                 mediaUri = mediaUri,
@@ -360,7 +393,8 @@ class SubtitleAttachmentStore(
             if (!index.save(records)) {
                 throw IOException("ثبت زیرنویس در فهرست دائمی ناموفق بود؛ نسخهٔ قبلی حفظ شد.")
             }
-            droppedVersions.forEach { File(attachmentsDirectory, it.fileName).delete() }
+            previousFile?.takeIf { it != target }?.delete()
+            droppedVersions.forEach { safeAttachmentFile(it.fileName)?.delete() }
             return AttachedSubtitle(
                 mediaUri = mediaUri,
                 file = target,
@@ -371,38 +405,39 @@ class SubtitleAttachmentStore(
                 languageTag = record.languageTag
             )
         } catch (failure: Throwable) {
-            staged.delete()
-            // Any failure before the index commit must put the previous file back in place.
-            rollback(target, previous, previousFile, snapshot)
+            target.delete()
+            snapshot?.delete()
             throw if (failure is IOException) failure else IOException("ذخیرهٔ زیرنویس ناموفق بود.", failure)
-        }
-    }
-
-    private fun rollback(
-        target: File,
-        previous: SubtitleAttachmentRecord?,
-        previousFile: File?,
-        snapshot: File?
-    ) {
-        if (previous == null) {
-            target.delete()
-            return
-        }
-        if (snapshot != null && previousFile != null) {
-            target.delete()
-            if (!snapshot.renameTo(previousFile)) {
-                runCatching { snapshot.copyTo(previousFile, overwrite = true) }
-            }
-        } else {
-            // No snapshot means the outgoing file was already missing or could not
-            // be moved aside. Never leave the new bytes behind under the old index
-            // record, or a failed save would look like a ready subtitle.
-            target.delete()
         }
     }
 
     private fun normalizeLanguageTag(languageTag: String): String =
         languageTag.trim().take(MAX_LANGUAGE_TAG).ifBlank { "und" }
+
+    /**
+     * Resolves an index file name to a direct child of the attachment directory.
+     * The index is app-private, but a corrupted or tampered record must never read or
+     * delete outside this directory (`../databases`, absolute paths, symlinks).
+     */
+    private fun safeAttachmentFile(fileName: String): File? {
+        if (fileName.isBlank() || fileName == "." || fileName == "..") return null
+        if (fileName.contains('/') || fileName.contains('\\')) return null
+        val root = runCatching { attachmentsDirectory.canonicalFile }.getOrNull() ?: return null
+        val candidate = File(attachmentsDirectory, fileName)
+        val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        return candidate.takeIf { canonical.parentFile == root }
+    }
+
+    private fun uniqueCurrentFile(mediaUri: String, extension: String): String {
+        val base = digest(mediaUri)
+        var stamp = System.nanoTime()
+        var candidate = File(attachmentsDirectory, "$base-$stamp.$extension")
+        while (candidate.exists()) {
+            stamp += 1
+            candidate = File(attachmentsDirectory, "$base-$stamp.$extension")
+        }
+        return candidate.name
+    }
 
     private fun uniqueVersionFile(previousFile: File): File {
         val base = previousFile.nameWithoutExtension
@@ -414,6 +449,14 @@ class SubtitleAttachmentStore(
             candidate = File(attachmentsDirectory, "$base-v$stamp.$extension")
         }
         return candidate
+    }
+
+    private fun copyDurable(source: File, target: File) {
+        FileOutputStream(target).use { output ->
+            source.inputStream().use { input -> input.copyTo(output) }
+            output.flush()
+            output.fd.sync()
+        }
     }
 
     private fun requireKey(mediaUri: String): String {
@@ -433,6 +476,9 @@ class SubtitleAttachmentStore(
         private const val MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
         private const val MAX_VERSIONS = 8
         private val SUPPORTED_EXTENSIONS = setOf("srt", "vtt", "ass", "ssa", "ttml", "xml")
+
+        /** Serializes index and file mutations across every store instance in the process. */
+        private val STORE_LOCK = Any()
 
         fun extensionFor(format: SubtitleFormat): String = when (format) {
             SubtitleFormat.SRT -> "srt"
@@ -471,18 +517,18 @@ internal object SubtitleAttachmentIndexCodec {
         val root = JSONObject(raw)
         return buildMap {
             root.keys().forEach { mediaUri ->
-                val item = root.optJSONObject(mediaUri) ?: return@forEach
+                require(mediaUri.isNotBlank()) { "Subtitle index contains a blank media URI." }
+                val item = root.optJSONObject(mediaUri)
+                    ?: throw IllegalArgumentException("Subtitle index entry is not an object.")
                 val fileName = item.optString("fileName")
-                if (fileName.isBlank()) return@forEach
+                require(isSafeFileName(fileName)) { "Subtitle index entry has an unsafe file name." }
                 put(
                     mediaUri,
                     SubtitleAttachmentRecord(
                         mediaUri = mediaUri,
                         fileName = fileName,
                         mimeType = item.optString("mimeType", "application/octet-stream"),
-                        format = runCatching {
-                            SubtitleFormat.valueOf(item.optString("format"))
-                        }.getOrNull(),
+                        format = parseFormat(item),
                         displayName = item.optString("displayName", "زیرنویس OS"),
                         updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
                         languageTag = item.optString("languageTag", "und").take(24).ifBlank { "und" },
@@ -491,6 +537,15 @@ internal object SubtitleAttachmentIndexCodec {
                 )
             }
         }
+    }
+
+    private fun isSafeFileName(fileName: String): Boolean =
+        fileName.isNotBlank() && fileName != "." && fileName != ".." &&
+            !fileName.contains('/') && !fileName.contains('\\')
+
+    private fun parseFormat(item: JSONObject): SubtitleFormat? {
+        if (!item.has("format") || item.isNull("format")) return null
+        return SubtitleFormat.valueOf(item.optString("format"))
     }
 
     fun encode(records: Map<String, SubtitleAttachmentRecord>): String {
@@ -526,17 +581,16 @@ internal object SubtitleAttachmentIndexCodec {
         val array = item.optJSONArray("versions") ?: return emptyList()
         return buildList {
             for (index in 0 until array.length()) {
-                val version = array.optJSONObject(index) ?: continue
+                val version = array.optJSONObject(index)
+                    ?: throw IllegalArgumentException("Subtitle index version is not an object.")
                 val fileName = version.optString("fileName")
-                if (fileName.isBlank()) continue
+                require(isSafeFileName(fileName)) { "Subtitle index version has an unsafe file name." }
                 add(
                     SubtitleAttachmentVersion(
                         id = version.optString("id", fileName).ifBlank { fileName },
                         fileName = fileName,
                         mimeType = version.optString("mimeType", "application/octet-stream"),
-                        format = runCatching {
-                            SubtitleFormat.valueOf(version.optString("format"))
-                        }.getOrNull(),
+                        format = parseFormat(version),
                         displayName = version.optString("displayName", "زیرنویس OS"),
                         updatedAtMs = version.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
                         sizeBytes = version.optLong("sizeBytes", 0L).coerceAtLeast(0L),

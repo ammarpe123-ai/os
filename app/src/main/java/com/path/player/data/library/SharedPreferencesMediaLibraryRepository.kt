@@ -119,12 +119,12 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
     override fun replaceAll(entries: List<MediaLibraryEntry>) {
         // A restore is reported as successful only after the whole list is durable; the
         // caller can then roll back if this throws.
-        persist(
-            entries.filterNot { MediaIdentity.isVault(it.uri) }
-                .sortedByDescending(MediaLibraryEntry::lastPlayedAt)
-                .take(MAX_ENTRIES),
-            durable = true
-        )
+        val normalized = entries.filterNot { MediaIdentity.isVault(it.uri) }
+            .sortedByDescending(MediaLibraryEntry::lastPlayedAt)
+        require(normalized.size <= MAX_ENTRIES) {
+            "تاریخچهٔ بازیابی‌شده از حد مجاز بیشتر است و ذخیره نشد."
+        }
+        persist(normalized, durable = true)
     }
 
     @SuppressLint("ApplySharedPref")

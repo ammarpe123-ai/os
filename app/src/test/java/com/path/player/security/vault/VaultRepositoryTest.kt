@@ -183,11 +183,39 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun `partial index corruption never deletes ciphertext during reconciliation`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(512)), "keep.mp4", null)
+        val victim = File(root, "victim.osv").apply { writeBytes(ByteArray(64)) }
+        File(root, VaultRepository.INDEX_FILE).writeText(
+            """{"version":1,"items":[{"id":"${item.id}","name":"keep.mp4","size":512,"created":1},{"name":"broken"}]}"""
+        )
+
+        assertThrows(VaultUnavailableException::class.java) { repository.list() }
+        assertTrue(repository.fileFor(item.id).isFile)
+        assertTrue(victim.isFile)
+    }
+
+    @Test
     fun `open reader exposes the plaintext length`() {
         val repository = repository()
         val item = repository.import(ByteArrayInputStream(ByteArray(5000)), "c.mp4", null)
         val reader = repository.openReader(item.id)
         assertNotNull(reader)
         reader!!.use { assertEquals(5000L, it.plaintextLength) }
+    }
+
+    @Test
+    fun `unsupported index version is rejected before orphan cleanup`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(128)), "keep.mp4", null)
+        File(root, VaultRepository.INDEX_FILE).writeText(
+            """{"version":99,"items":[{"id":"${item.id}","name":"keep.mp4","size":128,"created":1}]}"""
+        )
+
+        assertThrows(VaultUnavailableException::class.java) { repository.list() }
+        assertTrue(repository.fileFor(item.id).isFile)
     }
 }

@@ -167,6 +167,9 @@ class VaultRepository(
 
     private fun readItems(): MutableList<VaultItem> {
         val root = readIndexObject() ?: return mutableListOf()
+        if (root.optInt("version", 0) != INDEX_VERSION) {
+            throw VaultUnavailableException("Vault index version is unsupported; refusing to overwrite it.")
+        }
         val array = root.optJSONArray("items")
             ?: throw VaultUnavailableException("Vault index is malformed; refusing to overwrite it.")
         return (0 until array.length()).map { index ->
@@ -188,17 +191,20 @@ class VaultRepository(
     /**
      * Restores a deletion marker when the index still lists the item (crash before the
      * index commit) and removes it only when the index commit already happened.
+     *
+     * Reconciliation is destructive, so it only runs after the complete index has passed
+     * the same strict validation as [readItems]. A partially corrupt index must never make
+     * an otherwise valid ciphertext look like an orphan.
      */
     @Synchronized
     private fun reconcileOrphans() {
         if (!rootDirectory.isDirectory) return
-        val indexedIds = runCatching {
-            val root = readIndexObject() ?: return
-            val array = root.optJSONArray("items") ?: return
-            (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.optString("id")?.takeIf { it.isNotBlank() }
-            }.toSet()
-        }.getOrNull() ?: return
+        if (!indexFile().isFile) return
+        val indexedIds = try {
+            readItems().map { it.id }.toSet()
+        } catch (failure: Throwable) {
+            return
+        }
         rootDirectory.listFiles()?.forEach { file ->
             when {
                 file.name.endsWith(".osv.deleting") -> {
@@ -247,7 +253,7 @@ class VaultRepository(
                     .put("created", item.createdAtEpochMillis)
             )
         }
-        val payload = JSONObject().put("version", 1).put("items", array).toString()
+        val payload = JSONObject().put("version", INDEX_VERSION).put("items", array).toString()
         AtomicFileWriter.writeText(indexFile(), payload)
     }
 
@@ -257,6 +263,7 @@ class VaultRepository(
     companion object {
         const val URI_SCHEME = "osvault"
         const val INDEX_FILE = "index.json"
+        const val INDEX_VERSION = 1
         const val MAX_NAME_LENGTH = 200
 
         fun create(context: Context): VaultRepository = VaultRepository(

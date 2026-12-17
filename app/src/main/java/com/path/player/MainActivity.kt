@@ -222,6 +222,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Rational
 import androidx.compose.runtime.SideEffect
+import com.path.player.studio.BackupRestoreJournal
 import com.path.player.studio.StudioStore
 import com.path.player.studio.WatchTimeAccumulator
 import com.path.player.studio.LocalModelCatalog
@@ -241,6 +242,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /**
@@ -329,6 +331,14 @@ class MainActivity : ComponentActivity() {
         incomingMedia = extractMediaUri(intent)?.let { uri ->
             persistReadPermission(intent, uri)
             uri to System.nanoTime()
+        }
+        // A restore interrupted by process death leaves a durable pre-restore snapshot.
+        // Recover it before any screen reads the stores so the user never sees a mix of
+        // old and new data. This is rare and bounded by the backup size limit.
+        if (BackupRestoreJournal.file(this).isFile) {
+            runBlocking {
+                withContext(Dispatchers.IO) { BackupRestoreJournal.recoverIfNeeded(this@MainActivity) }
+            }
         }
         setContent {
             OsPlayerApp(
@@ -509,8 +519,15 @@ private fun OsPlayerApp(
     val subtitleAttachments = remember(context) { SubtitleAttachmentStore.create(context) }
     val localModelStore = remember(context) { LocalModelPackageStore(context) }
     val modelInstallManager = remember(context) { ModelInstallManager.get(context) }
-    LaunchedEffect(subtitleAttachments) {
-        withContext(Dispatchers.IO) { runCatching { subtitleAttachments.prune() } }
+    LaunchedEffect(subtitleAttachments, studioStore) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                subtitleAttachments.purgeLegacyVaultAttachments()
+                subtitleAttachments.prune()
+                studioStore.purgeLegacyVaultData()
+                studioStore.purgeLegacyVaultTranscripts()
+            }
+        }
     }
     var pendingSubtitleAutoSelect by remember { mutableStateOf(false) }
     var pendingTranscriptionAfterInstall by remember { mutableStateOf<String?>(null) }

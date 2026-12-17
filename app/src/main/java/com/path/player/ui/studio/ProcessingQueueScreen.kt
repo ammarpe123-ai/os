@@ -117,7 +117,7 @@ internal fun ProcessingQueueScreen(
                     }
                     is TranscriptionUiState.Cancelled -> {
                         Text(
-                            "رونویسی لغو شد؛ نقطهٔ پیشرفت ذخیره شده و از Subtitle Studio قابل ادامه است.",
+                            value.message ?: "رونویسی لغو شد؛ نقطهٔ پیشرفت ذخیره شده و از Subtitle Studio قابل ادامه است.",
                             color = OsPalette.warning,
                             style = MaterialTheme.typography.bodySmall
                         )

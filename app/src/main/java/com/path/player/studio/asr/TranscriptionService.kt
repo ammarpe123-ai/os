@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface TranscriptionUiState {
     data object Idle : TranscriptionUiState
@@ -65,7 +66,11 @@ sealed interface TranscriptionUiState {
         val completedAtMs: Long = 0L
     ) : TranscriptionUiState
     data class Failed(val mediaUri: String, val modelId: String, val message: String) : TranscriptionUiState
-    data class Cancelled(val mediaUri: String, val modelId: String) : TranscriptionUiState
+    data class Cancelled(
+        val mediaUri: String,
+        val modelId: String,
+        val message: String? = null
+    ) : TranscriptionUiState
 }
 
 /** Stable dedupe key for player auto-attach; each completed run gets a distinct key. */
@@ -191,6 +196,8 @@ class TranscriptionService : Service() {
             var finalMessage: String? = null
             var lastUiUpdate = 0L
             var wordCount = request.resumeWords.size
+            var checkpointAttempted = checkpoint != null
+            var checkpointDurable = checkpoint != null
             try {
                 val result = provider.transcribe(
                     request = request,
@@ -204,7 +211,8 @@ class TranscriptionService : Service() {
                     },
                     onWords = { words ->
                         wordCount = words.size
-                        checkpointStore.save(
+                        checkpointAttempted = true
+                        checkpointDurable = checkpointStore.save(
                             TranscriptionCheckpoint(
                                 mediaUri = mediaUri,
                                 modelId = modelId,
@@ -252,7 +260,7 @@ class TranscriptionService : Service() {
                     translatedFrom = translatedFrom,
                     translationProviderId = translationProviderId
                 )
-                StudioStore(this@TranscriptionService).saveTranscript(transcript)
+                withContext(Dispatchers.IO) { StudioStore(this@TranscriptionService).saveTranscript(transcript) }
                 // Write a durable SRT next to the transcript so the player can attach
                 // and display it later, including after an app restart.
                 val engineName = AsrEngineId.entries
@@ -264,7 +272,7 @@ class TranscriptionService : Service() {
                 } else {
                     "زیرنویس خودکار ($engineName)"
                 }
-                val attachment = runCatching {
+                val attachmentOutcome = runCatching {
                     SubtitleAttachmentStore.create(this@TranscriptionService).saveCues(
                         mediaUri = mediaUri,
                         cues = deliveredCues,
@@ -272,16 +280,24 @@ class TranscriptionService : Service() {
                         displayName = displayName,
                         languageTag = targetLanguageTag ?: sourceLanguage
                     )
-                }.getOrNull()
-                clearSubtitlesDisabledPreference(mediaUri)
-                checkpointStore.delete(mediaUri, modelId)
-                when (
-                    val delivery = SubtitleDeliveryPolicy.evaluate(
-                        cueCount = deliveredCues.size,
-                        attachmentPath = attachment?.file?.absolutePath,
-                        attachmentExists = attachment?.file?.exists() == true
-                    )
-                ) {
+                }
+                val attachment = attachmentOutcome.getOrNull()
+                attachmentOutcome.exceptionOrNull()?.let { failure ->
+                    if (failure is CancellationException) throw failure
+                }
+                // A failed attachment save must be reported, not swallowed: otherwise the
+                // checkpoint is discarded and the user is left with no deliverable subtitle.
+                val delivery = SubtitleDeliveryPolicy.evaluate(
+                    cueCount = deliveredCues.size,
+                    attachmentPath = attachment?.file?.absolutePath,
+                    attachmentExists = attachment?.file?.exists() == true,
+                    attachmentFailure = attachmentOutcome.exceptionOrNull()?.message
+                )
+                if (SubtitleDeliveryPolicy.shouldClearCheckpoint(delivery)) {
+                    clearSubtitlesDisabledPreference(mediaUri)
+                    checkpointStore.delete(mediaUri, modelId)
+                }
+                when (delivery) {
                     is SubtitleDelivery.Delivered -> {
                         _state.value = TranscriptionUiState.Completed(
                             mediaUri = mediaUri,
@@ -306,8 +322,14 @@ class TranscriptionService : Service() {
                     }
                 }
             } catch (cancelled: CancellationException) {
-                _state.value = TranscriptionUiState.Cancelled(mediaUri, modelId)
-                finalMessage = "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
+                val message = when {
+                    !checkpointAttempted -> "رونویسی لغو شد؛ پیشرفتی برای ذخیره وجود نداشت."
+                    !checkpointDurable ->
+                        "رونویسی لغو شد؛ ذخیرهٔ پیشرفت روی حافظه ناموفق بود و نقطهٔ پیشرفت قبلی حفظ شد."
+                    else -> "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
+                }
+                _state.value = TranscriptionUiState.Cancelled(mediaUri, modelId, message)
+                finalMessage = message
             } catch (failure: Throwable) {
                 _state.value = TranscriptionUiState.Failed(
                     mediaUri,

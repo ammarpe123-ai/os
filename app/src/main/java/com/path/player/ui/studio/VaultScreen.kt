@@ -56,6 +56,7 @@ import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.security.lock.AppLockScope
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.vault.VaultItem
+import java.io.File
 import com.path.player.security.vault.VaultRepository
 import com.path.player.ui.AppLockScreen
 import com.path.player.ui.components.OsPrimaryButton
@@ -160,12 +161,24 @@ internal fun VaultScreen(
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { output ->
-                        repository.export(item.id, output)
-                    } ?: false
+                    // Decrypt into app-private staging first. A vault failure must not truncate
+                    // or delete a document the user may have selected for the export.
+                    val staged = File.createTempFile("vault-export-", ".bin", context.cacheDir)
+                    try {
+                        val complete = staged.outputStream().use { output ->
+                            repository.export(item.id, output)
+                        }
+                        if (!complete) return@withContext false
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            staged.inputStream().use { input -> input.copyTo(output) }
+                        } ?: false
+                    } finally {
+                        staged.delete()
+                    }
                 }
             }
-            message = if (result.getOrDefault(false)) {
+            val exported = result.getOrNull() == true
+            message = if (exported) {
                 "«${item.displayName}» رمزگشایی و ذخیره شد."
             } else {
                 "خروجی گرفتن ناموفق بود. یکپارچگی فایل را بررسی کن."

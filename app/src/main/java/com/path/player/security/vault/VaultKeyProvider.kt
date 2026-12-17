@@ -53,6 +53,7 @@ class AndroidKeystoreVaultKeyProvider(context: Context) : VaultKeyProvider {
     }
 
     /** Removes the wrapped data key. Ciphertexts become unrecoverable, which is intended. */
+    @Synchronized
     fun clearWrappedKey(): Boolean {
         cached = null
         return preferences.edit().remove(KEY_WRAPPED_DATA_KEY).commit()

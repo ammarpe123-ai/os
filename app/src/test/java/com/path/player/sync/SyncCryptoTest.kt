@@ -136,4 +136,37 @@ class SyncCryptoTest {
         val b = PairingSecret.generate()
         assertNotEquals(a.displayCode(), b.displayCode())
     }
+
+    @Test
+    fun `a frame from one handshake cannot be replayed in the next`() {
+        val secret = PairingSecret.generate()
+        val sessionOneSalt = ByteArray(16) { (it + 1).toByte() }
+        val sessionTwoSalt = ByteArray(16) { (it + 2).toByte() }
+        val sessionOneKey = secret.deriveSessionKey("host", "client", sessionOneSalt)
+        val sessionTwoKey = secret.deriveSessionKey("host", "client", sessionTwoSalt)
+        assertFalse(sessionOneKey.contentEquals(sessionTwoKey))
+
+        val captured = SecureChannel(sessionOneKey).seal("play".toByteArray())
+        val nextSession = SecureChannel(sessionTwoKey)
+        var failed = false
+        try {
+            nextSession.open(captured)
+        } catch (expected: SecurityException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `counters are scoped to a single session channel`() {
+        val firstSession = SecureChannel(key)
+        val secondSession = SecureChannel(key)
+        val firstFrame = firstSession.seal("a".toByteArray())
+        val secondFrame = secondSession.seal("b".toByteArray())
+        // A fresh channel starts at the same counter; that is safe because the session key
+        // changes per handshake and the counter is authenticated as AAD.
+        assertEquals(firstFrame.copyOfRange(1, 9).toList(), secondFrame.copyOfRange(1, 9).toList())
+        assertArrayEquals("a".toByteArray(), firstSession.open(firstFrame))
+        assertArrayEquals("b".toByteArray(), secondSession.open(secondFrame))
+    }
 }

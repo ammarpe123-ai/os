@@ -24,15 +24,21 @@ import javax.crypto.spec.GCMParameterSpec
  * Every chunk is AES-GCM ciphertext. Its nonce is [baseNonce] XOR chunk index, and its AAD
  * binds [fileId] plus the chunk index, so reordering, truncation, cross-file splicing and
  * header tampering all fail authentication. The header tag uses a disjoint nonce domain
- * ([HEADER_NONCE_INDEX]) so it never reuses the chunk-0 nonce. The header tag authenticates
- * the header (including plaintextLength), which is what makes truncation detectable.
+ * ([HEADER_NONCE_INDEX]) so it never reuses the chunk-0 nonce. In v2 the header tag
+ * authenticates the exact serialized prefix (including plaintextLength); v1 files remain
+ * readable with their legacy tag, but their header prefix is not authenticated.
  *
  * Chunking is what enables random access: Media3 can seek to any chunk without a plaintext
  * temporary file.
  */
 object VaultFormat {
     val MAGIC = byteArrayOf(0x4F, 0x53, 0x56, 0x4C, 0x54, 0x34, 0x00, 0x00) // "OSVLT4\0\0"
-    const val VERSION: Int = 1
+    /**
+     * New containers use v2, whose header tag authenticates the exact serialized prefix.
+     * v1 files remain readable with their legacy (prefix-less) tag until re-encrypted.
+     */
+    const val VERSION: Int = 2
+    const val LEGACY_VERSION: Int = 1
     const val DEFAULT_CHUNK_SIZE: Int = 1 shl 20
     const val MIN_CHUNK_SIZE: Int = 4 * 1024
     const val MAX_CHUNK_SIZE: Int = 8 shl 20
@@ -41,9 +47,12 @@ object VaultFormat {
     const val TAG_SIZE: Int = 16
     const val HEADER_PREFIX_SIZE: Int = 8 + 2 + 4 + 8 + NONCE_SIZE + FILE_ID_SIZE
     const val HEADER_SIZE: Int = HEADER_PREFIX_SIZE + TAG_SIZE
-    val HEADER_AAD: ByteArray = "OSVLT4-header".toByteArray(Charsets.US_ASCII)
+    val HEADER_AAD_V1: ByteArray = "OSVLT4-header".toByteArray(Charsets.US_ASCII)
+    val HEADER_AAD_V2: ByteArray = "OSVLT4-header-v2".toByteArray(Charsets.US_ASCII)
 
     fun isValidChunkSize(chunkSize: Int): Boolean = chunkSize in MIN_CHUNK_SIZE..MAX_CHUNK_SIZE
+
+    fun isValidVersion(version: Int): Boolean = version in LEGACY_VERSION..VERSION
 }
 
 data class VaultHeader(
@@ -54,7 +63,7 @@ data class VaultHeader(
     val fileId: ByteArray
 ) {
     init {
-        require(version > 0) { "Version must be positive." }
+        require(VaultFormat.isValidVersion(version)) { "Version is outside the supported range." }
         require(VaultFormat.isValidChunkSize(chunkSize)) { "Chunk size is outside the supported range." }
         require(plaintextLength >= 0L) { "Plaintext length cannot be negative." }
         require(baseNonce.size == VaultFormat.NONCE_SIZE) { "Nonce must be 12 bytes." }
@@ -94,7 +103,7 @@ data class VaultHeader(
                 throw IOException("Not an OS vault file.")
             }
             val version = buffer.short.toInt() and 0xFFFF
-            if (version != VaultFormat.VERSION) {
+            if (!VaultFormat.isValidVersion(version)) {
                 throw IOException("Unsupported vault version: $version")
             }
             val chunkSize = buffer.int
@@ -152,6 +161,8 @@ class VaultCrypto(
             file.write(prefix)
             file.write(tag)
             file.setLength(VaultFormat.HEADER_SIZE + total + header.chunkCount() * VaultFormat.TAG_SIZE)
+            // The ciphertext must reach disk before the repository commits its index entry.
+            file.fd.sync()
             return header
         }
     }
@@ -171,22 +182,39 @@ class VaultCrypto(
         }
     }
 
-    fun headerTag(prefix: ByteArray, nonce: ByteArray, mode: Int, storedTag: ByteArray? = null): ByteArray {
+    fun headerTag(
+        prefix: ByteArray,
+        nonce: ByteArray,
+        mode: Int,
+        storedTag: ByteArray? = null,
+        version: Int = VaultFormat.VERSION
+    ): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         val headerNonce = deriveNonce(nonce, HEADER_NONCE_INDEX)
         if (mode == Cipher.ENCRYPT_MODE) {
             cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, headerNonce))
-            cipher.updateAAD(VaultFormat.HEADER_AAD)
+            if (version >= VaultFormat.VERSION) {
+                cipher.updateAAD(VaultFormat.HEADER_AAD_V2)
+                cipher.updateAAD(prefix)
+            } else {
+                // v1 legacy files never authenticated the prefix; keep them readable.
+                cipher.updateAAD(VaultFormat.HEADER_AAD_V1)
+            }
             return cipher.doFinal(ByteArray(0))
         }
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, headerNonce))
-        cipher.updateAAD(VaultFormat.HEADER_AAD)
+        if (version >= VaultFormat.VERSION) {
+            cipher.updateAAD(VaultFormat.HEADER_AAD_V2)
+            cipher.updateAAD(prefix)
+        } else {
+            cipher.updateAAD(VaultFormat.HEADER_AAD_V1)
+        }
         cipher.doFinal(storedTag ?: throw IllegalArgumentException("Stored tag is required."))
         return ByteArray(0)
     }
 
-    fun verifyHeader(prefix: ByteArray, storedTag: ByteArray, nonce: ByteArray) {
-        headerTag(prefix, nonce, Cipher.DECRYPT_MODE, storedTag)
+    fun verifyHeader(prefix: ByteArray, storedTag: ByteArray, nonce: ByteArray, version: Int) {
+        headerTag(prefix, nonce, Cipher.DECRYPT_MODE, storedTag, version)
     }
 
     fun encryptChunk(plain: ByteArray, index: Long, baseNonce: ByteArray, fileId: ByteArray): ByteArray {
@@ -267,7 +295,7 @@ class VaultRandomAccessReader(
             val prefix = headerBytes.copyOfRange(0, VaultFormat.HEADER_PREFIX_SIZE)
             val storedTag = headerBytes.copyOfRange(VaultFormat.HEADER_PREFIX_SIZE, VaultFormat.HEADER_SIZE)
             header = VaultHeader.parsePrefix(prefix)
-            crypto.verifyHeader(prefix, storedTag, header.baseNonce)
+            crypto.verifyHeader(prefix, storedTag, header.baseNonce, header.version)
             plaintextLength = header.plaintextLength
             val expectedLength = VaultFormat.HEADER_SIZE + plaintextLength + header.chunkCount() * VaultFormat.TAG_SIZE
             if (file.length() != expectedLength) {

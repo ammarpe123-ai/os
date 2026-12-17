@@ -46,21 +46,27 @@ class VaultAwareDataSource(
             ?: throw IOException("Vault URI does not contain an item id.")
         val vaultReader = repository.openReader(id)
             ?: throw FileNotFoundException("Vault item is unavailable: $id")
-        reader = vaultReader
-        if (dataSpec.position > vaultReader.plaintextLength) {
-            throw IOException("Seek position is outside the vault item.")
+        try {
+            if (dataSpec.position < 0L || dataSpec.position > vaultReader.plaintextLength) {
+                throw IOException("Seek position is outside the vault item.")
+            }
+            val available = vaultReader.plaintextLength - dataSpec.position
+            val requested = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+                available
+            } else {
+                minOf(dataSpec.length, available)
+            }
+            reader = vaultReader
+            position = dataSpec.position
+            bytesRemaining = requested
+            transferStarted(dataSpec)
+            opened = true
+            return requested
+        } catch (failure: Throwable) {
+            // openReader() already holds a file handle; a rejected seek must not leak it.
+            runCatching { vaultReader.close() }
+            throw failure
         }
-        val available = vaultReader.plaintextLength - dataSpec.position
-        val requested = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
-            available
-        } else {
-            minOf(dataSpec.length, available)
-        }
-        position = dataSpec.position
-        bytesRemaining = requested
-        transferStarted(dataSpec)
-        opened = true
-        return requested
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {

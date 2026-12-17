@@ -73,7 +73,8 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
         require(playlists.map { it.id }.distinct().size == playlists.size)
         require(playlists.map { it.name.lowercase(java.util.Locale.ROOT) }.distinct().size == playlists.size)
-        persist(playlists)
+        // A restore is reported as successful only after the whole list is durable.
+        persist(playlists, durable = true)
     }
 
     @Synchronized
@@ -122,7 +123,8 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         return updatedTarget
     }
 
-    private fun persist(playlists: List<LocalPlaylist>) {
+    @android.annotation.SuppressLint("ApplySharedPref")
+    private fun persist(playlists: List<LocalPlaylist>, durable: Boolean = false) {
         require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
         val array = JSONArray()
         playlists.forEach { playlist ->
@@ -140,10 +142,14 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         }
         val serialized = array.toString()
         require(serialized.length <= MAX_SERIALIZED_CHARACTERS) { "حجم فهرست پخش از حد مجاز بیشتر است." }
-        preferences.edit()
+        val editor = preferences.edit()
             .putInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
             .putString(KEY_PLAYLISTS, serialized)
-            .apply()
+        if (durable) {
+            check(editor.commit()) { "فهرست پخش روی حافظه ذخیره نشد." }
+        } else {
+            editor.apply()
+        }
     }
 
     private fun now(): Long = System.currentTimeMillis().coerceAtLeast(0L)

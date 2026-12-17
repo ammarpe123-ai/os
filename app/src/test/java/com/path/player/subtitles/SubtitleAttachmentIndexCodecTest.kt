@@ -44,11 +44,11 @@ class SubtitleAttachmentIndexCodecTest {
     }
 
     @Test
-    fun malformedEntryIsSkippedWithoutLosingHealthyEntries() {
-        val decoded = SubtitleAttachmentIndexCodec.decode(
-            """{"a":{"fileName":"a.srt","format":"SRT"},"b":{"format":"SRT"}}"""
-        )
-
-        assertEquals(setOf("a"), decoded.keys)
+    fun malformedEntryRejectsTheWholeIndexInsteadOfDroppingRows() {
+        assertThrows(IllegalArgumentException::class.java) {
+            SubtitleAttachmentIndexCodec.decode(
+                """{"a":{"fileName":"a.srt","format":"SRT"},"b":{"format":"SRT"}}"""
+            )
+        }
     }
 }
