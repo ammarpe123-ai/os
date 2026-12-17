@@ -1,6 +1,7 @@
 package com.path.player.data.library
 
 import android.content.Context
+import com.path.player.core.model.MediaIdentity
 import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.library.LocalPlaylistPolicy
 import org.json.JSONArray
@@ -20,6 +21,7 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         return runCatching {
             val array = JSONArray(raw)
             require(array.length() <= LocalPlaylistPolicy.MAX_PLAYLISTS)
+            var containedVault = false
             val parsed = (0 until array.length()).map { index ->
                 val item = array.optJSONObject(index)
                     ?: throw IllegalStateException("ساختار یکی از فهرست‌های پخش معتبر نیست.")
@@ -30,7 +32,8 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
                     urisJson.optString(uriIndex).also { uri ->
                         require(uri.isNotBlank() && uri.length <= LocalPlaylistPolicy.MAX_URI_LENGTH)
                     }
-                }
+                }.filterNot(MediaIdentity::isVault)
+                if (uris.size != urisJson.length()) containedVault = true
                 val createdAt = item.optLong(FIELD_CREATED).coerceAtLeast(0L)
                 LocalPlaylist(
                     id = item.optString(FIELD_ID),
@@ -42,6 +45,7 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
             }
             require(parsed.map(LocalPlaylist::id).distinct().size == parsed.size)
             require(parsed.map { it.name.lowercase(java.util.Locale.ROOT) }.distinct().size == parsed.size)
+            if (containedVault) persist(parsed)
             parsed.sortedBy(LocalPlaylist::createdAtMs)
         }.getOrElse { error ->
             throw IllegalStateException("اطلاعات فهرست‌های پخش قابل خواندن نیست؛ برای جلوگیری از حذف داده، تغییری ذخیره نشد.", error)
@@ -122,7 +126,10 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
         val array = JSONArray()
         playlists.forEach { playlist ->
-            val uris = JSONArray().apply { playlist.videoUris.forEach(::put) }
+            // Vault media is never referenced from an unencrypted playlist.
+            val uris = JSONArray().apply {
+                playlist.videoUris.filterNot(MediaIdentity::isVault).forEach(::put)
+            }
             array.put(JSONObject().apply {
                 put(FIELD_ID, playlist.id)
                 put(FIELD_NAME, playlist.name)

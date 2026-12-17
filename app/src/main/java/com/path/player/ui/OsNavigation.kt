@@ -67,7 +67,7 @@ internal enum class OsMainDestination(
     HOME("خانه", Icons.Outlined.Home),
     LIBRARY("کتابخانه", Icons.Outlined.VideoLibrary),
     FOLDERS("پوشه‌ها", Icons.Outlined.FolderOpen),
-    STUDIO("استودیو", Icons.Outlined.AutoAwesome),
+    STUDIO("ابزارها", Icons.Outlined.AutoAwesome),
     PLAYLISTS("فهرست‌ها", Icons.AutoMirrored.Outlined.PlaylistPlay),
     SETTINGS("تنظیمات", Icons.Outlined.Settings)
 }
@@ -81,24 +81,24 @@ internal object OsNavigationModel {
     val primaryDestinations: List<OsMainDestination> = listOf(
         OsMainDestination.HOME,
         OsMainDestination.LIBRARY,
-        OsMainDestination.STUDIO
+        OsMainDestination.PLAYLISTS
     )
 
+    /** Studio is now a management hub reached from "more"; it is no longer a primary tab. */
     val overflowDestinations: List<OsMainDestination> = listOf(
-        OsMainDestination.FOLDERS,
-        OsMainDestination.PLAYLISTS,
+        OsMainDestination.STUDIO,
         OsMainDestination.SETTINGS
     )
 
     fun isPrimary(destination: OsMainDestination): Boolean = destination in primaryDestinations
 
-    /** Primary tabs for an experience mode. Simple hides folder management. */
+    /** Primary tabs for an experience mode. */
     fun primaryFor(mode: OsExperienceMode): List<OsMainDestination> = primaryDestinations
 
-    /** Overflow rows for an experience mode. Simple hides folder management. */
+    /** Overflow rows for an experience mode. Simple hides the Studio management hub. */
     fun overflowFor(mode: OsExperienceMode): List<OsMainDestination> =
         if (mode == OsExperienceMode.SIMPLE) {
-            listOf(OsMainDestination.PLAYLISTS, OsMainDestination.SETTINGS)
+            listOf(OsMainDestination.SETTINGS)
         } else {
             overflowDestinations
         }
@@ -108,7 +108,12 @@ internal object OsNavigationModel {
 
     /** Falls back to Home when the mode hides the current destination. */
     fun effectiveDestination(destination: OsMainDestination, mode: OsExperienceMode): OsMainDestination =
-        if (isVisible(destination, mode)) destination else OsMainDestination.HOME
+        when {
+            // Folder browsing is folded into the Library hub; keep old deep links working.
+            destination == OsMainDestination.FOLDERS -> OsMainDestination.LIBRARY
+            isVisible(destination, mode) -> destination
+            else -> OsMainDestination.HOME
+        }
 
     /** The primary tab that should look active for the current destination. */
     fun activeTab(destination: OsMainDestination): OsMainDestination? =

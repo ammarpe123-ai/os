@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.path.player.BuildConfig
+import com.path.player.core.model.MediaIdentity
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
@@ -113,8 +114,24 @@ internal fun BackupScreen(
     }
 
     fun favoritesJson(): String {
-        val favorites = favoritesPreferences.getStringSet("uris", emptySet())?.toList().orEmpty()
+        val favorites = favoritesPreferences.getStringSet("uris", emptySet())
+            ?.filterNot(MediaIdentity::isVault)
+            ?.toList()
+            .orEmpty()
         return JSONArray(favorites).toString()
+    }
+
+    fun sanitizeFavoritesSetting(settings: Map<String, String>): Map<String, String> {
+        val raw = settings["favorites.uris"] ?: return settings
+        val safe = runCatching { JSONArray(raw) }.getOrNull()
+            ?.let { array ->
+                (0 until array.length()).mapNotNull {
+                    array.optString(it).takeIf(String::isNotBlank)
+                }
+            }
+            ?.filterNot(MediaIdentity::isVault)
+            ?: emptyList()
+        return settings + ("favorites.uris" to JSONArray(safe).toString())
     }
 
     fun applyBackup(backup: OsBackup, replace: Boolean) {
@@ -126,21 +143,44 @@ internal fun BackupScreen(
             var summary: String? = null
             var failureMessage: String? = null
             var rollbackFailure: String? = null
+            var cancellation: CancellationException? = null
             withContext(Dispatchers.IO) {
                 var rollback: (() -> Unit)? = null
                 runCatching {
-                    val importedHistory = backup.history.map { it.toEntry() }
-                    val importedPlaylists = backup.playlists.map { it.toPlaylist() }
-                    val importedMetadata = backup.metadata
-                    val importedTranscripts = backup.transcripts.map { it.toTranscript() }
-                    val importedCollections = backup.collections
+                    // Vault references stay inside the encrypted vault; never import them
+                    // into unencrypted history, playlists, metadata or transcripts.
+                    val safeBackup = backup.copy(
+                        history = backup.history.filterNot { MediaIdentity.isVault(it.uri) },
+                        playlists = backup.playlists.map { playlist ->
+                            playlist.copy(
+                                videoUris = playlist.videoUris.filterNot(MediaIdentity::isVault)
+                            )
+                        },
+                        metadata = backup.metadata.filterNot { MediaIdentity.isVault(it.mediaUri) },
+                        transcripts = backup.transcripts.filterNot { MediaIdentity.isVault(it.mediaUri) }
+                    )
+                    val importedHistory = safeBackup.history.map { it.toEntry() }
+                    val importedPlaylists = safeBackup.playlists.map { it.toPlaylist() }
+                    val importedMetadata = safeBackup.metadata
+                    val importedTranscripts = safeBackup.transcripts.map { it.toTranscript() }
+                    val importedCollections = safeBackup.collections
                     val currentHistory = repository.all()
-                    val currentPlaylists = playlistStore.all()
-                    val currentSettings = store.settings()
+                        .filterNot { MediaIdentity.isVault(it.uri) }
+                    val currentPlaylists = playlistStore.all().map { playlist ->
+                        playlist.copy(
+                            videoUris = playlist.videoUris.filterNot(MediaIdentity::isVault)
+                        )
+                    }
+                    val currentSettings = sanitizeFavoritesSetting(store.settings())
                     val currentMetadata = store.metadata()
+                        .filterKeys { !MediaIdentity.isVault(it) }
                     val currentTranscripts = store.transcripts()
+                        .filterKeys { !MediaIdentity.isVault(it) }
                     val currentCollections = store.userCollections()
-                    val currentFavorites = favoritesPreferences.getStringSet("uris", emptySet()).orEmpty()
+                    val currentFavorites = favoritesPreferences.getStringSet("uris", emptySet())
+                        .orEmpty()
+                        .filterNot(MediaIdentity::isVault)
+                        .toSet()
                     rollback = {
                         repository.replaceAll(currentHistory)
                         playlistStore.replaceAll(currentPlaylists)
@@ -152,11 +192,11 @@ internal fun BackupScreen(
                     }
 
                     val history = if (replace) importedHistory
-                    else BackupMerger.mergeHistory(currentHistory, backup.history)
+                    else BackupMerger.mergeHistory(currentHistory, safeBackup.history)
                     repository.replaceAll(history)
 
                     val playlists = if (replace) importedPlaylists
-                    else BackupMerger.mergePlaylists(currentPlaylists, backup.playlists)
+                    else BackupMerger.mergePlaylists(currentPlaylists, safeBackup.playlists)
                     playlistStore.replaceAll(playlists)
 
                     val mergedMetadata = if (replace) importedMetadata.associateBy { it.mediaUri }
@@ -164,7 +204,7 @@ internal fun BackupScreen(
                     store.replaceMetadata(mergedMetadata.values)
 
                     val mergedTranscripts = if (replace) importedTranscripts.associateBy { it.mediaUri }
-                    else BackupMerger.mergeTranscripts(currentTranscripts, backup.transcripts)
+                    else BackupMerger.mergeTranscripts(currentTranscripts, safeBackup.transcripts)
                     store.replaceTranscripts(mergedTranscripts.values)
 
                     val mergedCollections = if (replace) importedCollections
@@ -173,24 +213,30 @@ internal fun BackupScreen(
                     }).take(30)
                     store.replaceUserCollections(mergedCollections)
 
-                    val mergedSettings = if (replace) backup.settings else currentSettings + backup.settings
+                    val mergedSettings = sanitizeFavoritesSetting(
+                        if (replace) safeBackup.settings else currentSettings + safeBackup.settings
+                    )
                     store.replaceSettings(mergedSettings)
 
-                    val importedFavorites = backup.settings["favorites.uris"]
+                    val importedFavorites = safeBackup.settings["favorites.uris"]
                         ?.let { raw -> runCatching { JSONArray(raw) }.getOrNull() }
                         ?.let { array -> (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) } }
+                        ?.filterNot(MediaIdentity::isVault)
                         ?: emptyList()
                     val favorites = if (replace) importedFavorites.toSet() else currentFavorites + importedFavorites
                     favoritesPreferences.edit().putStringSet("uris", favorites).apply()
 
                     summary = "بازیابی انجام شد: ${OsNumbers.count(history.size)} تاریخچه، ${OsNumbers.count(playlists.size)} فهرست، ${OsNumbers.count(mergedMetadata.size)} فراداده، ${OsNumbers.count(mergedTranscripts.size)} زیرنویس."
                 }.onFailure { failure ->
-                    rollbackFailure = runCatching { rollback?.invoke() }.exceptionOrNull()?.message
-                        ?: "خطای نامشخص"
+                    // Only report a rollback problem when the rollback itself threw.
+                    val rollbackError = runCatching { rollback?.invoke() }.exceptionOrNull()
+                    rollbackFailure = rollbackError?.let { it.message ?: "خطای نامشخص" }
                     failureMessage = failure.message
+                    if (failure is CancellationException) cancellation = failure
                 }
             }
             busy = false
+            cancellation?.let { throw it }
             val completed = summary
             if (completed != null) {
                 notice = completed
@@ -234,22 +280,41 @@ internal fun BackupScreen(
                 }
                 Button(
                     onClick = {
-                        val backup = OsBackup(
-                            createdAtMs = System.currentTimeMillis(),
-                            appVersion = BuildConfig.VERSION_NAME,
-                            history = state.history.map(BackupHistoryEntry::from),
-                            playlists = state.playlists.map(BackupPlaylist::from),
-                            metadata = metadata.values.toList(),
-                            transcripts = transcripts.values.map(BackupTranscript::from),
-                            collections = store.userCollections(),
-                            settings = settings + ("favorites.uris" to favoritesJson())
-                        )
-                        runCatching { BackupCodec.encode(backup) }
-                            .onSuccess {
-                                pendingExport = it
+                        if (busy) return@Button
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                val backup = OsBackup(
+                                    createdAtMs = System.currentTimeMillis(),
+                                    appVersion = BuildConfig.VERSION_NAME,
+                                    history = state.history
+                                        .filterNot { MediaIdentity.isVault(it.uri) }
+                                        .map(BackupHistoryEntry::from),
+                                    playlists = state.playlists.map { playlist ->
+                                        BackupPlaylist.from(playlist).copy(
+                                            videoUris = playlist.videoUris.filterNot(MediaIdentity::isVault)
+                                        )
+                                    },
+                                    metadata = metadata.values
+                                        .filterNot { MediaIdentity.isVault(it.mediaUri) },
+                                    transcripts = transcripts.values
+                                        .filterNot { MediaIdentity.isVault(it.mediaUri) }
+                                        .map(BackupTranscript::from),
+                                    collections = store.userCollections(),
+                                    settings = settings + ("favorites.uris" to favoritesJson())
+                                )
+                                val encoded = withContext(Dispatchers.Default) { BackupCodec.encode(backup) }
+                                pendingExport = encoded
                                 exportLauncher.launch("os-backup-${System.currentTimeMillis()}.json")
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                error = failure.message
+                            } finally {
+                                busy = false
                             }
-                            .onFailure { error = it.message }
+                        }
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),

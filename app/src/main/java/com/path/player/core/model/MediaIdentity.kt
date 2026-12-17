@@ -25,4 +25,7 @@ object MediaIdentity {
     }
 
     fun isUsable(rawUri: String): Boolean = normalize(rawUri).isNotEmpty()
+
+    /** Vault items must never leak into unencrypted history, favorites or playlists. */
+    fun isVault(rawUri: String): Boolean = normalize(rawUri).startsWith("osvault://")
 }

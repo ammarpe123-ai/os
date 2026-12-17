@@ -396,7 +396,7 @@ private fun OsDestinationContent(
                 }
             )
 
-            OsMainDestination.LIBRARY -> LibraryScreen(
+            OsMainDestination.LIBRARY -> LibraryHubScreen(
                 state = state,
                 appearance = appearance,
                 onAppearanceChange = onAppearanceChange,
@@ -408,8 +408,7 @@ private fun OsDestinationContent(
                 onScanDevice = libraryActions.onScanDevice,
                 onChooseFolder = libraryActions.onChooseFolder,
                 onRescanFolder = libraryActions.onRescanFolder,
-                onClearFolder = libraryActions.onClearFolder,
-                onOpenFolders = { onSelectDestination(OsMainDestination.FOLDERS) }
+                onClearFolder = libraryActions.onClearFolder
             )
 
             OsMainDestination.FOLDERS -> FoldersScreen(

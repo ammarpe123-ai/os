@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.path.player.MainActivity
 import com.path.player.R
+import com.path.player.core.model.MediaIdentity
 import com.path.player.feature.player.trackPreferenceDisabledKey
 import com.path.player.studio.LocalAiProviders
 import com.path.player.studio.LocalModelCatalog
@@ -475,6 +476,14 @@ class TranscriptionService : Service() {
             languageTag: String? = null,
             targetLanguageTag: String? = null
         ) {
+            if (MediaIdentity.isVault(mediaUri)) {
+                _state.value = TranscriptionUiState.Failed(
+                    mediaUri,
+                    modelId,
+                    "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
+                )
+                return
+            }
             val intent = Intent(context, TranscriptionService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_MEDIA_URI, mediaUri)

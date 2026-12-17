@@ -119,6 +119,8 @@ import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.library.LocalPlaylistPolicy
 import com.path.player.feature.library.PlaylistQueuePolicy
 import com.path.player.data.library.SharedPreferencesLocalPlaylistStore
+import com.path.player.data.library.SharedPreferencesMediaLibraryRepository
+import com.path.player.library.MediaLibraryStore
 import com.path.player.subtitles.SubtitleImportGate
 import com.path.player.subtitles.SubtitleImportValidator
 import com.path.player.subtitles.SubtitleSourceResolver
@@ -235,6 +237,7 @@ import java.io.ByteArrayOutputStream
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -254,6 +257,17 @@ private val AppLockedStateSaver = listSaver<Boolean, Any>(
     }
 )
 
+/**
+ * Vault playback lock survives rotation but not process death: a restored process must
+ * re-authenticate before a vault item can be reopened or resumed.
+ */
+private val VaultLockedStateSaver = listSaver<Boolean, Any>(
+    save = { listOf(it, ProcessSession.id) },
+    restore = { saved ->
+        if (saved.getOrNull(1) == ProcessSession.id) saved[0] as? Boolean else null
+    }
+)
+
 private object PipController {
     var eligible = false
 
@@ -261,9 +275,8 @@ private object PipController {
         runCatching {
             val builder = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                builder.setAutoEnterEnabled(true)
-            }
+            // Do not persist auto-enter: it would keep entering PiP after an app lock or
+            // vault gate is enabled. `onUserLeaveHint` makes the eligibility decision each time.
             val decor = activity.window.decorView
             val width = decor.width
             if (width > 0) {
@@ -289,12 +302,17 @@ class MainActivity : ComponentActivity() {
 
     private var incomingMedia by mutableStateOf<Pair<Uri, Long>?>(null)
     private var inPipMode by mutableStateOf(false)
+    // Compose owns the active media state; onUserLeaveHint runs outside composition, so it
+    // needs a small mirror to keep vault playback out of picture-in-picture.
+    @Volatile private var activeMediaUriForPip: Uri? = null
     private val appContainer: OsAppContainer
         get() = (application as OsApplication).container
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (PipController.eligible) PipController.enter(this)
+        if (PipController.eligible && !MediaIdentity.isVault(activeMediaUriForPip?.toString().orEmpty())) {
+            PipController.enter(this)
+        }
     }
 
     override fun onPictureInPictureModeChanged(
@@ -309,14 +327,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         incomingMedia = extractMediaUri(intent)?.let { uri ->
             persistReadPermission(intent, uri)
-            uri to System.currentTimeMillis()
+            uri to System.nanoTime()
         }
         setContent {
             OsPlayerApp(
                 incomingMedia,
                 appContainer.mediaLibraryRepository,
                 appContainer.coreMediaLibraryRepository,
-                inPipMode
+                inPipMode,
+                onActiveMediaChanged = { activeMediaUriForPip = it }
             )
         }
     }
@@ -326,7 +345,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         incomingMedia = extractMediaUri(intent)?.let { uri ->
             persistReadPermission(intent, uri)
-            uri to System.currentTimeMillis()
+            uri to System.nanoTime()
         }
     }
 
@@ -366,6 +385,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isIncomingMediaPlayable(uri: Uri): Boolean {
+        if (MediaIdentity.isVault(uri.toString())) return false
         if (uri.scheme == "http" || uri.scheme == "https") return true
         val mimeType = runCatching { contentResolver.getType(uri) }.getOrNull()
         if (mimeType?.startsWith("video/", ignoreCase = true) == true) return true
@@ -398,7 +418,8 @@ private fun OsPlayerApp(
     incomingMedia: Pair<Uri, Long>?,
     libraryRepository: MediaLibraryRepository,
     coreLibraryRepository: CoreMediaLibraryRepository,
-    inPipMode: Boolean
+    inPipMode: Boolean,
+    onActiveMediaChanged: (Uri?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val appearancePreferences = remember {
@@ -423,6 +444,7 @@ private fun OsPlayerApp(
     }
     var activeMedia by remember { mutableStateOf<ActiveMedia?>(null) }
     val currentMediaUri = activeMedia?.let { Uri.parse(it.uri) }
+    val isVaultMedia = MediaIdentity.isVault(currentMediaUri?.toString().orEmpty())
     val currentMediaDisplayName = activeMedia?.displayName ?: "Video"
     var selectedSubtitleUri by remember { mutableStateOf<Uri?>(null) }
     // Set only when the user imports a subtitle before choosing a video. It is
@@ -452,13 +474,34 @@ private fun OsPlayerApp(
     var appLocked by rememberSaveable(stateSaver = AppLockedStateSaver) {
         mutableStateOf(AppLockPolicy.requiresAppGate(appLock))
     }
+    // Vault-origin playback leaves the VaultScreen, so its gate cannot protect it. This flag
+    // re-arms the root gate for the active vault item after backgrounding. The saver keeps the
+    // session unlocked across rotation but starts a restored process locked.
+    var vaultPlaybackLocked by rememberSaveable(stateSaver = VaultLockedStateSaver) {
+        mutableStateOf(appLock.gatesVault)
+    }
+    // While the activity is stopped, a media notification must not resume decrypted audio
+    // before the return-timeout decision runs.
+    var vaultPlaybackSuspended by remember { mutableStateOf(appLock.gatesVault) }
     var appBackgroundedAtMs by remember { mutableLongStateOf(0L) }
     var lockScreenShownAtStop by remember { mutableStateOf(false) }
     fun updateAppLock(next: AppLockSettings) {
         val safe = next.normalized()
+        val previous = appLock
         appLock = safe
         appLockStore.save(safe)
-        if (!safe.isEnabled) appLocked = false
+        when {
+            !safe.isEnabled -> {
+                appLocked = false
+                vaultPlaybackLocked = false
+            }
+            // Enabling or changing scope must take effect now; changing only the timeout
+            // must not throw the user back to the lock screen mid-settings.
+            !previous.isEnabled || previous.scope != safe.scope -> {
+                appLocked = safe.gatesEntireApp
+                vaultPlaybackLocked = safe.gatesVault
+            }
+        }
     }
     var smartTimeline by remember { mutableStateOf(SmartTimelineBuilder.empty()) }
     var timelineRefresh by remember { mutableIntStateOf(0) }
@@ -494,7 +537,9 @@ private fun OsPlayerApp(
         }
     }
     val activityForLock = (context as? ComponentActivity)?.lifecycle
-    DisposableEffect(activityForLock, appLock) {
+    // isVaultMedia is a key: the observer closes over it, and a media switch must not leave
+    // a stale vault/non-vault decision in place.
+    DisposableEffect(activityForLock, appLock, isVaultMedia) {
         if (activityForLock == null) {
             onDispose { }
         } else {
@@ -503,8 +548,15 @@ private fun OsPlayerApp(
                     Lifecycle.Event.ON_STOP -> {
                         appBackgroundedAtMs = SystemClock.elapsedRealtime()
                         lockScreenShownAtStop = appLocked
+                        if (appLock.gatesVault && isVaultMedia) {
+                            // A vault item must not resume after any background interval;
+                            // unlike the whole-app timeout, this gate re-arms immediately.
+                            vaultPlaybackSuspended = true
+                            vaultPlaybackLocked = true
+                        }
                     }
                     Lifecycle.Event.ON_START -> {
+                        vaultPlaybackSuspended = false
                         val backgroundedAt = appBackgroundedAtMs
                         val wasLocked = lockScreenShownAtStop
                         lockScreenShownAtStop = false
@@ -513,10 +565,9 @@ private fun OsPlayerApp(
                         // timeout would relock right after a successful unlock.
                         if (!wasLocked && backgroundedAt > 0L) {
                             val elapsed = SystemClock.elapsedRealtime() - backgroundedAt
-                            if (appLock.gatesEntireApp &&
-                                AppLockPolicy.shouldLockOnReturn(appLock, elapsed)
-                            ) {
-                                appLocked = true
+                            if (AppLockPolicy.shouldLockOnReturn(appLock, elapsed)) {
+                                if (appLock.gatesEntireApp) appLocked = true
+                                if (appLock.gatesVault && isVaultMedia) vaultPlaybackLocked = true
                             }
                         }
                         appBackgroundedAtMs = 0L
@@ -533,6 +584,7 @@ private fun OsPlayerApp(
     var seekFeedback by remember { mutableStateOf<String?>(null) }
     var seekFeedbackVersion by remember { mutableStateOf(0) }
     var isControlsLocked by remember { mutableStateOf(false) }
+    LaunchedEffect(isFullscreen) { if (!isFullscreen) isControlsLocked = false }
     var resizeMode by remember {
         mutableStateOf(
             playerPreferences.getInt(
@@ -595,18 +647,33 @@ private fun OsPlayerApp(
     var sleepTimerClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
     SideEffect {
-        PipController.eligible = isPlayerOpen && playbackUiState.isPlaying && currentMediaUri != null
+        // Vault media and an app-locked session are never eligible for PiP: a PiP window
+        // would keep protected video visible outside the lock gate.
+        val pipBlockedByLock = appLocked || appLock.gatesEntireApp ||
+            (appLock.gatesVault && isVaultMedia)
+        PipController.eligible = !pipBlockedByLock && isPlayerOpen && playbackUiState.isPlaying &&
+            currentMediaUri != null && !MediaIdentity.isVault(currentMediaUri.toString())
     }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     val favoritesPreferences = remember {
         context.getSharedPreferences("os_library_favorites", Context.MODE_PRIVATE)
     }
-    var favoriteUris by remember {
-        mutableStateOf(
-            favoritesPreferences.getStringSet("uris", emptySet())?.toSet() ?: emptySet()
-        )
+    val initialFavoriteUris = remember {
+        favoritesPreferences.getStringSet("uris", emptySet())
+            ?.filterNot(MediaIdentity::isVault)
+            ?.toSet()
+            .orEmpty()
+    }
+    var favoriteUris by remember { mutableStateOf(initialFavoriteUris) }
+    LaunchedEffect(Unit) {
+        // Drop vault references persisted by older builds; favorites live unencrypted.
+        favoritesPreferences.edit().putStringSet("uris", favoriteUris).apply()
     }
     fun toggleFavorite(uri: String) {
+        if (MediaIdentity.isVault(uri)) {
+            playbackError = "رسانهٔ گنجینه را نمی‌توان در فهرست علاقه‌مندی‌های رمزنگاری‌نشده ذخیره کرد."
+            return
+        }
         favoriteUris = if (uri in favoriteUris) favoriteUris - uri else favoriteUris + uri
         favoritesPreferences.edit().putStringSet("uris", favoriteUris).apply()
     }
@@ -632,11 +699,26 @@ private fun OsPlayerApp(
             playlistError = it.message ?: "ذخیرهٔ فهرست پخش ناموفق بود."
         }
     }
+    LaunchedEffect(playlistStore) {
+        // Remove vault references persisted by older builds; playlist files are unencrypted.
+        val stale = playlists.flatMap { playlist ->
+            playlist.videoUris.filter(MediaIdentity::isVault).map { playlist.id to it }
+        }
+        if (stale.isNotEmpty()) {
+            runCatching { stale.forEach { (id, uri) -> playlistStore.removeVideo(id, uri) } }
+            playlists = runCatching { playlistStore.all() }.getOrDefault(playlists)
+        }
+    }
     var playbackController by remember { mutableStateOf<Media3PlaybackController?>(null) }
     var pendingPlaylistVideo by remember { mutableStateOf<LibraryVideo?>(null) }
     var hasAutoScanned by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = isFullscreen) { isFullscreen = false }
+    BackHandler(enabled = isFullscreen) {
+        isFullscreen = false
+        // Locked controls are a fullscreen affordance; leaving fullscreen must not strand
+        // the portrait player with every control still locked.
+        isControlsLocked = false
+    }
     BackHandler(enabled = !isFullscreen && isPlayerOpen) { isPlayerOpen = false }
     BackHandler(enabled = !isFullscreen && !isPlayerOpen && showHistory) { showHistory = false }
     BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && selectedDestination != OsMainDestination.HOME) {
@@ -674,6 +756,12 @@ private fun OsPlayerApp(
     val historyCoordinator = remember(libraryRepository) {
         PlaybackHistoryCoordinator(libraryRepository)
     }
+    LaunchedEffect(historyCoordinator) {
+        // Older builds could record vault playback in the unencrypted history store.
+        historyCoordinator.entries
+            .filter { MediaIdentity.isVault(it.uri) }
+            .forEach { historyCoordinator.remove(it.uri) }
+    }
     LaunchedEffect(currentMediaUri, playbackUiState.durationMs, isPlayerOpen, timelineRefresh) {
         val uri = currentMediaUri?.toString()
         val duration = playbackUiState.durationMs
@@ -694,6 +782,7 @@ private fun OsPlayerApp(
     }
     val folderPreferences = remember { context.getSharedPreferences("os_media_folder", Context.MODE_PRIVATE) }
     val folderScanGate = remember { MediaFolderScanGate() }
+    var folderScanJob by remember { mutableStateOf<Job?>(null) }
     var selectedFolderUri by remember {
         mutableStateOf(folderPreferences.getString("tree_uri", null)?.let(Uri::parse))
     }
@@ -710,6 +799,7 @@ private fun OsPlayerApp(
     var deviceScanError by remember { mutableStateOf<String?>(null) }
     var storageLifecycleStatus by remember { mutableStateOf<String?>(null) }
     val deviceScanGate = remember { MediaFolderScanGate() }
+    var deviceScanJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(deviceLibraryIndex, coreLibraryRepository) {
         try {
@@ -730,7 +820,8 @@ private fun OsPlayerApp(
     val allLibraryVideos = remember(deviceVideos, folderVideos) {
         (deviceVideos + folderVideos).distinctBy { it.uri }
             .sortedWith(compareByDescending<LibraryVideo> { it.lastModified }
-                .thenBy { it.displayName.lowercase(java.util.Locale.ROOT) })
+                .thenBy { it.displayName.lowercase(java.util.Locale.ROOT) }
+                .thenBy { it.uri })
     }
     var audioTrackOptions by remember { mutableStateOf(emptyList<TrackOption>()) }
     var textTrackOptions by remember { mutableStateOf(emptyList<TrackOption>()) }
@@ -880,7 +971,54 @@ private fun OsPlayerApp(
     LaunchedEffect(appLocked) {
         if (appLocked) runCatching { player.pause() }
     }
-
+    LaunchedEffect(vaultPlaybackLocked) {
+        if (vaultPlaybackLocked) runCatching { player.pause() }
+    }
+    // Backgrounding a vault item must stop its audio immediately, not only after the return
+    // timeout. The root gate is re-armed separately on ON_START.
+    DisposableEffect(player, activityForLock, isVaultMedia, appLock.gatesVault) {
+        if (activityForLock == null || !isVaultMedia || !appLock.gatesVault) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    runCatching { player.pause() }
+                }
+            }
+            // Keep this guard for the lifetime of vault playback, not only while the
+            // composition is foregrounded, so a media notification cannot resume it.
+            val guard = object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying && (vaultPlaybackSuspended || vaultPlaybackLocked || appLocked)) {
+                        runCatching { player.pause() }
+                    }
+                }
+            }
+            activityForLock.addObserver(observer)
+            player.addListener(guard)
+            onDispose {
+                activityForLock.removeObserver(observer)
+                player.removeListener(guard)
+            }
+        }
+    }
+    // A lock gate must also win over a media notification or Bluetooth resume.
+    val playbackMustStayPaused = (appLocked && appLock.gatesEntireApp) ||
+        (vaultPlaybackSuspended && appLock.gatesVault && isVaultMedia) ||
+        (vaultPlaybackLocked && appLock.gatesVault && isVaultMedia)
+    DisposableEffect(player, playbackMustStayPaused) {
+        if (!playbackMustStayPaused) {
+            onDispose { }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) runCatching { player.pause() }
+                }
+            }
+            player.addListener(listener)
+            onDispose { player.removeListener(listener) }
+        }
+    }
     fun remainingQueueUris(): List<Uri> =
         (player.currentMediaItemIndex + 1 until player.mediaItemCount)
             .mapNotNull { index ->
@@ -898,6 +1036,7 @@ private fun OsPlayerApp(
             return@LaunchedEffect
         }
         activeMedia = ActiveMedia(uriString, mediaDisplayName(uri))
+        onActiveMediaChanged(uri)
         val attached = storedSubtitleFor(uriString)
         val configured = item.localConfiguration?.subtitleConfigurations?.firstOrNull()
         selectedSubtitleUri = attached?.toUri() ?: configured?.uri
@@ -1125,6 +1264,7 @@ private fun OsPlayerApp(
                 val uri = mediaItem?.localConfiguration?.uri ?: return
                 if (activeMedia?.uri?.let { MediaIdentity.same(it, uri.toString()) } == true) return
                 activeMedia = ActiveMedia(uri.toString(), mediaDisplayName(uri))
+                onActiveMediaChanged(uri)
                 val attached = storedSubtitleFor(uri.toString())
                 selectedSubtitleUri = attached?.toUri()
                 selectedSubtitleSource = attached?.descriptor()
@@ -1221,8 +1361,19 @@ private fun OsPlayerApp(
         /** Set only when the user just created/imported this subtitle. */
         forceSubtitleVisible: Boolean = false,
         /** Vault items have no provider name, so the caller supplies one. */
-        displayNameOverride: String? = null
+        displayNameOverride: String? = null,
+        /** True only when the user just passed the VaultScreen gate for this item. */
+        vaultAuthenticated: Boolean = false
     ) {
+        if (appLocked && appLock.gatesEntireApp) {
+            playbackError = "OS قفل است؛ برای پخش، ابتدا قفل را باز کن."
+            return
+        }
+        if (MediaIdentity.isVault(mediaUri.toString()) && !vaultAuthenticated) {
+            playbackError = "برای پخش از گنجینهٔ خصوصی، ابتدا قفل را باز کن."
+            return
+        }
+        val safeQueuedMediaUris = queuedMediaUris.filterNot { MediaIdentity.isVault(it.toString()) }
         // Save the outgoing item before replacing it; a user may switch videos
         // before the five-second autosave checkpoint runs.
         if (currentMediaUri != null &&
@@ -1242,13 +1393,18 @@ private fun OsPlayerApp(
             currentMediaPositionMs = player.currentPosition,
             isSameMedia = currentMediaUri?.let { MediaIdentity.same(it.toString(), mediaUri.toString()) } == true
         )
-        val pendingSubtitleUri = if (subtitleUri == null) pendingSubtitleForNextMedia else null
-        val storedAttachment = if (subtitleUri == null && pendingSubtitleUri == null && attachStoredSubtitle) {
+        val vaultTarget = MediaIdentity.isVault(mediaUri.toString())
+        // Vault playback never reads an unencrypted subtitle from a pending import or an
+        // attachment store. A pending subtitle stays queued for the next ordinary video.
+        val pendingSubtitleUri = if (subtitleUri == null && !vaultTarget) pendingSubtitleForNextMedia else null
+        val storedAttachment = if (subtitleUri == null && pendingSubtitleUri == null &&
+            attachStoredSubtitle && !vaultTarget
+        ) {
             storedSubtitleFor(mediaUri.toString())
         } else {
             null
         }
-        val effectiveSubtitleUri = subtitleUri ?: pendingSubtitleUri ?: storedAttachment?.toUri()
+        val effectiveSubtitleUri = if (vaultTarget) null else subtitleUri ?: pendingSubtitleUri ?: storedAttachment?.toUri()
         val effectiveSubtitleSource = when {
             subtitleUri != null -> subtitleSource ?: SubtitleSourceResolver.resolve(
                 subtitleUri.lastPathSegment,
@@ -1260,10 +1416,6 @@ private fun OsPlayerApp(
             )
             storedAttachment != null -> storedAttachment.descriptor()
             else -> null
-        }
-        if (pendingSubtitleUri != null) {
-            pendingSubtitleForNextMedia = null
-            pendingSubtitleSourceForNextMedia = null
         }
         val builder = MediaItem.Builder().setUri(mediaUri)
 
@@ -1282,14 +1434,11 @@ private fun OsPlayerApp(
             builder.setSubtitleConfigurations(listOf(subtitle))
         }
 
-        playbackError = null
-        playbackErrorCode = null
-        queueLimitNoticeVisible = false
-        recoveryAttemptsForCurrentMedia = 0
-        activeMedia = ActiveMedia(mediaUri.toString(), displayNameOverride ?: mediaDisplayName(mediaUri))
-        selectedSubtitleUri = effectiveSubtitleUri
-        selectedSubtitleSource = if (effectiveSubtitleUri == null) null else effectiveSubtitleSource
-        subtitleOffsetMs = effectiveSubtitleUri?.let { effectiveUri ->
+        // Do not publish the new media/subtitle identity yet. A missing or access-denied
+        // target must leave the previous player item and UI untouched; commit happens only
+        // when playback is actually accepted.
+        val nextActiveMedia = ActiveMedia(mediaUri.toString(), displayNameOverride ?: mediaDisplayName(mediaUri))
+        val nextSubtitleOffsetMs = effectiveSubtitleUri?.let { effectiveUri ->
             subtitleDelayPreferences.getInt(
                 SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), effectiveUri.toString()),
                 0
@@ -1301,31 +1450,19 @@ private fun OsPlayerApp(
             userDisabledSubtitles = subtitlesPreferenceDisabled,
             forceVisible = forceSubtitleVisible
         )
-        pendingSubtitleAutoSelect = SubtitleVisibilityPolicy.shouldAutoSelect(
+        val nextSubtitleAutoSelect = SubtitleVisibilityPolicy.shouldAutoSelect(
             hasSubtitle = effectiveSubtitleUri != null,
             userDisabledSubtitles = subtitlesPreferenceDisabled,
             forceVisible = forceSubtitleVisible
         )
-        sourceDescription = description
-        // Track overrides belong to the previous media item. Reset them and re-enable
-        // subtitle selection so one video's "off" state cannot leak into the next.
-        restoredAudioPreferencesFor = null
-        restoredSubtitlePreferencesFor = null
-        // A newly generated/imported subtitle is always shown, but an explicit
-        // user "off" choice still applies to ordinary playback of an attachment.
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .clearOverrides()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesWereDisabled)
-            .build()
         val mediaItem = builder.build()
-        val requestedQueue = (listOf(mediaUri.toString()) + queuedMediaUris.map { it.toString() })
+        val requestedQueue = (listOf(mediaUri.toString()) + safeQueuedMediaUris.map { it.toString() })
             .filter { it.isNotBlank() }
             .distinct()
-        queueLimitNoticeVisible = PlaylistQueuePolicy.requiresLimitNotice(requestedQueue.size)
+        val shouldShowQueueLimitNotice = PlaylistQueuePolicy.requiresLimitNotice(requestedQueue.size)
         val boundedQueue = PlaylistQueuePolicy.buildQueue(
             mediaUri.toString(),
-            queuedMediaUris.map { it.toString() }
+            safeQueuedMediaUris.map { it.toString() }
         ).drop(1)
         val mediaItems = listOf(mediaItem) + boundedQueue.map { queueUri ->
             val queueBuilder = MediaItem.Builder().setUri(queueUri)
@@ -1334,10 +1471,55 @@ private fun OsPlayerApp(
             }
             queueBuilder.build()
         }
-        if (boundedQueue.isNotEmpty()) {
-            sourceDescription = "$description • صف پخش ${boundedQueue.size + 1} ویدیو"
+        val nextSourceDescription = if (boundedQueue.isNotEmpty()) {
+            "$description • صف پخش ${boundedQueue.size + 1} ویدیو"
+        } else {
+            description
         }
+        val nextIsVault = MediaIdentity.isVault(mediaUri.toString())
         val startQueuedPlayback = {
+            run start@{
+            // A lock can be armed while the preflight is running. Never commit a new item
+            // behind the gate, even if the start request was accepted before backgrounding.
+            if (appLocked && appLock.gatesEntireApp) {
+                playbackError = "OS قفل است؛ برای پخش، ابتدا قفل را باز کن."
+                return@start
+            }
+            if (nextIsVault && !vaultAuthenticated) {
+                playbackError = "برای پخش از گنجینهٔ خصوصی، ابتدا قفل را باز کن."
+                return@start
+            }
+            // Commit the new identity and consume a pending subtitle only once the start is
+            // accepted, so a missing/denied target preserves the previous state.
+            playbackError = null
+            playbackErrorCode = null
+            queueLimitNoticeVisible = shouldShowQueueLimitNotice
+            recoveryAttemptsForCurrentMedia = 0
+            activeMedia = nextActiveMedia
+            onActiveMediaChanged(mediaUri)
+            // A vault item that finishes preflight after backgrounding must stay paused and
+            // require the gate on return. A normal foreground start clears both flags.
+            val startedWhileBackgrounded = nextIsVault && appLock.gatesVault && appBackgroundedAtMs > 0L
+            vaultPlaybackLocked = startedWhileBackgrounded
+            vaultPlaybackSuspended = startedWhileBackgrounded
+            selectedSubtitleUri = effectiveSubtitleUri
+            selectedSubtitleSource = if (effectiveSubtitleUri == null) null else effectiveSubtitleSource
+            subtitleOffsetMs = nextSubtitleOffsetMs
+            pendingSubtitleAutoSelect = nextSubtitleAutoSelect
+            sourceDescription = nextSourceDescription
+            restoredAudioPreferencesFor = null
+            restoredSubtitlePreferencesFor = null
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .clearOverrides()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesWereDisabled)
+                .build()
+            // Only consume the pending subtitle this start used; a newer import may have
+            // replaced it while the preflight was running.
+            if (pendingSubtitleUri != null && pendingSubtitleForNextMedia == pendingSubtitleUri) {
+                pendingSubtitleForNextMedia = null
+                pendingSubtitleSourceForNextMedia = null
+            }
             val speedForOpen = PlaybackProfilePolicy.speedOnOpen(playbackProfile, playbackSpeed)
             if (speedForOpen != playbackSpeed) {
                 playbackSpeed = speedForOpen
@@ -1346,8 +1528,9 @@ private fun OsPlayerApp(
             player.setPlaybackSpeed(speedForOpen)
             player.setMediaItems(mediaItems, 0, resumePosition)
             player.prepare()
-            player.playWhenReady = startPlaying
+            player.playWhenReady = startPlaying && !startedWhileBackgrounded
             saveCurrentToHistory(resumePosition, player.duration.coerceAtLeast(0L))
+            }
         }
         val requestId = mediaRequestGate.begin()
         val inspectableLocalMedia = mediaUri.scheme == "content" || mediaUri.scheme == "file"
@@ -1536,6 +1719,16 @@ private fun OsPlayerApp(
         }
     }
 
+    fun releaseReadPermission(uri: Uri) {
+        if (uri.scheme != "content") return
+        runCatching {
+            context.contentResolver.releasePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+    }
+
     fun currentDeviceMediaAccessScope(): MediaAccessScope {
         if (Build.VERSION.SDK_INT >= 34) {
             val full = ContextCompat.checkSelfPermission(
@@ -1572,12 +1765,16 @@ private fun OsPlayerApp(
         }
         val initialScope = currentDeviceMediaAccessScope()
         if (initialScope == MediaAccessScope.UNAVAILABLE) {
+            deviceScanGate.invalidate()
+            deviceScanJob?.cancel()
+            isDeviceScanning = false
             deviceScanCompleted = false
             deviceScanError = "برای اسکن ویدیوهای دستگاه، دسترسی رسانه لازم است. فهرست قبلی پاک نمی‌شود."
             return
         }
         val requestId = deviceScanGate.begin()
-        coroutineScope.launch {
+        deviceScanJob?.cancel()
+        deviceScanJob = coroutineScope.launch {
             isDeviceScanning = true
             deviceScanError = null
             try {
@@ -1591,16 +1788,23 @@ private fun OsPlayerApp(
                     Triple(plan, videos, tokens)
                 }
                 val currentScope = currentDeviceMediaAccessScope()
+                // Both the scope at query start and at completion matter. A PARTIAL -> FULL
+                // upgrade mid-query can still have returned partial results, so the result must
+                // stay non-authoritative unless both observations were FULL.
+                val effectiveScope = MediaLibraryReconciler.resolveAccessScope(
+                    initialScope = initialScope,
+                    currentScope = currentScope,
+                    volumeTopologyChanged = sync.first.volumeTopologyChanged
+                )
                 if (deviceScanGate.isCurrent(requestId)) {
                     if (currentScope == MediaAccessScope.UNAVAILABLE) {
                         deviceScanCompleted = false
                         deviceScanError = "دسترسی هنگام اسکن تغییر کرد؛ نتایج قبلی حفظ شدند."
-                    } else if (sync.second == null && currentScope == MediaAccessScope.FULL) {
+                    } else if (sync.second == null && effectiveScope == MediaAccessScope.FULL) {
                         deviceScanCompleted = true
                         deviceScanError = "کتابخانه به‌روز است؛ تغییری در فهرست رسانه‌ها ثبت نشده."
                     } else {
-                        val safeScope = if (currentScope == MediaAccessScope.FULL && sync.first.volumeTopologyChanged)
-                            MediaAccessScope.PARTIAL else currentScope
+                        val safeScope = effectiveScope
                         val reconciled = MediaLibraryReconciler.reconcile(
                             previous = deviceVideos,
                             discovered = sync.second.orEmpty(),
@@ -1624,7 +1828,7 @@ private fun OsPlayerApp(
                         deviceVideos = reconciled
                         deviceScanCompleted = true
                         deviceScanError = when {
-                            currentScope == MediaAccessScope.PARTIAL -> "دسترسی محدود است؛ موارد خارج از انتخاب فعلی حذف نشده‌اند."
+                            safeScope == MediaAccessScope.PARTIAL -> "دسترسی محدود است؛ موارد خارج از انتخاب فعلی حذف نشده‌اند."
                             sync.first.volumeTopologyChanged -> "وضعیت حافظه‌ها تغییر کرده؛ فایل‌های حافظهٔ جداشده برای جلوگیری از حذف اشتباه حفظ شدند."
                             else -> null
                         }
@@ -1684,12 +1888,19 @@ private fun OsPlayerApp(
 
     fun scanSelectedMediaFolder(uri: Uri) {
         val requestId = folderScanGate.begin()
-        coroutineScope.launch {
+        folderScanJob?.cancel()
+        folderScanJob = coroutineScope.launch {
             isFolderScanning = true
             folderScanError = null
             try {
                 val scannedVideos = withContext(Dispatchers.IO) {
-                    MediaFolderScanner.scan(context, uri, maxDepth = 8, maxItems = 1000)
+                    MediaFolderScanner.scan(
+                        context = context,
+                        treeUri = uri,
+                        maxDepth = 8,
+                        maxItems = 10_000,
+                        shouldContinue = { folderScanGate.isCurrent(requestId) }
+                    )
                 }
                 if (folderScanGate.isCurrent(requestId)) {
                     folderVideos = scannedVideos
@@ -1698,7 +1909,8 @@ private fun OsPlayerApp(
                 throw cancelled
             } catch (error: Exception) {
                 if (folderScanGate.isCurrent(requestId)) {
-                    folderVideos = emptyList()
+                    // Keep the last successful listing; a transient provider error must not
+                    // look like the user deleted every file in the folder.
                     folderScanError = error.message ?: "خواندن پوشهٔ رسانه ناموفق بود؛ دسترسی پوشه را دوباره بررسی کن."
                 }
             } finally {
@@ -1709,13 +1921,18 @@ private fun OsPlayerApp(
         }
     }
 
-    LaunchedEffect(incomingMedia) {
-        incomingMedia?.first?.let { uri ->
-            keepReadPermission(uri)
-            isPlayerOpen = true
-            isFullscreen = true
-            startPlayback(uri, null, "ویدیوی دریافتی")
-        }
+    var consumedIncomingAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(incomingMedia, appLocked, appLock.gatesEntireApp) {
+        val incoming = incomingMedia ?: return@LaunchedEffect
+        if (consumedIncomingAt == incoming.second) return@LaunchedEffect
+        // Keep the intent pending while the whole app is locked; start it once the gate
+        // opens instead of playing audio behind the lock screen.
+        if (appLocked && appLock.gatesEntireApp) return@LaunchedEffect
+        consumedIncomingAt = incoming.second
+        keepReadPermission(incoming.first)
+        isPlayerOpen = true
+        isFullscreen = true
+        startPlayback(incoming.first, null, "ویدیوی دریافتی")
     }
 
     val videoPicker = rememberLauncherForActivityResult(
@@ -1731,6 +1948,10 @@ private fun OsPlayerApp(
 
     fun importSubtitle(uri: Uri) {
         val mediaAtSelection = currentMediaUri
+        if (MediaIdentity.isVault(mediaAtSelection?.toString().orEmpty())) {
+            playbackError = "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
+            return
+        }
         val requestId = subtitleImportGate.begin()
         isValidatingSubtitle = true
         playbackError = null
@@ -1823,8 +2044,11 @@ private fun OsPlayerApp(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
+            val previous = selectedFolderUri
             keepReadPermission(uri)
             folderScanGate.invalidate()
+            folderScanJob?.cancel()
+            if (previous != null && previous != uri) releaseReadPermission(previous)
             folderPreferences.edit().putString("tree_uri", uri.toString()).apply()
             selectedFolderUri = uri
             folderVideos = emptyList()
@@ -1837,6 +2061,9 @@ private fun OsPlayerApp(
         if (grants.values.any { it } || hasDeviceVideoPermission()) {
             scanDeviceMedia()
         } else {
+            deviceScanGate.invalidate()
+            deviceScanJob?.cancel()
+            isDeviceScanning = false
             deviceScanCompleted = false
             deviceScanError = "دسترسی ویدیو داده نشد. فهرست قبلی حفظ شد؛ می‌توانی از انتخاب پوشه استفاده کنی."
         }
@@ -1858,8 +2085,12 @@ private fun OsPlayerApp(
         }
     }
 
-    LaunchedEffect(isDeviceIndexLoading, deviceScanCompleted, deviceVideos.size) {
-        if (!isDeviceIndexLoading && !hasAutoScanned && deviceVideos.isEmpty() &&
+    val deviceIndexNeedsBackfill = deviceVideos.any {
+        it.relativePath == null || it.volumeName == null
+    }
+    LaunchedEffect(isDeviceIndexLoading, deviceScanCompleted, deviceVideos.size, deviceIndexNeedsBackfill) {
+        if (!isDeviceIndexLoading && !hasAutoScanned &&
+            (deviceVideos.isEmpty() || deviceIndexNeedsBackfill) &&
             hasDeviceVideoPermission() && !isDeviceScanning
         ) {
             hasAutoScanned = true
@@ -2052,6 +2283,10 @@ private fun OsPlayerApp(
     }
 
     fun attachGeneratedSubtitle(mediaUri: String) {
+        if (MediaIdentity.isVault(mediaUri)) {
+            playbackError = "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
+            return
+        }
         val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
         coroutineScope.launch {
             try {
@@ -2114,6 +2349,10 @@ private fun OsPlayerApp(
         val mediaUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
         if (mediaUri.isNullOrBlank()) {
             playbackError = "ویدیوی فعالی برای ساخت زیرنویس پیدا نشد. ابتدا یک ویدیو را باز کن."
+            return
+        }
+        if (MediaIdentity.isVault(mediaUri)) {
+            playbackError = "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
             return
         }
         playbackError = null
@@ -2209,6 +2448,11 @@ private fun OsPlayerApp(
     }
 
     OsTheme(appearance = appearance, systemAnimatorScale = systemAnimatorScale) {
+        val historyRecoveryAvailable = when (val repository = libraryRepository) {
+            is SharedPreferencesMediaLibraryRepository -> repository.quarantinedHistory() != null
+            is MediaLibraryStore -> repository.historyRecoveryAvailable
+            else -> false
+        }
         val libraryUiState = LibraryUiState(
             videos = allLibraryVideos,
             history = historyCoordinator.entries,
@@ -2226,7 +2470,8 @@ private fun OsPlayerApp(
             folderVideos = folderVideos,
             isFolderScanning = isFolderScanning,
             folderErrorMessage = folderScanError,
-            storageStatus = storageLifecycleStatus
+            storageStatus = storageLifecycleStatus,
+            historyRecoveryAvailable = historyRecoveryAvailable
         )
         val playerUiState = PlayerUiState(
             mediaUri = currentMediaUri,
@@ -2273,16 +2518,27 @@ private fun OsPlayerApp(
             oneHandMode = playerBehavior.oneHandMode,
             autoHideControls = playerBehavior.autoHideControls,
             keepScreenOn = playerBehavior.keepScreenOn,
+            pipAvailable = !isVaultMedia && !appLock.gatesEntireApp && !appLocked,
             smartTimeline = smartTimeline
         )
-        if (appLocked && appLock.gatesEntireApp && !inPipMode) {
+        val vaultGateVisible = vaultPlaybackLocked && appLock.gatesVault && isVaultMedia
+        if (!inPipMode && ((appLocked && appLock.gatesEntireApp) || vaultGateVisible)) {
             AppLockScreen(
-                title = "OS قفل است",
+                title = if (vaultGateVisible) "گنجینهٔ خصوصی قفل است" else "OS قفل است",
                 subtitle = "برای ادامه، قفل صفحهٔ دستگاه را تأیید کن.",
                 onUnlocked = {
                     appLocked = false
+                    vaultPlaybackLocked = false
                     // The keyguard prompt is a separate Activity; returning from it must
                     // not count as backgrounding and immediately re-lock.
+                    appBackgroundedAtMs = 0L
+                },
+                onDisableLock = {
+                    // Device security was removed, so OS lock cannot be enforced. Disable it
+                    // explicitly instead of unlocking while it is still marked enabled.
+                    updateAppLock(AppLockSettings.DEFAULT)
+                    appLocked = false
+                    vaultPlaybackLocked = false
                     appBackgroundedAtMs = 0L
                 }
             )
@@ -2372,12 +2628,18 @@ private fun OsPlayerApp(
                 },
                 onToggleFavorite = ::toggleFavorite,
                 onSetFavorite = { uris, favorite ->
-                    favoriteUris = if (favorite) favoriteUris + uris else favoriteUris - uris
-                    favoritesPreferences.edit().putStringSet("uris", favoriteUris).apply()
+                    val safeUris = uris.filterNot(MediaIdentity::isVault)
+                    if (safeUris.isNotEmpty()) {
+                        favoriteUris = if (favorite) favoriteUris + safeUris else favoriteUris - safeUris
+                        favoritesPreferences.edit().putStringSet("uris", favoriteUris).apply()
+                    }
                 },
                 onAddToPlaylist = { pendingPlaylistVideo = it },
                 onAddVideosToPlaylist = { playlistId, uris ->
-                    updatePlaylists { playlistStore.addVideos(playlistId, uris) }
+                    val safeUris = uris.filterNot(MediaIdentity::isVault)
+                    if (safeUris.isNotEmpty()) {
+                        updatePlaylists { playlistStore.addVideos(playlistId, safeUris) }
+                    }
                 },
                 onRemoveHistory = { uri ->
                     runCatching { historyCoordinator.remove(uri) }
@@ -2391,13 +2653,20 @@ private fun OsPlayerApp(
                 onChooseFolder = { mediaFolderPicker.launch(null) },
                 onRescanFolder = {
                     folderScanGate.invalidate()
+                    folderScanJob?.cancel()
                     selectedFolderUri?.let { scanSelectedMediaFolder(it) }
                 },
                 onClearFolder = {
+                    // Invalidate before clearing so an in-flight walk cannot republish results
+                    // into the folder the user just removed, and release the persisted grant.
+                    folderScanGate.invalidate()
+                    folderScanJob?.cancel()
+                    selectedFolderUri?.let { releaseReadPermission(it) }
                     folderPreferences.edit().remove("tree_uri").apply()
                     selectedFolderUri = null
                     folderVideos = emptyList()
                     folderScanError = null
+                    isFolderScanning = false
                 },
                 onOpenHistory = { showHistory = true },
                 onCreatePlaylist = { name ->
@@ -2533,7 +2802,11 @@ private fun OsPlayerApp(
                     seekFeedback = message
                     seekFeedbackVersion++
                 },
-                onPictureInPicture = { (context as? Activity)?.let(PipController::enter) },
+                onPictureInPicture = {
+                    val blocked = appLocked || appLock.gatesEntireApp ||
+                        (appLock.gatesVault && isVaultMedia)
+                    if (!blocked && !isVaultMedia) (context as? Activity)?.let(PipController::enter)
+                },
                 onCreateSubtitles = ::createSubtitlesForActiveMedia,
                 onSleepTimer = ::selectSleepTimer,
                 onProfile = ::selectPlaybackProfile
@@ -2551,7 +2824,8 @@ private fun OsPlayerApp(
                         mediaUri = Uri.parse("${VaultRepository.URI_SCHEME}://${item.id}"),
                         subtitleUri = null,
                         description = "گنجینهٔ خصوصی • رمزگشایی در حافظه",
-                        displayNameOverride = item.displayName
+                        displayNameOverride = item.displayName,
+                        vaultAuthenticated = true
                     )
                 },
                 onJumpTo = { video, position ->
@@ -2566,11 +2840,16 @@ private fun OsPlayerApp(
                 },
                 onLibraryRestored = {
                     historyCoordinator.load()
+                    historyCoordinator.entries
+                        .filter { MediaIdentity.isVault(it.uri) }
+                        .forEach { historyCoordinator.remove(it.uri) }
                     playlists = runCatching { playlistStore.all() }.getOrDefault(playlists)
                     favoriteUris = favoritesPreferences
                         .getStringSet("uris", emptySet())
+                        ?.filterNot(MediaIdentity::isVault)
                         ?.toSet()
                         .orEmpty()
+                    favoritesPreferences.edit().putStringSet("uris", favoriteUris).apply()
                 },
                 onAttachSubtitle = { mediaUri, fileName, bytes ->
                     try {

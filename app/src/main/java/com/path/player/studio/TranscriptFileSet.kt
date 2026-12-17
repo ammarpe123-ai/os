@@ -35,8 +35,10 @@ internal object TranscriptFileSet {
             backups.forEach { (target, backup) ->
                 if (backup.exists()) {
                     if (!backup.renameTo(target)) {
+                        // Keep the backup if the fallback copy fails; deleting it here would
+                        // destroy the only remaining copy of the previous transcript.
                         runCatching { backup.copyTo(target, overwrite = true) }
-                        backup.delete()
+                            .onSuccess { backup.delete() }
                     }
                 }
             }

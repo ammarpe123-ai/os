@@ -169,3 +169,36 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `os-player-4.1.0-debug.apk` (debug-signed) and `os-player-4.1.0-release-unsigned.apk`,
   built by Android CI from `144bd69`. No physical-device QA was performed; Vault, app lock,
   HDR, transcoding, LAN sync, diarization and vision Q&A remain device-untested.
+
+## OS 4.1 audit remediation (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Ledger: `docs/OS4.1-AUDIT-REMEDIATION-2026-12-17.md` (IDs, severity, reproduction, root cause, fix, tests).
+- Vault-origin playback is app-level gated: `vaultPlaybackLocked` in `MainActivity` is saved with
+  `ProcessSession.id`, re-arms on timeout/background, pauses on notification resume, and blocks
+  `startPlayback` unless the item came straight from an authenticated `VaultScreen`. Vault media is
+  excluded from PiP (`PlayerUiState.pipAvailable = false`).
+- App lock never unlocks when the device has no secure lock screen. The gate explains the
+  requirement and offers Android security settings plus an explicit "disable OS lock" action.
+- Library is folder-first through `ui/LibraryHubScreen.kt` (folders default, optional all-videos).
+  Studio is an overflow management hub, not a primary tab; `FOLDERS` deep links resolve to Library.
+- Player has one authoritative overlay state and one floating tools chevron in portrait and
+  fullscreen. The unified sheet includes subtitle generation bound to the active media URI, with
+  English ASR source models and multiple ML Kit target languages (not Persian-only).
+- Library identity is volume + relative path (`LibraryVideo.volumeName`). API 26–28 derive both
+  from `DATA`; API 29+ use `RELATIVE_PATH`/`VOLUME_NAME`.
+- Transcript storage is no longer capped at 500 on read/replace; backup still enforces a 5,000
+  transcript count and a 25 MiB serialized limit.
+- Vault isolation is enforced at storage boundaries: history/favorites/playlists, `StudioStore`
+  metadata/transcripts/watch events and subtitle attachments reject `osvault://`; every
+  `startPlayback` requires a vault item to come directly from an authenticated `VaultScreen`,
+  and pending imported subtitles are never attached to vault media.
+- Folder identity uses volume + full path; null-volume SAF entries use their provider URI source
+  so they cannot merge with MediaStore paths. Folder selections reset on navigation and are
+  pruned after rescans; folder scans and device scans cancel stale jobs and gates, including on
+  permission loss.
+- Verification (2026-12-17): `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (847 tests,
+  0 failures), `:app:lintDebug`, `:app:assembleDebug` all BUILD SUCCESSFUL. Debug APK:
+  `app/build/outputs/apk/debug/app-debug.apk`, SHA-256
+  `b5511069d62c6eccad9f3bf78965e52630772c478585a942266d9795f388a4b0`, debug-signed
+  (`CN=Android Debug`). No physical-device QA was performed; vault/app-lock/PiP/gesture and
+  provider-failure paths remain device QA pending.

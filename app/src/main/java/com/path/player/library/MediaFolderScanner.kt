@@ -11,7 +11,9 @@ data class LibraryVideo(
     val sizeBytes: Long,
     val lastModified: Long,
     /** Best-effort folder label. Null when the provider does not expose a path. */
-    val relativePath: String? = null
+    val relativePath: String? = null,
+    /** MediaStore volume (for example `external_primary`); null for SAF-only entries. */
+    val volumeName: String? = null
 )
 
 object MediaFolderScanner {
@@ -29,10 +31,18 @@ object MediaFolderScanner {
         context: Context,
         treeUri: Uri,
         maxDepth: Int = 8,
-        maxItems: Int = 1000
+        maxItems: Int = 10_000,
+        /** Cooperative cancellation: checked between directories so a superseded walk stops. */
+        shouldContinue: () -> Boolean = { true }
     ): List<LibraryVideo> {
         require(maxDepth >= 0) { "Maximum folder depth cannot be negative" }
         require(maxItems in 1..10_000) { "Maximum item count is outside the safe range" }
+
+        fun ensureContinuing() {
+            if (!shouldContinue()) {
+                throw java.util.concurrent.CancellationException("Folder scan was superseded.")
+            }
+        }
 
         val root = try {
             DocumentFile.fromTreeUri(context, treeUri)
@@ -69,6 +79,7 @@ object MediaFolderScanner {
             val pending = java.util.ArrayDeque<DocumentFile>()
             pending.addLast(directory)
             while (pending.isNotEmpty()) {
+                ensureContinuing()
                 val current = pending.removeLast()
                 if (!visitedDirectories.add(current.uri.toString())) continue
                 if (visitedDirectories.size > maxVisitedDirectories) {
@@ -103,6 +114,7 @@ object MediaFolderScanner {
         }
 
         fun visit(directory: DocumentFile, depth: Int, path: String) {
+            ensureContinuing()
             if (depth > maxDepth) {
                 if (containsVideoBeyondLimit(directory)) {
                     throw IllegalStateException(
@@ -121,6 +133,7 @@ object MediaFolderScanner {
             val children = listChildren(directory)
 
             for (child in children) {
+                ensureContinuing()
                 try {
                     when {
                         child.isDirectory -> {

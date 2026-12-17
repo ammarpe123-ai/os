@@ -55,6 +55,54 @@ class FolderBrowseModelTest {
     }
 
     @Test
+    fun `the same path on two volumes stays two distinct folders`() {
+        val folders = FolderBrowseModel.group(
+            listOf(
+                LibraryVideo("a", "a", 10L, 0L, "Movies", "external_primary"),
+                LibraryVideo("b", "b", 10L, 0L, "Movies", "1234-5678")
+            ),
+            showHidden = false
+        )
+
+        assertEquals(2, folders.size)
+        assertEquals(setOf("external_primary|Movies", "1234-5678|Movies"), folders.map { it.key }.toSet())
+        assertEquals(setOf("external_primary", "1234-5678"), folders.mapNotNull { it.volumeName }.toSet())
+        assertEquals(
+            listOf("1234-5678|Movies", "external_primary|Movies"),
+            FolderBrowseModel.sort(folders, FolderSort.NAME).map { it.key }
+        )
+    }
+
+    @Test
+    fun `null volume identity falls back to the provider URI, not just the path`() {
+        val folders = FolderBrowseModel.group(
+            listOf(
+                LibraryVideo("content://media/external/video/media/1", "a", 10L, 0L, "Movies"),
+                LibraryVideo("content://com.android.externalstorage.documents/document/1", "b", 10L, 0L, "Movies")
+            ),
+            showHidden = false
+        )
+
+        assertEquals(2, folders.size)
+        assertEquals(2, folders.map { it.key }.distinct().size)
+    }
+
+    @Test
+    fun `all videos entry is deterministic and keeps every video`() {
+        val videos = listOf(
+            LibraryVideo("old", "old", 1L, 10L, "A"),
+            LibraryVideo("new", "new", 1L, 20L, "B"),
+            LibraryVideo("mid", "mid", 1L, 15L, "A")
+        )
+
+        val entry = FolderBrowseModel.allVideosEntry(videos)
+
+        assertEquals(FolderBrowseModel.ALL_VIDEOS_KEY, entry.key)
+        assertEquals(listOf("new", "mid", "old"), entry.videos.map { it.uri })
+        assertEquals(3, entry.videos.size)
+    }
+
+    @Test
     fun `videos without a provider path land in the unfiled folder`() {
         val folders = FolderBrowseModel.group(listOf(folderVideo("a", null)), showHidden = false)
 

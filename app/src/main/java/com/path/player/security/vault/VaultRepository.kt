@@ -41,6 +41,7 @@ class VaultRepository(
 ) {
     fun isAvailable(): Boolean = runCatching { keyProvider.contentKey() }.isSuccess
 
+    @Synchronized
     fun list(): List<VaultItem> {
         reconcileOrphans()
         return readItems().sortedByDescending { it.createdAtEpochMillis }
@@ -108,21 +109,33 @@ class VaultRepository(
         return reader.use { it.verifyIntegrity() }
     }
 
+    /**
+     * Removes the item from the index first, then deletes the ciphertext. The ciphertext is
+     * renamed to a `.osv.deleting` marker before the index commit so a crash can be recovered.
+     * Returns true only when the ciphertext is actually gone; if the final delete fails the
+     * marker is kept and [pendingCleanupCount] reports it, and the next [list] retries cleanup.
+     */
     @Synchronized
     fun delete(id: String): Boolean {
         if (!VaultItem.ID_PATTERN.matches(id)) return false
         val file = fileFor(id)
         val trash = File(rootDirectory, "$id.osv.deleting")
         if (file.exists() && !file.renameTo(trash)) return false
-        return try {
+        try {
             writeItems(readItems().filterNot { it.id == id })
-            trash.delete()
-            true
         } catch (failure: Throwable) {
             if (trash.exists()) trash.renameTo(file)
             throw failure
         }
+        return trash.delete() || !trash.exists()
     }
+
+    /** Number of ciphertext markers left behind by a failed durable delete. */
+    fun pendingCleanupCount(): Int =
+        rootDirectory.listFiles()?.count { it.isFile && it.name.endsWith(".osv.deleting") } ?: 0
+
+    /** Retries orphan cleanup (safe to call repeatedly). */
+    fun cleanupOrphans() = reconcileOrphans()
 
     @Synchronized
     fun removeAll(): Boolean {
@@ -176,6 +189,7 @@ class VaultRepository(
      * Restores a deletion marker when the index still lists the item (crash before the
      * index commit) and removes it only when the index commit already happened.
      */
+    @Synchronized
     private fun reconcileOrphans() {
         if (!rootDirectory.isDirectory) return
         val indexedIds = runCatching {
@@ -194,6 +208,13 @@ class VaultRepository(
                     } else {
                         file.delete()
                     }
+                }
+                // A process death between ciphertext creation and index commit leaves a
+                // file that no item references. The index was read successfully above, so
+                // this is safe to reclaim.
+                file.name.endsWith(".osv") -> {
+                    val id = file.name.removeSuffix(".osv")
+                    if (id !in indexedIds) file.delete()
                 }
                 file.name == "$INDEX_FILE.tmp" -> file.delete()
             }

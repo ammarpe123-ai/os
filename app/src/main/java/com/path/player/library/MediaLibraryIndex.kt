@@ -6,6 +6,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.path.player.library.MediaAccessScope
 
+/** Keeps a previously known folder identity when a scan omits it. */
+internal fun preserveKnownIdentity(video: LibraryVideo, previous: LibraryVideo?): LibraryVideo =
+    video.copy(
+        relativePath = video.relativePath?.takeIf { it.isNotBlank() } ?: previous?.relativePath,
+        volumeName = video.volumeName?.takeIf { it.isNotBlank() } ?: previous?.volumeName
+    )
+
 /**
  * Durable local index for MediaStore-discovered videos.
  *
@@ -23,7 +30,9 @@ class MediaLibraryIndex(context: Context) :
                 $COLUMN_URI TEXT PRIMARY KEY NOT NULL,
                 $COLUMN_NAME TEXT NOT NULL,
                 $COLUMN_SIZE INTEGER NOT NULL,
-                $COLUMN_MODIFIED INTEGER NOT NULL
+                $COLUMN_MODIFIED INTEGER NOT NULL,
+                $COLUMN_RELATIVE_PATH TEXT,
+                $COLUMN_VOLUME_NAME TEXT
             )
             """.trimIndent()
         )
@@ -40,13 +49,18 @@ class MediaLibraryIndex(context: Context) :
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_VOLUME_STATE ($COLUMN_VOLUME TEXT PRIMARY KEY NOT NULL, $COLUMN_VERSION TEXT NOT NULL, $COLUMN_GENERATION INTEGER)")
+        if (oldVersion < 3) {
+            // Additive migration: existing rows keep their history and gain an empty path.
+            db.execSQL("ALTER TABLE $TABLE_MEDIA ADD COLUMN $COLUMN_RELATIVE_PATH TEXT")
+            db.execSQL("ALTER TABLE $TABLE_MEDIA ADD COLUMN $COLUMN_VOLUME_NAME TEXT")
+        }
     }
 
     fun loadSnapshot(): List<LibraryVideo> {
         val result = ArrayList<LibraryVideo>()
         readableDatabase.query(
             TABLE_MEDIA,
-            arrayOf(COLUMN_URI, COLUMN_NAME, COLUMN_SIZE, COLUMN_MODIFIED),
+            arrayOf(COLUMN_URI, COLUMN_NAME, COLUMN_SIZE, COLUMN_MODIFIED, COLUMN_RELATIVE_PATH, COLUMN_VOLUME_NAME),
             null,
             null,
             null,
@@ -58,7 +72,9 @@ class MediaLibraryIndex(context: Context) :
                     uri = cursor.getString(0),
                     displayName = cursor.getString(1),
                     sizeBytes = cursor.getLong(2).coerceAtLeast(0L),
-                    lastModified = cursor.getLong(3).coerceAtLeast(0L)
+                    lastModified = cursor.getLong(3).coerceAtLeast(0L),
+                    relativePath = cursor.getString(4)?.takeIf { it.isNotBlank() },
+                    volumeName = cursor.getString(5)?.takeIf { it.isNotBlank() }
                 )
             }
         }
@@ -76,6 +92,10 @@ class MediaLibraryIndex(context: Context) :
     ) {
         if (accessScope == MediaAccessScope.UNAVAILABLE) return
 
+        // Keep a previously known folder identity when a provider omits RELATIVE_PATH
+        // (for example a legacy or partial observation). Rows absent from a FULL scan are
+        // still removed below; only present rows can inherit identity.
+        val previous = loadSnapshot().associateBy { it.uri }
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -83,10 +103,13 @@ class MediaLibraryIndex(context: Context) :
                 db.delete(TABLE_MEDIA, null, null)
             }
             videos.distinctBy { it.uri }.forEach { video ->
+                // An observation may omit RELATIVE_PATH/VOLUME_NAME. Replacing the whole
+                // row would erase a previously known folder identity.
+                val merged = preserveKnownIdentity(video, previous[video.uri])
                 db.insertWithOnConflict(
                     TABLE_MEDIA,
                     null,
-                    video.toContentValues(),
+                    merged.toContentValues(),
                     SQLiteDatabase.CONFLICT_REPLACE
                 )
             }
@@ -119,6 +142,8 @@ class MediaLibraryIndex(context: Context) :
         put(COLUMN_NAME, displayName)
         put(COLUMN_SIZE, sizeBytes.coerceAtLeast(0L))
         put(COLUMN_MODIFIED, lastModified.coerceAtLeast(0L))
+        if (relativePath.isNullOrBlank()) putNull(COLUMN_RELATIVE_PATH) else put(COLUMN_RELATIVE_PATH, relativePath)
+        if (volumeName.isNullOrBlank()) putNull(COLUMN_VOLUME_NAME) else put(COLUMN_VOLUME_NAME, volumeName)
     }
 
     fun loadVolumeTokens(): List<MediaStoreVolumeToken> {
@@ -155,7 +180,8 @@ class MediaLibraryIndex(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "os_media_library_index.db"
-        const val DATABASE_VERSION = 2
+
+        const val DATABASE_VERSION = 3
         const val TABLE_MEDIA = "media_entries"
         const val TABLE_META = "scan_metadata"
         const val TABLE_VOLUME_STATE = "volume_sync_state"
@@ -167,6 +193,8 @@ class MediaLibraryIndex(context: Context) :
         const val COLUMN_NAME = "display_name"
         const val COLUMN_SIZE = "size_bytes"
         const val COLUMN_MODIFIED = "last_modified"
+        const val COLUMN_RELATIVE_PATH = "relative_path"
+        const val COLUMN_VOLUME_NAME = "volume_name"
         const val COLUMN_KEY = "meta_key"
         const val COLUMN_VALUE = "meta_value"
         const val META_LAST_SUCCESSFUL_SCAN = "last_successful_scan"

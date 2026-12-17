@@ -38,6 +38,21 @@ class PlaybackHistorySnapshotTest {
     }
 
     @Test
+    fun matchesPlayerUriWithDifferentFragmentAndSchemeCase() {
+        val media = ActiveMedia("content://media/video/42", "Sample.mp4")
+
+        val snapshot = PlaybackHistorySnapshot.create(
+            media,
+            "CONTENT://media/video/42#t=12",
+            12_000L,
+            60_000L
+        )
+
+        assertNotNull(snapshot)
+        assertEquals(media.uri, snapshot!!.uri)
+    }
+
+    @Test
     fun rejectsMissingActiveMedia() {
         assertNull(PlaybackHistorySnapshot.create(null, "content://media/video/1", 1L, 2L))
     }

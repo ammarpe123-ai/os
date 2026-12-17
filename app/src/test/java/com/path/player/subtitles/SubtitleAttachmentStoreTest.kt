@@ -279,6 +279,22 @@ class SubtitleAttachmentStoreTest {
     }
 
     @Test
+    fun `vault media never stores or reads unencrypted subtitle attachments`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val saved = runCatching {
+            store.saveCues(
+                mediaUri = "osvault://0123456789abcdef",
+                cues = listOf(SubtitleCue(0L, 1_000L, "محرمانه"))
+            )
+        }
+        assertTrue(saved.isFailure)
+        assertTrue(index.records.isEmpty())
+        assertNull(store.load("osvault://0123456789abcdef"))
+        assertTrue(store.all().isEmpty())
+    }
+
+    @Test
     fun `translated Persian cues attach as a valid SRT with the target language`() {
         val index = MemoryIndex()
         val mediaUri = "content://media/external/video/42"

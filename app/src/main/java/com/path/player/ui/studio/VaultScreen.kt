@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,10 @@ internal fun VaultScreen(
 ) {
     val context = LocalContext.current
     var vaultUnlocked by remember { mutableStateOf(vaultLock.scope != AppLockScope.VAULT_ONLY) }
+    LaunchedEffect(vaultLock.scope) {
+        // Enabling vault locking while this screen is already open must gate it immediately.
+        vaultUnlocked = vaultLock.scope != AppLockScope.VAULT_ONLY
+    }
     val activity = context as? ComponentActivity
     DisposableEffect(activity, vaultLock.scope) {
         if (activity == null || vaultLock.scope != AppLockScope.VAULT_ONLY) {
@@ -104,11 +109,13 @@ internal fun VaultScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<VaultItem?>(null) }
     var pendingExport by remember { mutableStateOf<VaultItem?>(null) }
+    var pendingCleanup by remember { mutableStateOf(0) }
 
     suspend fun refresh() {
         val listed = withContext(Dispatchers.IO) { runCatching { repository.list() } }
         items = listed.getOrDefault(emptyList())
         listed.exceptionOrNull()?.let { message = "فهرست گنجینه خوانده نشد: ${it.message ?: "خطای نامشخص"}" }
+        pendingCleanup = withContext(Dispatchers.IO) { repository.pendingCleanupCount() }
         if (available == null) {
             available = withContext(Dispatchers.IO) { repository.isAvailable() }
         }
@@ -217,6 +224,37 @@ internal fun VaultScreen(
             }
         }
 
+        if (pendingCleanup > 0) {
+            item {
+                StudioCard {
+                    Text(
+                        "پاک‌سازی ${OsNumbers.count(pendingCleanup)} فایل رمزنگاری‌شدهٔ حذف‌شده کامل نشد. " +
+                            "فایل از فهرست حذف شده اما فضای دیسک هنوز آزاد نشده است.",
+                        color = OsPalette.warning,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OsPrimaryButton(
+                        text = "تلاش دوباره برای پاک‌سازی",
+                        onClick = {
+                            scope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) { repository.cleanupOrphans() }
+                                }
+                                refresh()
+                                message = result.fold(
+                                    onSuccess = { "پاک‌سازی دوباره انجام شد." },
+                                    onFailure = {
+                                        "پاک‌سازی کامل نشد: ${it.message ?: "خطای نامشخص"}. فایل‌ها از فهرست حذف شده‌اند."
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
         if (items.isEmpty()) {
             item { StudioEmpty("هنوز فایلی در گنجینه نیست. با دکمهٔ بالا یک ویدیو را رمزنگاری کن.") }
         } else {
@@ -307,11 +345,11 @@ internal fun VaultScreen(
                             runCatching { repository.delete(target.id) }.getOrDefault(false)
                         }
                         deleteTarget = null
-                        if (deleted) {
-                            refresh()
-                            message = "فایل حذف شد."
+                        refresh()
+                        message = if (deleted) {
+                            "فایل حذف شد."
                         } else {
-                            message = "حذف ناموفق بود؛ فایل و فهرست گنجینه دست‌نخورده ماندند."
+                            "حذف کامل نشد؛ وضعیت فهرست و پاک‌سازی دیسک را بررسی کن."
                         }
                     }
                 }) { Text("حذف", color = OsPalette.error) }

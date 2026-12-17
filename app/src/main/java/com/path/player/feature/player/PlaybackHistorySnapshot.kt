@@ -1,6 +1,7 @@
 package com.path.player.feature.player
 
 import com.path.player.core.model.ActiveMedia
+import com.path.player.core.model.MediaIdentity
 import com.path.player.core.model.MediaLibraryEntry
 
 /**
@@ -18,7 +19,8 @@ internal object PlaybackHistorySnapshot {
         durationMs: Long
     ): MediaLibraryEntry? {
         val media = activeMedia ?: return null
-        if (playerMediaUri == null || playerMediaUri != media.uri) return null
+        if (playerMediaUri == null || !MediaIdentity.same(playerMediaUri, media.uri)) return null
+        if (MediaIdentity.isVault(media.uri)) return null
 
         return MediaLibraryEntry(
             uri = media.uri,

@@ -127,7 +127,7 @@ class SubtitleAttachmentStore(
     @Synchronized
     fun load(mediaUri: String): AttachedSubtitle? {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty()) return null
+        if (key.isEmpty() || MediaIdentity.isVault(key)) return null
         val records = index.load()
         val record = records[key] ?: return null
         val file = File(attachmentsDirectory, record.fileName)
@@ -176,6 +176,7 @@ class SubtitleAttachmentStore(
     fun all(): List<AttachedSubtitle> {
         val records = index.load()
         return records.mapNotNull { (key, record) ->
+            if (MediaIdentity.isVault(key)) return@mapNotNull null
             val file = File(attachmentsDirectory, record.fileName)
             if (!file.isFile) null else AttachedSubtitle(
                 mediaUri = key,
@@ -192,7 +193,7 @@ class SubtitleAttachmentStore(
     @Synchronized
     fun versions(mediaUri: String): List<SubtitleAttachmentVersion> {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty()) return emptyList()
+        if (key.isEmpty() || MediaIdentity.isVault(key)) return emptyList()
         val record = index.load()[key] ?: return emptyList()
         val existing = record.versions.filter { File(attachmentsDirectory, it.fileName).isFile }
         if (existing.size != record.versions.size) {
@@ -211,7 +212,7 @@ class SubtitleAttachmentStore(
     @Synchronized
     fun restoreVersion(mediaUri: String, versionId: String): AttachedSubtitle? {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty()) return null
+        if (key.isEmpty() || MediaIdentity.isVault(key)) return null
         val record = index.load()[key] ?: return null
         val version = record.versions.firstOrNull { it.id == versionId } ?: return null
         val versionFile = File(attachmentsDirectory, version.fileName)
@@ -238,7 +239,7 @@ class SubtitleAttachmentStore(
     @Synchronized
     fun deleteVersion(mediaUri: String, versionId: String): Boolean {
         val key = MediaIdentity.normalize(mediaUri)
-        if (key.isEmpty()) return false
+        if (key.isEmpty() || MediaIdentity.isVault(key)) return false
         val records = index.load().toMutableMap()
         val record = records[key] ?: return false
         val version = record.versions.firstOrNull { it.id == versionId } ?: return false
@@ -418,6 +419,9 @@ class SubtitleAttachmentStore(
     private fun requireKey(mediaUri: String): String {
         val key = MediaIdentity.normalize(mediaUri)
         require(key.isNotEmpty()) { "Media URI is required to attach a subtitle." }
+        require(!MediaIdentity.isVault(key)) {
+            "Vault media must not store subtitle files in unencrypted app storage."
+        }
         return key
     }
 
@@ -461,37 +465,61 @@ class SubtitleAttachmentStore(
     }
 }
 
-/** JSON index backed by app-private SharedPreferences. Writes synchronously for durability. */
-class SharedPreferencesSubtitleAttachmentIndex(
-    private val preferences: SharedPreferences
-) : SubtitleAttachmentIndex {
-    override fun load(): Map<String, SubtitleAttachmentRecord> {
-        val raw = preferences.getString(KEY_RECORDS, "{}") ?: "{}"
-        return runCatching {
-            val root = JSONObject(raw)
-            buildMap {
-                root.keys().forEach { mediaUri ->
-                    val item = root.optJSONObject(mediaUri) ?: return@forEach
-                    val fileName = item.optString("fileName")
-                    if (fileName.isBlank()) return@forEach
-                    put(
-                        mediaUri,
-                        SubtitleAttachmentRecord(
-                            mediaUri = mediaUri,
-                            fileName = fileName,
-                            mimeType = item.optString("mimeType", "application/octet-stream"),
-                            format = runCatching {
-                                SubtitleFormat.valueOf(item.optString("format"))
-                            }.getOrNull(),
-                            displayName = item.optString("displayName", "زیرنویس OS"),
-                            updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
-                            languageTag = item.optString("languageTag", "und").take(24).ifBlank { "und" },
-                            versions = parseVersions(item)
-                        )
+/** Pure JSON codec so corruption handling and round-trips are JVM-testable. */
+internal object SubtitleAttachmentIndexCodec {
+    fun decode(raw: String): Map<String, SubtitleAttachmentRecord> {
+        val root = JSONObject(raw)
+        return buildMap {
+            root.keys().forEach { mediaUri ->
+                val item = root.optJSONObject(mediaUri) ?: return@forEach
+                val fileName = item.optString("fileName")
+                if (fileName.isBlank()) return@forEach
+                put(
+                    mediaUri,
+                    SubtitleAttachmentRecord(
+                        mediaUri = mediaUri,
+                        fileName = fileName,
+                        mimeType = item.optString("mimeType", "application/octet-stream"),
+                        format = runCatching {
+                            SubtitleFormat.valueOf(item.optString("format"))
+                        }.getOrNull(),
+                        displayName = item.optString("displayName", "زیرنویس OS"),
+                        updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
+                        languageTag = item.optString("languageTag", "und").take(24).ifBlank { "und" },
+                        versions = parseVersions(item)
                     )
-                }
+                )
             }
-        }.getOrDefault(emptyMap())
+        }
+    }
+
+    fun encode(records: Map<String, SubtitleAttachmentRecord>): String {
+        val root = JSONObject()
+        records.forEach { (mediaUri, record) ->
+            root.put(mediaUri, JSONObject().apply {
+                put("fileName", record.fileName)
+                put("mimeType", record.mimeType)
+                record.format?.let { put("format", it.name) }
+                put("displayName", record.displayName)
+                put("updatedAtMs", record.updatedAtMs)
+                put("languageTag", record.languageTag)
+                put("versions", org.json.JSONArray().apply {
+                    record.versions.forEach { version ->
+                        put(JSONObject().apply {
+                            put("id", version.id)
+                            put("fileName", version.fileName)
+                            put("mimeType", version.mimeType)
+                            version.format?.let { put("format", it.name) }
+                            put("displayName", version.displayName)
+                            put("updatedAtMs", version.updatedAtMs)
+                            put("sizeBytes", version.sizeBytes)
+                            put("languageTag", version.languageTag)
+                        })
+                    }
+                })
+            })
+        }
+        return root.toString()
     }
 
     private fun parseVersions(item: JSONObject): List<SubtitleAttachmentVersion> {
@@ -518,41 +546,41 @@ class SharedPreferencesSubtitleAttachmentIndex(
             }
         }
     }
+}
+
+/** JSON index backed by app-private SharedPreferences. Writes synchronously for durability. */
+class SharedPreferencesSubtitleAttachmentIndex(
+    private val preferences: SharedPreferences
+) : SubtitleAttachmentIndex {
+    override fun load(): Map<String, SubtitleAttachmentRecord> {
+        val raw = preferences.getString(KEY_RECORDS, "{}") ?: "{}"
+        return runCatching { SubtitleAttachmentIndexCodec.decode(raw) }.getOrElse {
+            // A later save replaces `records`; keep the raw payload so the user can still
+            // recover it instead of losing every attachment pointer silently.
+            quarantine(raw)
+            emptyMap()
+        }
+    }
+
+    fun quarantinedRaw(): String? = preferences.getString(KEY_QUARANTINE, null)
+
+    @SuppressLint("ApplySharedPref")
+    private fun quarantine(raw: String) {
+        if (raw.isBlank()) return
+        preferences.edit().putString(KEY_QUARANTINE, raw).commit()
+    }
 
     // Synchronous commit is deliberate: the index must be durable before an
     // attachment is reported as saved, including across immediate process death.
     @SuppressLint("ApplySharedPref")
-    override fun save(records: Map<String, SubtitleAttachmentRecord>): Boolean {
-        val root = JSONObject()
-        records.forEach { (mediaUri, record) ->
-            root.put(mediaUri, JSONObject().apply {
-                put("fileName", record.fileName)
-                put("mimeType", record.mimeType)
-                record.format?.let { put("format", it.name) }
-                put("displayName", record.displayName)
-                put("updatedAtMs", record.updatedAtMs)
-                put("languageTag", record.languageTag)
-                put("versions", org.json.JSONArray().apply {
-                    record.versions.forEach { version ->
-                        put(JSONObject().apply {
-                            put("id", version.id)
-                            put("fileName", version.fileName)
-                            put("mimeType", version.mimeType)
-                            version.format?.let { put("format", it.name) }
-                            put("displayName", version.displayName)
-                            put("updatedAtMs", version.updatedAtMs)
-                            put("sizeBytes", version.sizeBytes)
-                            put("languageTag", version.languageTag)
-                        })
-                    }
-                })
-            })
-        }
-        return preferences.edit().putString(KEY_RECORDS, root.toString()).commit()
-    }
+    override fun save(records: Map<String, SubtitleAttachmentRecord>): Boolean =
+        preferences.edit()
+            .putString(KEY_RECORDS, SubtitleAttachmentIndexCodec.encode(records))
+            .commit()
 
     private companion object {
         const val KEY_RECORDS = "records"
+        const val KEY_QUARANTINE = "records_quarantine"
     }
 }
 

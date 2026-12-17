@@ -106,7 +106,7 @@ internal fun FoldersScreen(
     val gap = OsDimens.cardGap(density)
     val historyByUri = remember(state.history) { state.history.associateBy { it.uri } }
 
-    var selectedFolderPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(FolderSort.NAME) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
@@ -119,14 +119,37 @@ internal fun FoldersScreen(
             sort
         )
     }
-    val detail = sortedFolders.firstOrNull { it.path == selectedFolderPath }
+    val allVideosEntry = remember(state.videos) { FolderBrowseModel.allVideosEntry(state.videos) }
+    val detail = if (selectedFolderKey == FolderBrowseModel.ALL_VIDEOS_KEY) {
+        allVideosEntry
+    } else {
+        sortedFolders.firstOrNull { it.key == selectedFolderKey }
+    }
     val isListView = appearance.libraryView == OsLibraryView.LIST
 
-    LaunchedEffect(selectedFolderPath, sortedFolders) {
-        if (selectedFolderPath != null && detail == null) selectedFolderPath = null
+    LaunchedEffect(selectedFolderKey, sortedFolders) {
+        if (selectedFolderKey != null &&
+            selectedFolderKey != FolderBrowseModel.ALL_VIDEOS_KEY &&
+            detail == null
+        ) {
+            selectedFolderKey = null
+        }
     }
 
-    BackHandler(enabled = selectedFolderPath != null) { selectedFolderPath = null }
+    BackHandler(enabled = selectedFolderKey != null) { selectedFolderKey = null }
+
+    // A selection belongs to one folder; navigating elsewhere must not carry stale URIs
+    // into a bulk action against a different folder.
+    LaunchedEffect(selectedFolderKey) {
+        selectionMode = false
+        selectedUris = emptySet()
+        playlistPickerOpen = false
+    }
+    val detailUris = detail?.videos?.mapTo(HashSet()) { it.uri }.orEmpty()
+    LaunchedEffect(detailUris) {
+        // A rescan can remove a selected file; never carry a stale URI into a bulk action.
+        if (selectedUris.any { it !in detailUris }) selectedUris = selectedUris.intersect(detailUris)
+    }
 
     if (detail != null) {
         FolderDetail(
@@ -152,7 +175,7 @@ internal fun FoldersScreen(
             onCloseSelection = { selectionMode = false; selectedUris = emptySet() },
             onSetFavorite = onSetFavorite,
             onOpenPlaylistPicker = { playlistPickerOpen = true },
-            onBack = { selectedFolderPath = null },
+            onBack = { selectedFolderKey = null },
             onPlay = onPlay,
             onToggleFavorite = onToggleFavorite,
             onAddToPlaylist = onAddToPlaylist
@@ -280,6 +303,13 @@ internal fun FoldersScreen(
         }
 
         item {
+            FolderRow(
+                folder = allVideosEntry,
+                onClick = { selectedFolderKey = FolderBrowseModel.ALL_VIDEOS_KEY }
+            )
+        }
+
+        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("پوشه‌ها", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
@@ -348,10 +378,10 @@ internal fun FoldersScreen(
                 )
             }
         } else {
-            items(sortedFolders, key = { "folder-${it.path}" }) { folder ->
+            items(sortedFolders, key = { "folder-${it.key}" }) { folder ->
                 FolderRow(
                     folder = folder,
-                    onClick = { selectedFolderPath = folder.path }
+                    onClick = { selectedFolderKey = folder.key }
                 )
             }
         }
@@ -410,9 +440,13 @@ private fun FolderRow(folder: FolderEntry, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (folder.path != folder.name) {
+                val location = listOfNotNull(
+                    folder.path.takeIf { it != folder.name },
+                    folder.volumeName?.takeIf { it != "external_primary" && it != "local" }
+                ).joinToString(" • ")
+                if (location.isNotBlank()) {
                     Text(
-                        folder.path,
+                        location,
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
@@ -479,6 +513,19 @@ private fun FolderDetail(
                             color = OsPalette.textMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        val location = listOfNotNull(
+                            folder.path.takeIf { it != folder.name && it.isNotBlank() },
+                            folder.volumeName?.takeIf { it != "external_primary" && it != "local" }
+                        ).joinToString(" • ")
+                        if (location.isNotBlank()) {
+                            Text(
+                                location,
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     IconButton(onClick = onToggleSelectionMode) {
                         Icon(

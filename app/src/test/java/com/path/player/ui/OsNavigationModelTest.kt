@@ -15,14 +15,13 @@ class OsNavigationModelTest {
             listOf(
                 OsMainDestination.HOME,
                 OsMainDestination.LIBRARY,
-                OsMainDestination.STUDIO
+                OsMainDestination.PLAYLISTS
             ),
             OsNavigationModel.primaryDestinations
         )
         assertEquals(
             listOf(
-                OsMainDestination.FOLDERS,
-                OsMainDestination.PLAYLISTS,
+                OsMainDestination.STUDIO,
                 OsMainDestination.SETTINGS
             ),
             OsNavigationModel.overflowDestinations
@@ -32,9 +31,11 @@ class OsNavigationModelTest {
     @Test
     fun `every destination is reachable exactly once`() {
         val reachable = OsNavigationModel.primaryDestinations + OsNavigationModel.overflowDestinations
+        // Folders are folded into the Library hub, so they are intentionally not a nav row.
+        val expected = OsMainDestination.entries.toSet() - OsMainDestination.FOLDERS
 
-        assertEquals(OsMainDestination.entries.toSet(), reachable.toSet())
-        assertEquals(OsMainDestination.entries.size, reachable.size)
+        assertEquals(expected, reachable.toSet())
+        assertEquals(expected.size, reachable.size)
     }
 
     @Test
@@ -59,7 +60,7 @@ class OsNavigationModelTest {
         assertFalse(overflow.contains(OsMainDestination.FOLDERS))
         assertTrue(overflow.contains(OsMainDestination.SETTINGS))
         assertEquals(
-            OsMainDestination.HOME,
+            OsMainDestination.LIBRARY,
             OsNavigationModel.effectiveDestination(OsMainDestination.FOLDERS, OsExperienceMode.SIMPLE)
         )
         assertEquals(
@@ -69,10 +70,22 @@ class OsNavigationModelTest {
     }
 
     @Test
+    fun `simple overflow does not duplicate a primary tab`() {
+        val primary = OsNavigationModel.primaryFor(OsExperienceMode.SIMPLE)
+        val overflow = OsNavigationModel.overflowFor(OsExperienceMode.SIMPLE)
+
+        assertTrue(overflow.none { it in primary })
+        assertEquals(listOf(OsMainDestination.SETTINGS), overflow)
+    }
+
+    @Test
     fun `advanced mode keeps every destination reachable`() {
         val reachable = OsNavigationModel.primaryFor(OsExperienceMode.ADVANCED) +
             OsNavigationModel.overflowFor(OsExperienceMode.ADVANCED)
-        assertEquals(OsMainDestination.entries.toSet(), reachable.toSet())
+        assertEquals(
+            OsMainDestination.entries.toSet() - OsMainDestination.FOLDERS,
+            reachable.toSet()
+        )
     }
 
     @Test

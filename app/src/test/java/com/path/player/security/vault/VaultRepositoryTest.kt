@@ -56,6 +56,18 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun `an unindexed ciphertext orphan is reclaimed without touching indexed items`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(256)), "keep.mp4", null)
+        val orphan = File(root, "orphan.osv").apply { writeBytes(ByteArray(32)) }
+
+        assertEquals(1, repository.list().size)
+        assertTrue(repository.fileFor(item.id).isFile)
+        assertFalse(orphan.exists())
+    }
+
+    @Test
     fun `deleting removes the blob and the index entry`() {
         val repository = repository()
         val item = repository.import(ByteArrayInputStream(ByteArray(4096)), "a.mp4", null)
@@ -63,6 +75,19 @@ class VaultRepositoryTest {
         assertTrue(repository.delete(item.id))
         assertFalse(repository.fileFor(item.id).exists())
         assertTrue(repository.list().isEmpty())
+    }
+
+    @Test
+    fun `a failed marker rename keeps the item indexed`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(128)), "keep.mp4", null)
+        val blocker = File(root, "${item.id}.osv.deleting").apply { mkdirs() }
+        File(blocker, "occupied").writeText("x")
+
+        assertFalse(repository.delete(item.id))
+        assertEquals(listOf(item.id), repository.list().map { it.id })
+        assertTrue(repository.fileFor(item.id).isFile)
     }
 
     @Test

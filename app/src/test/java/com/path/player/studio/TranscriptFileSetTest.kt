@@ -14,6 +14,19 @@ class TranscriptFileSetTest {
     val temporaryFolder = TemporaryFolder()
 
     @Test
+    fun `replace writes more than five hundred transcripts`() {
+        val directory = File(temporaryFolder.root, "many").apply { mkdirs() }
+        val contents = (0 until 600).associate { index ->
+            File(directory, "t-$index.json") to "{\"index\":$index}"
+        }
+
+        TranscriptFileSet.replace(directory, contents)
+
+        assertEquals(600, directory.listFiles().orEmpty().count { it.isFile && it.name.endsWith(".json") })
+        assertEquals("{\"index\":599}", File(directory, "t-599.json").readText())
+    }
+
+    @Test
     fun `a failed replace restores every previous transcript`() {
         val directory = File(temporaryFolder.root, "transcripts").apply { mkdirs() }
         val first = File(directory, "a.json").apply { writeText("old-a") }

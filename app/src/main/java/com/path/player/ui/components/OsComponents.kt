@@ -243,7 +243,7 @@ internal fun <T> OsSegmentedControl(
             Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 42.dp)
+                    .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                     .clip(MaterialTheme.shapes.small)
                     .selectable(
                         selected = isSelected,
@@ -281,7 +281,7 @@ internal fun OsFilterChip(
 ) {
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 38.dp)
+            .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
             .clip(CircleShape)
             .selectable(
                 selected = selected,

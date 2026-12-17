@@ -2,6 +2,7 @@ package com.path.player.studio
 
 import android.content.Context
 import com.path.player.core.io.AtomicFileWriter
+import com.path.player.core.model.MediaIdentity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -27,7 +28,9 @@ class StudioStore(context: Context) {
             buildMap {
                 root.keys().forEach { key ->
                     root.optJSONObject(key)?.let { item ->
-                        runCatching { metadataFromJson(item) }.getOrNull()?.let { put(it.mediaUri, it) }
+                        runCatching { metadataFromJson(item) }.getOrNull()
+                            ?.takeUnless { MediaIdentity.isVault(it.mediaUri) }
+                            ?.let { put(it.mediaUri, it) }
                     }
                 }
             }
@@ -36,6 +39,9 @@ class StudioStore(context: Context) {
 
     @Synchronized
     fun saveMetadata(metadata: LocalMediaMetadata) {
+        require(!MediaIdentity.isVault(metadata.mediaUri)) {
+            "Vault media metadata must stay inside the encrypted vault."
+        }
         require(LocalMetadataRules.validate(metadata).isEmpty()) {
             LocalMetadataRules.validate(metadata).joinToString(" ")
         }
@@ -51,26 +57,32 @@ class StudioStore(context: Context) {
 
     @Synchronized
     fun replaceMetadata(values: Collection<LocalMediaMetadata>) {
-        persistMetadata(values)
+        persistMetadata(values.filterNot { MediaIdentity.isVault(it.mediaUri) })
     }
 
+    /**
+     * Loads every stored transcript in a deterministic order. It must not cap the result:
+     * callers merge this set and later replace the directory, so a hidden tail would be
+     * deleted. Unreadable files are skipped, never used to truncate the set.
+     */
     fun transcripts(): Map<String, VideoTranscript> {
         if (!transcriptDirectory.isDirectory) return emptyMap()
         return transcriptDirectory.listFiles()
             ?.asSequence()
             ?.filter { it.isFile && it.name.endsWith(".json") }
-            ?.take(MAX_TRANSCRIPTS)
+            ?.sortedBy { it.name }
             ?.mapNotNull { file ->
                 runCatching {
                     val root = JSONObject(file.readText(Charsets.UTF_8))
                     transcriptFromJson(root)
-                }.getOrNull()
+                }.getOrNull()?.takeUnless { MediaIdentity.isVault(it.mediaUri) }
             }
             ?.associateBy { it.mediaUri }
             ?: emptyMap()
     }
 
     fun transcript(mediaUri: String): VideoTranscript? {
+        if (MediaIdentity.isVault(mediaUri)) return null
         val file = transcriptFile(mediaUri)
         if (!file.isFile) return null
         return runCatching { transcriptFromJson(JSONObject(file.readText(Charsets.UTF_8))) }.getOrNull()
@@ -79,6 +91,9 @@ class StudioStore(context: Context) {
     @Synchronized
     fun saveTranscript(transcript: VideoTranscript) {
         require(transcript.mediaUri.isNotBlank()) { "Transcript media URI cannot be blank." }
+        require(!MediaIdentity.isVault(transcript.mediaUri)) {
+            "Vault transcripts must stay inside the encrypted vault."
+        }
         transcriptDirectory.mkdirs()
         val target = transcriptFile(transcript.mediaUri)
         AtomicFileWriter.writeText(target, transcriptToJson(transcript).toString())
@@ -97,11 +112,22 @@ class StudioStore(context: Context) {
     @Synchronized
     fun replaceTranscripts(values: Collection<VideoTranscript>) {
         val targets = LinkedHashMap<File, String>()
-        values.take(MAX_TRANSCRIPTS).forEach { transcript ->
+        values.filterNot { MediaIdentity.isVault(it.mediaUri) }.forEach { transcript ->
             require(transcript.mediaUri.isNotBlank()) { "Transcript media URI cannot be blank." }
             targets[transcriptFile(transcript.mediaUri)] = transcriptToJson(transcript).toString()
         }
-        TranscriptFileSet.replace(transcriptDirectory, targets)
+        // A corrupt file cannot be represented in the parsed map. Keep it on disk instead of
+        // letting replace delete evidence the user may still recover manually.
+        val unreadable = transcriptDirectory.listFiles()
+            ?.asSequence()
+            ?.filter { it.isFile && it.name.endsWith(".json") && it !in targets }
+            ?.filter { file ->
+                runCatching { transcriptFromJson(JSONObject(file.readText(Charsets.UTF_8))) }.isFailure
+            }
+            ?.associateWith { it.readText(Charsets.UTF_8) }
+            ?.toMap()
+            .orEmpty()
+        TranscriptFileSet.replace(transcriptDirectory, targets + unreadable)
     }
 
     @Synchronized
@@ -113,7 +139,7 @@ class StudioStore(context: Context) {
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 val uri = item.optString("mediaUri")
                 val watched = item.optLong("watchedMs", 0L)
-                if (uri.isBlank() || watched <= 0L) return@mapNotNull null
+                if (uri.isBlank() || watched <= 0L || MediaIdentity.isVault(uri)) return@mapNotNull null
                 WatchEvent(uri, item.optLong("epochDay", 0L), watched)
             }
         }.getOrDefault(emptyList())
@@ -121,7 +147,7 @@ class StudioStore(context: Context) {
 
     @Synchronized
     fun recordWatch(mediaUri: String, watchedMs: Long, nowMs: Long = System.currentTimeMillis()) {
-        if (watchedMs <= 0L) return
+        if (watchedMs <= 0L || MediaIdentity.isVault(mediaUri)) return
         val updated = WatchAnalytics.addWatch(watchEvents(), mediaUri, watchedMs, nowMs)
         val array = JSONArray()
         updated.forEach { event ->
@@ -340,7 +366,6 @@ class StudioStore(context: Context) {
         const val KEY_WATCH_EVENTS = "watch_events"
         const val KEY_SETTINGS = "settings"
         const val KEY_COLLECTIONS = "user_collections"
-        const val MAX_TRANSCRIPTS = 500
         const val MAX_TRANSCRIPT_CUES = 100_000
         const val MAX_USER_COLLECTIONS = 30
     }

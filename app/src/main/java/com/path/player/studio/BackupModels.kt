@@ -110,11 +110,12 @@ object BackupCodec {
     private const val MAX_PLAYLISTS = 100
     private const val MAX_PLAYLIST_ITEMS = 5_000
     private const val MAX_METADATA = 10_000
-    private const val MAX_TRANSCRIPTS = 500
+    private const val MAX_TRANSCRIPTS = 5_000
     private const val MAX_TRANSCRIPT_CUES = 100_000
     private const val MAX_SETTINGS = 500
 
     fun encode(backup: OsBackup): String {
+        preflight(backup)
         val root = JSONObject()
             .put("schemaVersion", backup.schemaVersion)
             .put("createdAtMs", backup.createdAtMs)
@@ -307,6 +308,58 @@ object BackupCodec {
             collections = collections,
             settings = settings
         )
+    }
+
+    /**
+     * Rejects oversized payloads before any large JSON tree is allocated. The final
+     * [MAX_SERIALIZED_CHARACTERS] check after canonicalization stays as the authoritative
+     * guard; this preflight prevents an out-of-memory spike first.
+     */
+    private fun preflight(backup: OsBackup) {
+        require(backup.history.size <= MAX_HISTORY) { "تعداد تاریخچهٔ فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.playlists.size <= MAX_PLAYLISTS) { "تعداد فهرست‌های فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.metadata.size <= MAX_METADATA) { "تعداد فرادادهٔ فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.transcripts.size <= MAX_TRANSCRIPTS) { "تعداد زیرنویس‌های فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.collections.size <= 100) { "تعداد مجموعه‌های فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.settings.size <= MAX_SETTINGS) { "تعداد تنظیمات فایل پشتیبان بیش از حد مجاز است." }
+        var estimate = 512L
+        estimate += backup.history.sumOf { escapedLength(it.uri) + escapedLength(it.displayName) + 64L }
+        estimate += backup.playlists.sumOf { playlist ->
+            escapedLength(playlist.id) + escapedLength(playlist.name) + 64L +
+                playlist.videoUris.sumOf { escapedLength(it) + 3L }
+        }
+        estimate += backup.metadata.sumOf { metadata ->
+            64L + escapedLength(metadata.mediaUri) + listOfNotNull(
+                metadata.userTitle, metadata.genre, metadata.cast, metadata.collection, metadata.notes
+            ).sumOf(::escapedLength)
+        }
+        backup.transcripts.forEach { transcript ->
+            estimate += 128L + escapedLength(transcript.mediaUri)
+            require(transcript.cues.size <= MAX_TRANSCRIPT_CUES) {
+                "تعداد دیالوگ‌های یک زیرنویس بیش از حد مجاز است."
+            }
+            estimate += transcript.cues.sumOf {
+                escapedLength(it.text) + escapedLength(it.rawText.orEmpty()) + 48L
+            }
+        }
+        estimate += backup.settings.entries.sumOf { escapedLength(it.key) + escapedLength(it.value) + 8L }
+        require(estimate <= MAX_SERIALIZED_CHARACTERS) {
+            "حجم فایل پشتیبان از حد مجاز ۲۵ مگابایت بیشتر است."
+        }
+    }
+
+
+    /** JSON escaping can expand control characters up to six characters. */
+    private fun escapedLength(value: String): Long {
+        var length = 2L
+        value.forEach { character ->
+            length += when (character) {
+                '"', '\\', '\b', '\u000C', '\n', '\r', '\t' -> 2L
+                in '\u0000'..'\u001F' -> 6L
+                else -> 1L
+            }
+        }
+        return length
     }
 
     private fun <T> JSONArray?.toObjectList(max: Int, transform: (JSONObject) -> T): List<T> {
