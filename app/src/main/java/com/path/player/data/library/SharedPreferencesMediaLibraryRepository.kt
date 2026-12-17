@@ -32,6 +32,7 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
     override fun all(): List<MediaLibraryEntry> {
         val raw = preferences.getString(KEY_ENTRIES, EMPTY_ARRAY) ?: EMPTY_ARRAY
         var malformed = false
+        var vaultRowsRemoved = false
         val parsed = runCatching {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
@@ -42,7 +43,7 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
                 }
                 val uri = item.optString(FIELD_URI).takeIf { it.isNotBlank() }
                 if (uri == null || MediaIdentity.isVault(uri)) {
-                    if (uri == null) malformed = true
+                    if (uri == null) malformed = true else vaultRowsRemoved = true
                     return@mapNotNull null
                 }
                 MediaLibraryEntry(
@@ -62,6 +63,8 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
         // A single malformed row must not let the next upsert erase the original payload.
         corruptionDetected = malformed
         if (malformed) quarantine(raw)
+        // Remove legacy vault rows immediately; they must not remain readable in plain text.
+        if (vaultRowsRemoved) persist(parsed)
         return parsed
     }
 

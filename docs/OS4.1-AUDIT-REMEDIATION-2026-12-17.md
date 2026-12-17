@@ -75,10 +75,10 @@ export GRADLE_USER_HOME=/workspace/tools/gradle-home
 Results (2026-12-17):
 
 - `:app:compileDebugKotlin` — BUILD SUCCESSFUL.
-- `:app:testDebugUnitTest` — BUILD SUCCESSFUL; 847 tests, 0 failures, 0 errors, 0 skipped.
+- `:app:testDebugUnitTest` — BUILD SUCCESSFUL; 848 tests, 0 failures, 0 errors, 0 skipped.
 - `:app:lintDebug` — BUILD SUCCESSFUL (warnings only; no lint errors).
 - `:app:assembleDebug` — BUILD SUCCESSFUL; `app/build/outputs/apk/debug/app-debug.apk`
-  (179,527,416 bytes, SHA-256 `b5511069d62c6eccad9f3bf78965e52630772c478585a942266d9795f388a4b0`).
+  (179,527,416 bytes, SHA-256 `41e14464e331dd24cf99146413429dd8b91bc11ede55aa6bb236a695d450e79f`).
 - `apksigner verify --print-certs` confirms the Android debug certificate
   (`CN=Android Debug`, SHA-256 `181b08df9996c491be4f7185438278335e240a19fc7546e1de575061630002ec`).
 

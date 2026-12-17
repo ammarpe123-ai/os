@@ -43,6 +43,19 @@ class SharedPreferencesMediaLibraryRepositoryTest {
     }
 
     @Test
+    fun legacyVaultRowsAreRemovedOnFirstRead() {
+        val preferences = FakePreferences()
+        preferences.values["entries"] = """
+            [{"uri":"osvault://private-id","displayName":"Secret title","positionMs":10,
+              "durationMs":20,"lastPlayedAt":1}]
+        """.trimIndent()
+        val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
+
+        assertTrue(repository.all().isEmpty())
+        assertTrue(preferences.values["entries"].toString().contains("osvault").not())
+    }
+
+    @Test
     fun replaceAllKeepsRestoredTimestampsAndWritesOneDurablePayload() {
         val preferences = FakePreferences()
         val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
