@@ -196,6 +196,7 @@ import com.path.player.security.lock.AppLockPolicy
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.lock.AppLockStore
 import com.path.player.feature.player.PlaybackResumePolicy
+import com.path.player.feature.player.SubtitleAttachTargetPolicy
 import com.path.player.feature.player.PlaybackProfile
 import com.path.player.feature.player.PlaybackProfilePolicy
 import com.path.player.feature.player.PlayerBehaviorPreferences
@@ -1999,7 +2000,13 @@ private fun OsPlayerApp(
                 } else {
                     null
                 }
-                if (attached != null && mediaAtSelection != null) {
+                // The save ran off the main thread. Re-check the live media so a switch
+                // during the write does not restart the previous video or show a subtitle
+                // on the wrong item. The attachment stays stored for the media it belongs to.
+                val livePlayerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                if (attached != null && mediaAtSelection != null &&
+                    SubtitleAttachTargetPolicy.isActiveTarget(mediaAtSelection.toString(), livePlayerUri)
+                ) {
                     clearSubtitlesDisabledPreference(mediaAtSelection.toString())
                     startPlayback(
                         mediaUri = mediaAtSelection,
@@ -2011,6 +2018,10 @@ private fun OsPlayerApp(
                         startPlaying = player.playWhenReady,
                         forceSubtitleVisible = true
                     )
+                } else if (attached != null && mediaAtSelection != null) {
+                    // Media changed while saving: keep the subtitle attached to its own
+                    // video and tell the user it will apply the next time that video opens.
+                    playbackError = "ویدیو هنگام ذخیرهٔ زیرنویس تغییر کرد؛ زیرنویس برای همان ویدیو ذخیره شد."
                 } else {
                     selectedSubtitleUri = uri
                     selectedSubtitleSource = descriptor
@@ -2287,7 +2298,6 @@ private fun OsPlayerApp(
             playbackError = "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
             return
         }
-        val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
         coroutineScope.launch {
             try {
                 // Prefer the SRT the transcription service already wrote: re-saving would
@@ -2320,7 +2330,11 @@ private fun OsPlayerApp(
                     return@launch
                 }
                 clearSubtitlesDisabledPreference(mediaUri)
-                if (playerUri != null && MediaIdentity.same(playerUri, mediaUri)) {
+                // Re-read the live player identity now, after the IO. The user may have
+                // switched videos while the file was being resolved; attaching to the old
+                // item would yank playback back and show the wrong subtitle.
+                val livePlayerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                if (SubtitleAttachTargetPolicy.isActiveTarget(mediaUri, livePlayerUri)) {
                     pendingSubtitleAutoSelect = true
                     timelineRefresh++
                     startPlayback(
@@ -2431,16 +2445,18 @@ private fun OsPlayerApp(
         TranscriptionService.state.collect { state ->
             if (state is TranscriptionUiState.Completed && isPlayerOpen) {
                 val key = transcriptionCompletionKey(state)
-                if (handledTranscriptionCompletion == key) return@collect
+                if (SubtitleAttachTargetPolicy.isDuplicateCompletion(key, handledTranscriptionCompletion)) {
+                    return@collect
+                }
                 val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
-                if (playerUri != null && MediaIdentity.same(playerUri, state.mediaUri)) {
+                if (SubtitleAttachTargetPolicy.isActiveTarget(state.mediaUri, playerUri)) {
                     handledTranscriptionCompletion = key
                     attachGeneratedSubtitle(state.mediaUri)
                 }
             }
             if (state is TranscriptionUiState.Failed && isPlayerOpen) {
                 val playerUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
-                if (playerUri != null && MediaIdentity.same(playerUri, state.mediaUri)) {
+                if (SubtitleAttachTargetPolicy.isActiveTarget(state.mediaUri, playerUri)) {
                     playbackError = state.message
                 }
             }

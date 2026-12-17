@@ -202,3 +202,17 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `8f0ace2e3f4bb6de93dda95a3224331eda36e81d450a226b6d2750faa9f9d31e`, debug-signed
   (`CN=Android Debug`). No physical-device QA was performed; vault/app-lock/PiP/gesture and
   provider-failure paths remain device QA pending.
+
+## OS 4.1 Part 2: subtitle workflow and in-player tools (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Ledger: `docs/OS4.1-PART2-SUBTITLE-TOOLS-AUDIT-2026-12-17.md`.
+- Async subtitle attach is gated by `feature/player/SubtitleAttachTargetPolicy.kt`. The live player
+  identity is re-read **after** the IO, immediately before `startPlayback`, so a media switch during
+  generation or import can never restart the old video or attach a subtitle to the wrong item.
+- Transcription progress is per-media: `studio/asr/TranscriptionPresentationPolicy.kt` keeps a
+  single-slot service honest. A job for video A is shown as "another video is transcribing" under
+  video B, never as B's progress.
+- Remote vision responses are bounded by `studio/vision/BoundedHttpBody.kt` (1 MiB body, 8k answer).
+- Studio is the **management** hub (models, vault, backup, storage, plugins, advanced engines).
+  Playback-time tools live only behind the single floating chevron. `ui/studio/StudioCapabilityInventory.kt`
+  records the action-to-home mapping and is enforced by `OsCapabilityInventoryTest`.

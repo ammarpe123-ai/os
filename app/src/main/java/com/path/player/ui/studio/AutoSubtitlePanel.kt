@@ -54,6 +54,7 @@ import com.path.player.studio.asr.AsrEnginePreference
 import com.path.player.studio.asr.AsrEngineRegistry
 import com.path.player.studio.asr.AsrLanguagePolicy
 import com.path.player.studio.asr.TranscriptionCheckpointStore
+import com.path.player.studio.asr.TranscriptionPresentationPolicy
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
@@ -106,6 +107,9 @@ internal fun AutoSubtitlePanel(
     val transcriptionState by TranscriptionService.state.collectAsState()
     val running = transcriptionState as? TranscriptionUiState.Running
     val isTranscribing = running != null
+    val runningForThisVideo = running != null &&
+        TranscriptionPresentationPolicy.belongsToCurrentMedia(running.mediaUri, selectedVideo?.uri)
+    val otherVideoTranscribing = running != null && !runningForThisVideo
     val vaultMedia = selectedVideo?.uri?.let(MediaIdentity::isVault) == true
 
     val definition = LocalModelCatalog.definition(selectedModelId)
@@ -566,8 +570,9 @@ internal fun AutoSubtitlePanel(
                 ) {
                     Text(
                         when {
-                            isTranscribing && targetLanguageTag != null -> "در حال رونویسی و ترجمه…"
-                            isTranscribing -> "در حال رونویسی…"
+                            otherVideoTranscribing -> "ویدیوی دیگری در حال رونویسی است"
+                            runningForThisVideo && targetLanguageTag != null -> "در حال رونویسی و ترجمه…"
+                            runningForThisVideo -> "در حال رونویسی…"
                             checkpointExists -> "ادامهٔ رونویسی"
                             targetLanguageTag != null ->
                                 "ساخت زیرنویس ${targetLanguageName.orEmpty()}"
@@ -582,7 +587,7 @@ internal fun AutoSubtitlePanel(
                     ) { Text("از ابتدا") }
                 }
             }
-            if (isTranscribing) {
+            if (runningForThisVideo) {
                 val percent = ((running?.progress ?: 0f) * 100f).toInt().coerceIn(0, 100)
                 Text(
                     "$percent٪ • ${running?.words ?: 0} کلمه • در سرویس پیش‌زمینه ادامه می‌یابد",
@@ -592,6 +597,16 @@ internal fun AutoSubtitlePanel(
                 OsProgressBar(fraction = running?.progress ?: 0f)
                 OutlinedButton(onClick = { TranscriptionService.cancel(context) }) {
                     Text("لغو رونویسی", color = OsPalette.error)
+                }
+            } else if (otherVideoTranscribing) {
+                Text(
+                    "یک رونویسی برای ویدیوی دیگری در حال اجراست و پیشرفت آن به این ویدیو مربوط نیست. " +
+                        "پس از پایان می‌توانی برای این ویدیو شروع کنی.",
+                    color = OsPalette.warning,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = { TranscriptionService.cancel(context) }) {
+                    Text("لغو رونویسی ویدیوی دیگر", color = OsPalette.error)
                 }
             }
         }

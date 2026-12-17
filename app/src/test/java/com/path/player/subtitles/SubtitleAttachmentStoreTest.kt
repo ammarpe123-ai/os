@@ -319,4 +319,27 @@ class SubtitleAttachmentStoreTest {
         assertEquals("fa", reloaded!!.languageTag)
         assertEquals(2, SubtitleStudioEditor.parseSrt(reloaded.file.readText()).size)
     }
+
+    @Test
+    fun `a generated subtitle never leaks to another media and a failed save leaves it intact`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val mediaA = "content://media/external/video/1"
+        val mediaB = "content://media/external/video/2"
+        val savedA = store.saveCues(mediaA, listOf(SubtitleCue(0L, 1_000L, "ویدیوی یک")))
+
+        assertNull(store.load(mediaB))
+        assertEquals(savedA.file, store.load(mediaA)?.file)
+
+        index.failSaves = true
+        assertTrue(
+            runCatching { store.saveCues(mediaB, listOf(SubtitleCue(0L, 1_000L, "ویدیوی دو"))) }.isFailure
+        )
+        index.failSaves = false
+
+        // Media B's failed write must not create or corrupt anything for A.
+        assertNull(store.load(mediaB))
+        assertEquals(savedA.file, store.load(mediaA)?.file)
+        assertTrue(savedA.file.readText().contains("ویدیوی یک"))
+    }
 }

@@ -327,8 +327,8 @@ private fun StudioHub(
     ) {
         item {
             OsScreenHeader(
-                title = "استودیو OS ۴٫۰",
-                subtitle = "ابزارهای آفلاین روی همین دستگاه"
+                title = "مدیریت OS ۴٫۱",
+                subtitle = "مدل، کتابخانه و امنیت؛ ابزارهای پخش از دکمهٔ شناور درون پخش‌کننده در دسترس‌اند."
             )
         }
         item {
@@ -361,7 +361,7 @@ private fun StudioHub(
                 }
             }
         }
-        item { OsSectionHeader("ابزارهای اصلی", eyebrow = "ابزارها") }
+        item { OsSectionHeader("مدیریت اصلی", eyebrow = "مدیریت") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(

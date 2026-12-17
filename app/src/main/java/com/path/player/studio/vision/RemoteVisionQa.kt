@@ -79,12 +79,15 @@ class HttpRemoteVisionProvider(
             connection.outputStream.use { it.write(payload) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.use { it.readBytes() } ?: ByteArray(0)
+            val body = stream?.use { BoundedHttpBody.read(it) } ?: ByteArray(0)
             if (status !in 200..299) {
                 throw IOException("سرویس بینایی پاسخ HTTP $status داد.")
             }
-            val answer = JSONObject(body.toString(StandardCharsets.UTF_8)).optString("answer")
+            val answer = JSONObject(body.toString(StandardCharsets.UTF_8)).optString("answer").trim()
             if (answer.isBlank()) throw IOException("پاسخ سرویس بینایی خالی بود.")
+            if (answer.length > MAX_ANSWER_CHARACTERS) {
+                throw IOException("پاسخ سرویس بینایی بیش از حد بلند است و رد شد.")
+            }
             return answer
         } finally {
             connection.disconnect()
@@ -95,5 +98,9 @@ class HttpRemoteVisionProvider(
         val output = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 80, output)
         return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private companion object {
+        const val MAX_ANSWER_CHARACTERS = 8_000
     }
 }
