@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Subtitles
@@ -55,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +105,10 @@ import com.path.player.services.OsSpeechRecognitionPanel
 import com.path.player.services.OsSubtitleTranslationPanel
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsFilterChip
+import com.path.player.ui.components.OsInputField
+import com.path.player.ui.aurora2.AuroraSettingsModel
+import com.path.player.ui.aurora2.AuroraSettingsSection
+import com.path.player.ui.components.AuroraPageHeader
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
@@ -110,7 +117,6 @@ import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsSegmentedControl
 import com.path.player.ui.components.OsSettingRow
 import com.path.player.ui.components.OsStatusPill
-import com.path.player.ui.components.OsTopBar
 
 private val playbackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f)
 
@@ -149,7 +155,10 @@ internal fun SettingsScreen(
 ) {
     var onlineExpanded by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
     val density = LocalOsDensity.current
+    fun visible(section: AuroraSettingsSection): Boolean =
+        AuroraSettingsModel.matches(settingsQuery, section)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -162,9 +171,38 @@ internal fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(OsDimens.cardGap(density))
     ) {
         item {
-            OsTopBar(title = "تنظیمات", subtitle = "شخصی‌سازی ظاهر، پخش و حریم خصوصی")
+            AuroraPageHeader(
+                eyebrow = "AURORA SETTINGS",
+                title = "تنظیمات",
+                subtitle = "ظاهر، پخش، زیرنویس و حریم خصوصی — همه روی همین دستگاه"
+            )
+        }
+        item {
+            OsInputField(
+                value = settingsQuery,
+                onValueChange = { settingsQuery = it },
+                placeholder = "جست‌وجو در تنظیمات",
+                leadingIcon = Icons.Outlined.Search,
+                trailing = if (settingsQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { settingsQuery = "" }) {
+                            Icon(Icons.Outlined.Clear, contentDescription = "پاک‌کردن جست‌وجو", tint = OsPalette.textMuted)
+                        }
+                    }
+                } else null
+            )
+        }
+        if (!AuroraSettingsModel.hasResults(settingsQuery)) {
+            item {
+                Text(
+                    "بخشی با «$settingsQuery» پیدا نشد. عبارت دیگری امتحان کن.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
 
+        if (visible(AuroraSettingsSection.EXPERIENCE)) {
         item { OsSectionHeader("حالت تجربه", eyebrow = "تجربه") }
         item {
             OsSectionCard(
@@ -186,6 +224,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (visible(AuroraSettingsSection.APPEARANCE)) {
         item { OsSectionHeader("شخصی‌سازی", eyebrow = "ظاهر") }
         item {
             OsSectionCard(
@@ -252,6 +292,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (visible(AuroraSettingsSection.SUBTITLES)) {
         item { OsSectionHeader("ظاهر زیرنویس", eyebrow = "زیرنویس") }
         item {
             SubtitleAppearanceSettings(
@@ -261,6 +303,8 @@ internal fun SettingsScreen(
             )
         }
 
+        }
+        if (visible(AuroraSettingsSection.PLAYBACK)) {
         item { OsSectionHeader("پخش", eyebrow = "پخش") }
         item {
             OsSectionCard(
@@ -339,6 +383,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (visible(AuroraSettingsSection.LIBRARY)) {
         item { OsSectionHeader("کتابخانه و حافظه", eyebrow = "کتابخانه") }
         item {
             OsSectionCard(
@@ -390,6 +436,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (visible(AuroraSettingsSection.ONLINE)) {
         if (OsExperiencePolicy.showsAdvancedSettings(experienceMode)) {
         item {
             ExpandableHeader(
@@ -429,6 +477,8 @@ internal fun SettingsScreen(
         }
         }
 
+        }
+        if (visible(AuroraSettingsSection.DIAGNOSTICS)) {
         if (OsExperiencePolicy.showsDiagnostics(experienceMode)) {
         item {
             ExpandableHeader(
@@ -449,6 +499,8 @@ internal fun SettingsScreen(
         }
         }
 
+        }
+        if (visible(AuroraSettingsSection.SECURITY)) {
         item { OsSectionHeader("امنیت و قفل", eyebrow = "امنیت") }
         item {
             val context = LocalContext.current
@@ -543,6 +595,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (visible(AuroraSettingsSection.ABOUT)) {
         item { OsSectionHeader("دربارهٔ OS", eyebrow = "درباره") }
         item {
             OsSectionCard(
@@ -568,6 +622,7 @@ internal fun SettingsScreen(
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )
+        }
         }
     }
 }

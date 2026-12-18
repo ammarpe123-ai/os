@@ -47,6 +47,8 @@ import com.path.player.os4.OsExperienceMode
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.ui.studio.StudioActions
 import com.path.player.ui.studio.StudioScreen
+import com.path.player.ui.aurora2.AuroraNavLayout
+import com.path.player.ui.aurora2.AuroraNavigationModel
 
 internal data class PlayerActions(
     val onBack: () -> Unit,
@@ -152,7 +154,7 @@ internal fun OsAppShell(
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val expanded = OsLayoutMetrics.isExpandedWidth(maxWidth.value.toInt())
+        val expanded = AuroraNavigationModel.layoutFor(maxWidth.value.toInt()) == AuroraNavLayout.RAIL
         if (!showChrome) {
             OsAmbientBackground(modifier = Modifier.fillMaxSize()) {
                 OsDestinationContent(
@@ -272,7 +274,8 @@ internal fun OsAppShell(
                 moreOpen = false
                 libraryActions.onOpenHistory()
             },
-            experienceMode = experienceMode
+            experienceMode = experienceMode,
+            historyAvailable = state.history.isNotEmpty()
         )
     }
 }

@@ -68,7 +68,17 @@ data class OsColors(
     val scrim: Color,
     val metallic: Color,
     val ambientPrimary: Color,
-    val ambientSecondary: Color
+    val ambientSecondary: Color,
+    /** Icy-blue companion used for gradients and technical highlights. */
+    val auroraIce: Color,
+    /** Soft-violet companion used for depth washes and secondary emphasis. */
+    val auroraViolet: Color,
+    /** Low-alpha halo behind accent elements; never a permanent glow on text. */
+    val accentGlow: Color,
+    /** Scrim laid over media surfaces so chrome stays legible. */
+    val mediaScrim: Color,
+    /** Content color that sits on [mediaScrim] or on top of video. */
+    val textOnMedia: Color
 )
 
 private data class AccentSet(
@@ -106,14 +116,14 @@ fun osColors(isDark: Boolean, accent: OsAccent): OsColors {
     return if (isDark) {
         OsColors(
             isDark = true,
-            background = Color(0xFF0B1018),
-            backgroundGlow = Color(0xFF141D2C),
-            surface = Color(0xFF101724),
-            surfaceRaised = Color(0xFF182332),
-            surfaceElevated = Color(0xFF1F2C3F),
-            surfaceSunken = Color(0xFF080C13),
-            card = Color(0xFF141C2A),
-            glassSurface = Color(0xB3182332),
+            background = Color(0xFF070B12),
+            backgroundGlow = Color(0xFF101827),
+            surface = Color(0xFF0C1320),
+            surfaceRaised = Color(0xFF141E2D),
+            surfaceElevated = Color(0xFF1B283A),
+            surfaceSunken = Color(0xFF050810),
+            card = Color(0xFF101827),
+            glassSurface = Color(0xB3141E2D),
             glassBorder = Color(0x40A9B7CB),
             edgeHighlight = Color(0x2EFFFFFF),
             textPrimary = Color(0xFFE5EAF2),
@@ -131,25 +141,30 @@ fun osColors(isDark: Boolean, accent: OsAccent): OsColors {
             successContainer = Color(0xFF12301F),
             warningContainer = Color(0xFF33260F),
             errorContainer = Color(0xFF3A161C),
-            divider = Color(0xFF243044),
-            border = Color(0xFF28374D),
+            divider = Color(0xFF202C3E),
+            border = Color(0xFF26364B),
             focus = Color(0xFF9DB8FF),
             disabledSurface = Color(0xFF1A2230),
             disabledContent = Color(0xFF5B6A80),
-            scrim = Color(0xD9080C13),
+            scrim = Color(0xE6050810),
             metallic = Color(0xFF9AA9BE),
-            ambientPrimary = Color(0x33789BFF),
-            ambientSecondary = Color(0x26A18CEB)
+            ambientPrimary = Color(0x3D6FA8FF),
+            ambientSecondary = Color(0x2E9C86F5),
+            auroraIce = Color(0xFF8FB6FF),
+            auroraViolet = Color(0xFFB9A7FF),
+            accentGlow = Color(0x4D789BFF),
+            mediaScrim = Color(0xE6050810),
+            textOnMedia = Color(0xFFF4F7FC)
         )
     } else {
         OsColors(
             isDark = false,
-            background = Color(0xFFF3F6FB),
-            backgroundGlow = Color(0xFFE6EDF9),
+            background = Color(0xFFF1F5FB),
+            backgroundGlow = Color(0xFFE3EBF8),
             surface = Color(0xFFFFFFFF),
-            surfaceRaised = Color(0xFFEDF1F8),
-            surfaceElevated = Color(0xFFE3E9F3),
-            surfaceSunken = Color(0xFFE8EDF5),
+            surfaceRaised = Color(0xFFE9EFF7),
+            surfaceElevated = Color(0xFFDFE7F2),
+            surfaceSunken = Color(0xFFE6ECF5),
             card = Color(0xFFFFFFFF),
             glassSurface = Color(0xE6FFFFFF),
             glassBorder = Color(0x1F182332),
@@ -176,8 +191,13 @@ fun osColors(isDark: Boolean, accent: OsAccent): OsColors {
             disabledContent = Color(0xFF9AA6B6),
             scrim = Color(0x990A0F18),
             metallic = Color(0xFF6C7B8F),
-            ambientPrimary = Color(0x2E789BFF),
-            ambientSecondary = Color(0x24A18CEB)
+            ambientPrimary = Color(0x2A5B8DEF),
+            ambientSecondary = Color(0x249B7FEF),
+            auroraIce = Color(0xFF2F62E0),
+            auroraViolet = Color(0xFF6A50D6),
+            accentGlow = Color(0x26789BFF),
+            mediaScrim = Color(0xB30A0F18),
+            textOnMedia = Color(0xFFFFFFFF)
         )
     }
 }
@@ -226,6 +246,11 @@ object OsPalette {
     val metallic: Color @Composable get() = LocalOsColors.current.metallic
     val ambientPrimary: Color @Composable get() = LocalOsColors.current.ambientPrimary
     val ambientSecondary: Color @Composable get() = LocalOsColors.current.ambientSecondary
+    val auroraIce: Color @Composable get() = LocalOsColors.current.auroraIce
+    val auroraViolet: Color @Composable get() = LocalOsColors.current.auroraViolet
+    val accentGlow: Color @Composable get() = LocalOsColors.current.accentGlow
+    val mediaScrim: Color @Composable get() = LocalOsColors.current.mediaScrim
+    val textOnMedia: Color @Composable get() = LocalOsColors.current.textOnMedia
     val isDark: Boolean @Composable get() = LocalOsColors.current.isDark
 }
 

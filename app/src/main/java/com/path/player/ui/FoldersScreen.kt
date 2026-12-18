@@ -78,10 +78,10 @@ import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsLoadingCard
 import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsMediaListRow
+import com.path.player.ui.components.AuroraPageHeader
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsSelectionBar
 import com.path.player.ui.components.OsStatusPill
-import com.path.player.ui.components.OsTopBar
 import com.path.player.ui.components.formatFileSize
 import com.path.player.ui.components.progressFraction
 
@@ -202,10 +202,6 @@ internal fun FoldersScreen(
         contentPadding = PaddingValues(start = padding, end = padding, top = 14.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(gap)
     ) {
-        item {
-            OsTopBar(title = "پوشه‌ها و حافظه", subtitle = "دسترسی رسانه را شفاف و محدود نگه دار")
-        }
-
         item {
             OsSectionCard(
                 title = "کتابخانهٔ رسانهٔ دستگاه",
@@ -496,52 +492,35 @@ private fun FolderDetail(
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "بازگشت به پوشه‌ها", tint = OsPalette.textPrimary)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            folder.name,
-                            color = OsPalette.textPrimary,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}",
-                            color = OsPalette.textMuted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                AuroraPageHeader(
+                    eyebrow = "پوشه",
+                    title = folder.name,
+                    subtitle = buildString {
+                        append("${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}")
                         val location = listOfNotNull(
                             folder.path.takeIf { it != folder.name && it.isNotBlank() },
                             folder.volumeName?.takeIf { it != "external_primary" && it != "local" }
                         ).joinToString(" • ")
-                        if (location.isNotBlank()) {
-                            Text(
-                                location,
-                                color = OsPalette.textMuted,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        if (location.isNotBlank()) append("\n$location")
+                    },
+                    onBack = onBack,
+                    actions = {
+                        IconButton(onClick = onToggleSelectionMode) {
+                            Icon(
+                                Icons.Outlined.SelectAll,
+                                contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
+                                tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
+                            )
+                        }
+                        IconButton(onClick = onToggleView) {
+                            Icon(
+                                if (isListView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
+                                contentDescription = if (isListView) "نمای شبکه‌ای" else "نمای فهرست",
+                                tint = OsPalette.accent
                             )
                         }
                     }
-                    IconButton(onClick = onToggleSelectionMode) {
-                        Icon(
-                            Icons.Outlined.SelectAll,
-                            contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
-                            tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
-                        )
-                    }
-                    IconButton(onClick = onToggleView) {
-                        Icon(
-                            if (isListView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
-                            contentDescription = if (isListView) "نمای شبکه‌ای" else "نمای فهرست",
-                            tint = OsPalette.accent
-                        )
-                    }
-                }
+                )
             }
             if (selectionMode) {
                 item(span = { GridItemSpan(maxLineSpan) }) {

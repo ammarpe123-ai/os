@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,6 +76,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -107,6 +110,9 @@ import com.path.player.library.LibraryVideo
 import com.path.player.ui.studio.AutoSubtitlePanel
 import com.path.player.subtitles.SubtitleDelayPolicy
 import com.path.player.ui.components.MediaTechnicalInfoCard
+import com.path.player.ui.aurora2.AuroraPlayerCapabilities
+import com.path.player.ui.aurora2.AuroraPlayerChromeModel
+import com.path.player.ui.aurora2.AuroraPlayerToolId
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
@@ -206,6 +212,14 @@ internal fun PlayerScreen(
         controlsVisible = controlsVisible,
         controlsLocked = ui.controlsLocked
     )
+    val chrome = AuroraPlayerChromeModel.overlay(
+        controlsVisible = controlsVisible,
+        controlsLocked = ui.controlsLocked,
+        isFullscreen = ui.isFullscreen,
+        sheetOpen = sheet != PlayerSheetKind.NONE,
+        menuOpen = menuOpen,
+        hasSmartTimeline = !ui.smartTimeline.isEmpty
+    )
 
     if (pipMode) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
@@ -302,7 +316,7 @@ internal fun PlayerScreen(
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showOverlay,
+                    visible = chrome.showTopBar,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.TopCenter)
@@ -325,7 +339,7 @@ internal fun PlayerScreen(
                     )
                 }
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showOverlay,
+                    visible = chrome.showTransport,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomCenter)
@@ -360,7 +374,7 @@ internal fun PlayerScreen(
                         )
                     }
                 }
-                if (showOverlay) {
+                if (chrome.showTools) {
                     PlayerToolsChevron(
                         onClick = {
                             controlsVisible = true
@@ -373,9 +387,9 @@ internal fun PlayerScreen(
                 }
             }
 
-            androidx.compose.animation.AnimatedVisibility(visible = showOverlay) {
+            androidx.compose.animation.AnimatedVisibility(visible = chrome.showInfo) {
                 Column {
-                    if (!ui.smartTimeline.isEmpty) {
+                    if (chrome.showTimeline) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -487,8 +501,22 @@ private fun PlayerSheetHost(
 ) {
     when (sheet) {
         PlayerSheetKind.TOOLS -> PlayerSheet("ابزارهای پخش", { onSheetChange(PlayerSheetKind.NONE) }) {
+            val tools = AuroraPlayerChromeModel.tools(
+                AuroraPlayerCapabilities(
+                    hasMedia = ui.hasMedia,
+                    hasAudioTracks = ui.audioTracks.isNotEmpty(),
+                    hasSubtitleTracks = ui.subtitleTracks.isNotEmpty(),
+                    hasVideoFormat = ui.videoFormat != null,
+                    hasSmartTimeline = !ui.smartTimeline.isEmpty,
+                    queueSize = ui.queueSize,
+                    audioStudioAvailable = ui.equalizerAvailable || ui.bassBoostAvailable || ui.loudnessAvailable,
+                    sleepTimerAvailable = true,
+                    pipAvailable = ui.pipAvailable
+                )
+            )
+            fun tool(id: AuroraPlayerToolId) = tools.first { it.id == id }
             Text(
-                "همهٔ ابزارهای پخش در همین صفحه؛ برای ساخت زیرنویس، زبان و مدل را در بخش زیرنویس انتخاب کن.",
+                "هر ابزار فقط وقتی فعال است که رسانه یا دستگاه واقعاً پشتیبانی کند.",
                 color = OsPalette.textSecondary,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -496,13 +524,15 @@ private fun PlayerSheetHost(
                 PlayerToolTile(
                     icon = Icons.Outlined.Speed,
                     title = "سرعت پخش",
-                    subtitle = "پروفایل و ضریب",
+                    subtitle = tool(AuroraPlayerToolId.PLAYBACK).hint,
+                    enabled = tool(AuroraPlayerToolId.PLAYBACK).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.SPEED) }
                 PlayerToolTile(
                     icon = Icons.Outlined.Audiotrack,
                     title = "ترک‌ها",
-                    subtitle = "صدا و زیرنویس",
+                    subtitle = tool(AuroraPlayerToolId.AUDIO).hint,
+                    enabled = tool(AuroraPlayerToolId.AUDIO).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.TRACKS) }
             }
@@ -510,13 +540,15 @@ private fun PlayerSheetHost(
                 PlayerToolTile(
                     icon = Icons.Outlined.Subtitles,
                     title = "زیرنویس",
-                    subtitle = "ساخت، ظاهر و هماهنگی",
+                    subtitle = tool(AuroraPlayerToolId.SUBTITLE).hint,
+                    enabled = tool(AuroraPlayerToolId.SUBTITLE).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.SUBTITLES) }
                 PlayerToolTile(
                     icon = Icons.AutoMirrored.Outlined.VolumeUp,
                     title = "صدا",
-                    subtitle = "اکولایزر و تقویت",
+                    subtitle = tool(AuroraPlayerToolId.AUDIO_STUDIO).hint,
+                    enabled = tool(AuroraPlayerToolId.AUDIO_STUDIO).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.AUDIO) }
             }
@@ -524,13 +556,15 @@ private fun PlayerSheetHost(
                 PlayerToolTile(
                     icon = Icons.Outlined.Bedtime,
                     title = "تایمر خواب",
-                    subtitle = "توقف خودکار",
+                    subtitle = tool(AuroraPlayerToolId.SLEEP).hint,
+                    enabled = tool(AuroraPlayerToolId.SLEEP).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.SLEEP) }
                 PlayerToolTile(
                     icon = Icons.Outlined.Info,
                     title = "جزئیات",
-                    subtitle = "فرمت و پیش‌بررسی",
+                    subtitle = tool(AuroraPlayerToolId.TECHNICAL).hint,
+                    enabled = tool(AuroraPlayerToolId.TECHNICAL).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.DETAILS) }
             }
@@ -837,26 +871,43 @@ private fun PlayerToolTile(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick),
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { if (!enabled) disabled() },
         shape = MaterialTheme.shapes.small,
-        color = OsPalette.surface
+        color = if (enabled) OsPalette.surface else OsPalette.disabledSurface,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (enabled) OsPalette.border else OsPalette.divider
+        )
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = OsPalette.accent)
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (enabled) OsPalette.accent else OsPalette.disabledContent
+            )
             Spacer(Modifier.width(8.dp))
             Column {
-                Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    title,
+                    color = if (enabled) OsPalette.textPrimary else OsPalette.disabledContent,
+                    style = MaterialTheme.typography.labelLarge
+                )
                 Text(
                     subtitle,
-                    color = OsPalette.textMuted,
+                    color = if (enabled) OsPalette.textMuted else OsPalette.disabledContent,
                     style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

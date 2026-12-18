@@ -216,3 +216,24 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Studio is the **management** hub (models, vault, backup, storage, plugins, advanced engines).
   Playback-time tools live only behind the single floating chevron. `ui/studio/StudioCapabilityInventory.kt`
   records the action-to-home mapping and is enforced by `OsCapabilityInventoryTest`.
+
+## AURORA UI 2.0 (2026-12-18)
+
+- Presentation-only redesign on the OS 4.1 branch. No package, version, schema, engine or
+  capability changes.
+- Tokens: `OsColors.auroraIce` / `auroraViolet`; brushes `auroraIceVioletBrush`,
+  `auroraHeroBrush`, `auroraMediaScrimBrush` in `designsystem/AuroraSurfaces.kt`.
+- Shared UI: `ui/components/Aurora2Components.kt` (`AuroraPageHeader`, `AuroraHeroCard`,
+  `AuroraStatStrip`, `AuroraEmptyState`, `AuroraNotice`, ...). Prefer these over one-off
+  headers so RTL and contrast stay consistent.
+- Pure models: `ui/aurora2/{AuroraHomeModel,AuroraLibraryModel,AuroraPlayerChromeModel,
+  AuroraSettingsModel,AuroraNavigationModel}.kt`; tests in `app/src/test/.../ui/aurora2/`.
+- Home sections render only from real data; smart collections are deterministic
+  (resume/recent/series/unseen) and never invent URIs.
+- Library header lives in `LibraryHubScreen`; `LibraryScreen` owns search/filter/sort/
+  selection. Folder detail keeps volume + relative-path semantics.
+- Player overlay and tools are driven by `AuroraPlayerChromeModel`; unavailable tools are
+  disabled with a reason.
+- Settings has Persian section search; navigation switches to a rail at the shared
+  breakpoint and lists history in “more” only when history exists.
+- Report: `docs/OS4.2-AURORA-UI-2.0-2026-12-18.md`. Device/emulator QA still pending.

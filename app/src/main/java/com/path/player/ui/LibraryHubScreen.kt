@@ -2,7 +2,6 @@ package com.path.player.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,8 +16,10 @@ import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsDimens
 import com.path.player.library.LibraryVideo
+import com.path.player.designsystem.OsNumbers
+import com.path.player.ui.components.AuroraPageHeader
 import com.path.player.ui.components.OsErrorCard
-import com.path.player.ui.components.OsFilterChip
+import com.path.player.ui.components.OsSegmentedControl
 
 internal enum class LibraryHubMode(val label: String) {
     FOLDERS("پوشه‌ها"),
@@ -48,27 +49,31 @@ internal fun LibraryHubScreen(
     var mode by rememberSaveable { mutableStateOf(LibraryHubMode.FOLDERS) }
     val density = LocalOsDensity.current
     val padding = OsDimens.screenPadding(density)
+    val folderCount = FolderBrowseModel.group(state.videos, appearance.showHiddenFolders).size
     Column(modifier = modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = padding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AuroraPageHeader(
+                eyebrow = "AURORA LIBRARY",
+                title = "کتابخانه",
+                subtitle = if (state.videos.isNotEmpty()) {
+                    "${OsNumbers.count(state.videos.size)} ویدیو • ${OsNumbers.count(folderCount)} پوشه • ${OsNumbers.count(state.favorites.size)} علاقه‌مندی"
+                } else {
+                    "پوشه‌ها اول؛ فهرست کامل همیشه یک ضربه دورتر است."
+                }
+            )
+            OsSegmentedControl(
+                options = LibraryHubMode.entries,
+                selected = mode,
+                label = { it.label },
+                onSelect = { mode = it }
+            )
+        }
         if (state.historyRecoveryAvailable) {
             OsErrorCard(
                 message = "تاریخچهٔ پخش قابل خواندن نبود و نسخهٔ خام آن برای بازیابی نگه داشته شد. " +
                     "فهرست جدید جای آن را گرفته است؛ پیش از پاک‌کردن داده‌های برنامه، از پشتیبان‌گیری استفاده کن.",
                 modifier = Modifier.padding(horizontal = padding, vertical = 6.dp)
             )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = padding, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            LibraryHubMode.entries.forEach { entry ->
-                OsFilterChip(
-                    text = entry.label,
-                    selected = mode == entry,
-                    onClick = { mode = entry }
-                )
-            }
         }
         when (mode) {
             LibraryHubMode.FOLDERS -> FoldersScreen(

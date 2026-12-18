@@ -61,6 +61,8 @@ import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.os4.OsExperienceMode
+import com.path.player.ui.aurora2.AuroraNavigationModel
+import com.path.player.designsystem.auroraIceVioletBrush
 
 internal enum class OsMainDestination(
     val label: String,
@@ -199,7 +201,24 @@ internal fun OsNavigationRail(
                 )
             },
         containerColor = OsPalette.surface.copy(alpha = 0.97f),
-        contentColor = OsPalette.textSecondary
+        contentColor = OsPalette.textSecondary,
+        header = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 14.dp, bottom = 10.dp)
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(OsPalette.accentContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "OS",
+                    color = OsPalette.accent,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Black
+                )
+            }
+        }
     ) {
         OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
             NavigationRailItem(
@@ -250,7 +269,8 @@ internal fun OsMoreSheet(
     onDismiss: () -> Unit,
     onSelect: (OsMainDestination) -> Unit,
     onOpenHistory: () -> Unit,
-    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
+    historyAvailable: Boolean = true
 ) {
     val motion = LocalOsMotion.current
     AnimatedVisibility(
@@ -301,18 +321,17 @@ internal fun OsMoreSheet(
                             }
                         }
                         Spacer(Modifier.height(4.dp))
-                        OsNavigationModel.overflowFor(experienceMode).forEach { destination ->
+                        AuroraNavigationModel.overflowRows(experienceMode, historyAvailable).forEach { row ->
                             OsMoreRow(
-                                icon = destination.icon,
-                                label = destination.label,
-                                onClick = { onSelect(destination) }
+                                icon = row.destination?.icon ?: Icons.Outlined.History,
+                                label = row.label,
+                                hint = row.hint,
+                                onClick = {
+                                    if (row.isHistory) onOpenHistory()
+                                    else row.destination?.let(onSelect)
+                                }
                             )
                         }
-                        OsMoreRow(
-                            icon = Icons.Outlined.History,
-                            label = "تاریخچهٔ تماشا",
-                            onClick = onOpenHistory
-                        )
                     }
                 }
             }
@@ -321,7 +340,7 @@ internal fun OsMoreSheet(
 }
 
 @Composable
-private fun OsMoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun OsMoreRow(icon: ImageVector, label: String, hint: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -333,17 +352,22 @@ private fun OsMoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
-            modifier = Modifier.size(38.dp).clip(CircleShape).background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(OsPalette.accent, OsPalette.accentSecondary)
-                )
-            ),
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(auroraIceVioletBrush()),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(20.dp))
         }
-        Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.weight(1f))
-        Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium)
+            if (hint.isNotBlank()) {
+                Text(
+                    hint,
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

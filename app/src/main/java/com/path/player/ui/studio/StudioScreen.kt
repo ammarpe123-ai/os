@@ -90,7 +90,6 @@ import com.path.player.ui.PlayerUiState
 import com.path.player.ui.components.OsScreenHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
-import com.path.player.ui.components.OsTopBar
 
 internal enum class StudioPage {
     HOME,
@@ -326,7 +325,8 @@ private fun StudioHub(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            OsScreenHeader(
+            com.path.player.ui.components.AuroraPageHeader(
+                eyebrow = "AURORA STUDIO",
                 title = "مدیریت OS ۴٫۱",
                 subtitle = "مدل، کتابخانه و امنیت؛ ابزارهای پخش از دکمهٔ شناور درون پخش‌کننده در دسترس‌اند."
             )
@@ -627,7 +627,8 @@ internal fun StudioSubHeader(
     onBack: () -> Unit,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    OsTopBar(
+    com.path.player.ui.components.AuroraPageHeader(
+        eyebrow = "AURORA STUDIO",
         title = title,
         subtitle = subtitle,
         onBack = onBack,
