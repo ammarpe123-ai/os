@@ -102,7 +102,17 @@ internal fun HomeScreen(
     val padding = OsDimens.screenPadding(density)
     val gap = OsDimens.cardGap(density)
 
-    val latestHistory = state.history.firstOrNull()
+    val latestHistory = remember(state.history) {
+        state.history.firstOrNull { entry ->
+            val fraction = progressFraction(entry.lastPositionMs, entry.durationMs)
+            fraction in 0f..0.98f
+        } ?: state.history.firstOrNull()
+    }
+    val resumeIsComplete = remember(latestHistory) {
+        latestHistory?.let { entry ->
+            progressFraction(entry.lastPositionMs, entry.durationMs) >= 0.98f
+        } == true
+    }
     val latestVideo = remember(latestHistory, state.videos) {
         latestHistory?.let { entry -> state.videos.firstOrNull { it.uri == entry.uri } }
     }

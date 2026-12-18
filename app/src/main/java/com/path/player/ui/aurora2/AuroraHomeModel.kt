@@ -66,7 +66,8 @@ internal data class AuroraHomeSnapshot(
     val activeProgress: Float = 0f,
     val resumeTitle: String = "",
     val resumeSubtitle: String = "",
-    val resumeProgress: Float = 0f
+    val resumeProgress: Float = 0f,
+    val resumeIsComplete: Boolean = false
 )
 
 /**
@@ -163,7 +164,7 @@ internal object AuroraHomeModel {
             title = snapshot.resumeTitle,
             subtitle = snapshot.resumeSubtitle,
             progress = snapshot.resumeProgress.coerceIn(0f, 1f),
-            primaryLabel = "ادامه"
+            primaryLabel = if (snapshot.resumeIsComplete) "تماشای دوباره" else "ادامه"
         )
         else -> AuroraHero(
             mode = AuroraHeroMode.EMPTY,
@@ -184,10 +185,11 @@ internal object AuroraHomeModel {
         historyUris: Set<String>,
         favoriteUris: Set<String>,
         nowMillis: Long,
-        limit: Int = 3
+        limit: Int = 3,
+        resumeUris: Set<String> = historyUris
     ): List<AuroraCollection> {
         if (videos.isEmpty() || limit <= 0) return emptyList()
-        val resume = videos.filter { it.uri in historyUris && it.uri !in favoriteUris }
+        val resume = videos.filter { it.uri in resumeUris && it.uri !in favoriteUris }
         val unseen = videos.filter { it.uri !in historyUris }
         val recent = videos.filter { video ->
             nowMillis > 0L && video.lastModified > 0L &&

@@ -114,7 +114,7 @@ Commands run from `/workspace/project/os` with JDK 17 and Android SDK 35:
 
 Results (2026-12-18):
 
-- `:app:testDebugUnitTest`: **1045 tests, 0 failures, 0 errors, 0 skipped**.
+- `:app:testDebugUnitTest`: **1047 tests, 0 failures, 0 errors, 0 skipped**.
 - `:app:lintDebug`: **BUILD SUCCESSFUL**, 0 errors, 86 warnings, 15 hints. No new
   warning was reported in the AURORA 2.0 files; the only touched-file hint is the
   pre-existing `AutoboxingStateCreation` hint in `PlayerScreen.kt`.
@@ -133,7 +133,7 @@ remain device QA items.
 - ABIs: `arm64-v8a`, `armeabi-v7a`
 - Signature: debug (`CN=Android Debug`), signer SHA-256
   `ec9a16b3523f9738b09b76939af703d36bd1f1a930c33acff05fe88d9e8042b7`
-- APK SHA-256: `608d962d6f0b79d1e524abd8bd4e74d394ac9b67c2ab39680237feb8f6a7036c`
+- APK SHA-256: `b348a779f652d282a201e1ae5940ccd96d65521bb144e46c9042733a3ad2d23b`
 - Size: `179804253` bytes (171.5 MiB)
 - Metadata: `artifacts/apk-metadata.txt`
 - Download (while the sandbox HTTP server is running):

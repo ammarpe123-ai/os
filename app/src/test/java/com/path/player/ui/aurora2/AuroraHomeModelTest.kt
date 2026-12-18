@@ -94,6 +94,29 @@ class AuroraHomeModelTest {
     }
 
     @Test
+    fun `completed history is offered as a rewatch, not a resume`() {
+        val hero = AuroraHomeModel.hero(snapshot(history = 1).copy(resumeIsComplete = true))
+
+        assertEquals(AuroraHeroMode.RESUME, hero.mode)
+        assertEquals("تماشای دوباره", hero.primaryLabel)
+    }
+
+    @Test
+    fun `resume collection excludes completed history`() {
+        val videos = listOf(video("done"), video("paused"))
+        val collections = AuroraHomeModel.collections(
+            videos = videos,
+            historyUris = setOf("done", "paused"),
+            favoriteUris = emptySet(),
+            nowMillis = 0L,
+            resumeUris = setOf("paused")
+        )
+
+        val resume = collections.first { it.id == "resume" }
+        assertEquals(listOf("paused"), resume.videoUris)
+    }
+
+    @Test
     fun `collections are derived from real media and never invent uris`() {
         val now = 1_700_000_000_000L
         val videos = listOf(
