@@ -122,10 +122,12 @@ class LocalSyncHost(
 
     private fun serve(socket: Socket) {
         socket.tcpNoDelay = true
-        socket.soTimeout = readTimeoutMs
+        // A peer that starts a handshake and stalls cannot hold the single accept worker forever.
+        socket.soTimeout = minOf(readTimeoutMs, HANDSHAKE_TIMEOUT_MS)
         activeSocket = socket
         try {
             val (channel, _) = SyncHandshake.host(socket, secret, deviceId, deviceName)
+            socket.soTimeout = readTimeoutMs
             val input = socket.getInputStream()
             val output = socket.getOutputStream()
             SyncFraming.write(output, channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState()))))
@@ -140,27 +142,49 @@ class LocalSyncHost(
                 } catch (error: SecurityException) {
                     break
                 }
-                val message = runCatching { SyncProtocol.decode(opened) }.getOrNull() ?: continue
+                val message = try {
+                    SyncProtocol.decode(opened)
+                } catch (failure: IllegalArgumentException) {
+                    sendError(output, channel, failure.message ?: "Malformed sync message.")
+                    continue
+                }
                 when (message.type) {
                     SyncProtocol.MessageType.COMMAND -> {
-                        val command = runCatching { SyncProtocol.parseCommand(message) }.getOrNull()
-                        if (command != null) {
-                            runCatching { onCommand(command) }
-                            SyncFraming.write(
-                                output,
-                                channel.seal(SyncProtocol.encode(SyncProtocol.ack(command.type.wire)))
-                            )
+                        val command = try {
+                            SyncProtocol.parseCommand(message)
+                        } catch (failure: IllegalArgumentException) {
+                            sendError(output, channel, failure.message ?: "Invalid remote command.")
+                            continue
                         }
+                        try {
+                            onCommand(command)
+                        } catch (failure: Exception) {
+                            // Never acknowledge a command that was not applied.
+                            sendError(output, channel, failure.message ?: "Remote command failed.")
+                            continue
+                        }
+                        SyncFraming.write(
+                            output,
+                            channel.seal(SyncProtocol.encode(SyncProtocol.ack(command.type.wire)))
+                        )
                     }
                     SyncProtocol.MessageType.STATE -> {
-                        val snapshot = runCatching { SyncProtocol.parseState(message) }.getOrNull()
-                        if (snapshot != null) {
-                            runCatching { onState(snapshot) }
-                            SyncFraming.write(
-                                output,
-                                channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState())))
-                            )
+                        val snapshot = try {
+                            SyncProtocol.parseState(message)
+                        } catch (failure: IllegalArgumentException) {
+                            sendError(output, channel, failure.message ?: "Invalid state update.")
+                            continue
                         }
+                        try {
+                            onState(snapshot)
+                        } catch (failure: Exception) {
+                            sendError(output, channel, failure.message ?: "State update failed.")
+                            continue
+                        }
+                        SyncFraming.write(
+                            output,
+                            channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState())))
+                        )
                     }
                     SyncProtocol.MessageType.REVOKE -> {
                         running.set(false)
@@ -171,6 +195,12 @@ class LocalSyncHost(
             }
         } finally {
             if (activeSocket === socket) activeSocket = null
+        }
+    }
+
+    private fun sendError(output: OutputStream, channel: SecureChannel, reason: String) {
+        runCatching {
+            SyncFraming.write(output, channel.seal(SyncProtocol.encode(SyncProtocol.error(reason))))
         }
     }
 
@@ -186,6 +216,7 @@ class LocalSyncHost(
 
     companion object {
         const val DEFAULT_READ_TIMEOUT_MS = 30_000
+        const val HANDSHAKE_TIMEOUT_MS = 10_000
     }
 }
 

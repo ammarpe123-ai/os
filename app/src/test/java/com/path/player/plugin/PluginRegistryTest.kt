@@ -146,4 +146,31 @@ class PluginRegistryTest {
         }
         assertTrue(failed)
     }
+
+    @Test
+    fun `a stored invalid signature is reported and preserved on mutation`() {
+        val file = File.createTempFile("plugins", ".json")
+        try {
+            val keyPair = testKeyPair()
+            val publicKey = PluginSignature.encode(keyPair.public)
+            val registry = PluginRegistry(file, setOf(publicKey))
+            val installed = registry.install(
+                manifestBytes(),
+                PluginSignature.sign(manifestBytes(), keyPair.private),
+                publicKey
+            )
+            val original = file.readText()
+            val tamperedText = original.replace(installed.signatureBase64, "AAAA")
+            file.writeText(tamperedText)
+            val tampered = PluginRegistry(file, setOf(publicKey))
+            assertTrue(tampered.installed().isEmpty())
+            assertNotNull(tampered.loadError())
+            assertThrows(IOException::class.java) {
+                tampered.remove(installed.manifest.id)
+            }
+            assertEquals(tamperedText, file.readText())
+        } finally {
+            file.delete()
+        }
+    }
 }

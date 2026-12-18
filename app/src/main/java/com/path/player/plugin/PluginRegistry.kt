@@ -103,6 +103,9 @@ class PluginRegistry(
 
     private fun loadStrict(): List<InstalledPlugin> {
         if (!file.isFile) return emptyList()
+        if (file.length() > MAX_REGISTRY_BYTES) {
+            throw IOException("فایل افزونه‌ها بیش از حد بزرگ است.")
+        }
         val raw = try {
             file.readText()
         } catch (failure: Throwable) {
@@ -124,8 +127,13 @@ class PluginRegistry(
             if (manifestJson.isBlank() || signature.isBlank() || publicKey.isBlank()) {
                 throw IOException("فایل افزونه‌ها یک ورودی ناقص دارد.")
             }
-            if (publicKey !in trustedPublicKeys) continue
-            if (!PluginSignature.verify(manifestJson.toByteArray(), signature, publicKey)) continue
+            if (publicKey !in trustedPublicKeys) {
+                // Never silently drop a revoked/untrusted record on the next mutation.
+                throw IOException("فایل افزونه‌ها یک کلید مورد اعتماد ندارد؛ رکورد حفظ می‌شود.")
+            }
+            if (!PluginSignature.verify(manifestJson.toByteArray(), signature, publicKey)) {
+                throw IOException("امضای یکی از افزونه‌های ذخیره‌شده معتبر نیست؛ رکورد حفظ می‌شود.")
+            }
             val manifest = runCatching { PluginManifest.parse(manifestJson.toByteArray()) }.getOrNull()
                 ?: throw IOException("فایل افزونه‌ها یک مانیفست نامعتبر دارد.")
             result += InstalledPlugin(
@@ -142,6 +150,7 @@ class PluginRegistry(
     }
 
     private fun persist(plugins: List<InstalledPlugin>) {
+        require(plugins.size <= MAX_PLUGINS) { "تعداد افزونه‌های نصب‌شده بیش از حد مجاز است." }
         val array = JSONArray()
         plugins.forEach { plugin ->
             array.put(
@@ -156,4 +165,8 @@ class PluginRegistry(
         AtomicFileWriter.writeText(file, array.toString())
     }
 
+    private companion object {
+        const val MAX_REGISTRY_BYTES = 4L * 1024L * 1024L
+        const val MAX_PLUGINS = 500
+    }
 }

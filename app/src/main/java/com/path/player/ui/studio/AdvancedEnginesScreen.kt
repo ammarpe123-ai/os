@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import com.path.player.designsystem.OsPalette
 import com.path.player.feature.player.HdrToneMappingPolicy
 import com.path.player.library.LibraryVideo
 import com.path.player.plugin.InstalledPlugin
+import com.path.player.plugin.PluginBundleReader
 import com.path.player.plugin.PluginRegistry
 import com.path.player.plugin.PluginSandbox
 import com.path.player.services.TranscodeCapabilities
@@ -58,6 +61,7 @@ import com.path.player.sync.SyncSettingsSnapshot
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsStatusPill
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -185,6 +189,7 @@ private fun DiarizationCard(
 private fun VisionQaCard(context: Context, video: LibraryVideo?) {
     val scope = rememberCoroutineScope()
     var question by remember { mutableStateOf("") }
+    var translatePersianQuery by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf<String?>(null) }
     var disclaimer by remember { mutableStateOf<String?>(null) }
@@ -200,6 +205,21 @@ private fun VisionQaCard(context: Context, video: LibraryVideo?) {
             label = { Text("پرسش (فارسی یا انگلیسی)") },
             singleLine = true
         )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Checkbox(
+                checked = translatePersianQuery,
+                onCheckedChange = { translatePersianQuery = it }
+            )
+            Text(
+                "ترجمهٔ پرسش فارسی برای تطبیق با برچسب‌های انگلیسی (مدل جداگانه در اولین استفاده از Google دانلود می‌شود؛ فقط روی Wi-Fi. متن پرسش ارسال نمی‌شود.)",
+                color = OsPalette.textMuted,
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
+        }
         Button(
             onClick = {
                 val target = video ?: run { error = "ابتدا یک ویدیو انتخاب کن."; return@Button }
@@ -211,7 +231,13 @@ private fun VisionQaCard(context: Context, video: LibraryVideo?) {
                         val duration = withContext(Dispatchers.IO) { FrameSampler.durationMs(context, uri) }
                         val timestamps = FrameSampler.evenTimestamps(duration, 6)
                         if (timestamps.isEmpty()) { error = "مدت ویدیو قابل خواندن نبود."; return@launch }
-                        val result = OnDeviceVisionQa.answer(context, uri, question, timestamps)
+                        val result = OnDeviceVisionQa.answer(
+                            context = context,
+                            source = uri,
+                            question = question,
+                            timestampsMs = timestamps,
+                            allowPersianQueryTranslation = translatePersianQuery
+                        )
                         answer = result.answerText
                         disclaimer = result.disclaimer
                     } catch (cancelled: CancellationException) {
@@ -539,6 +565,7 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
 
 @Composable
 private fun PluginCard(context: Context) {
+    val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("os_plugins", Context.MODE_PRIVATE) }
     var trustedKeys by remember {
         mutableStateOf(preferences.getString("trusted_keys", "").orEmpty().split(',').filter { it.isNotBlank() }.toSet())
@@ -557,19 +584,28 @@ private fun PluginCard(context: Context) {
 
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val bundle = context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
-        if (bundle.isNullOrBlank()) { message = "بستهٔ افزونه خالی است."; return@rememberLauncherForActivityResult }
-        try {
-            val json = JSONObject(bundle)
-            registry.install(
-                manifestBytes = json.getString("manifest").toByteArray(),
-                signatureBase64 = json.getString("signature"),
-                publicKeyBase64 = json.getString("publicKey")
-            )
-            message = "افزونه نصب شد؛ برای اجرا باید فعال شود."
-            refresh()
-        } catch (failure: Exception) {
-            message = failure.message ?: "نصب افزونه ناموفق بود."
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("بستهٔ افزونه باز نشد.")
+                    val bundle = input.use { PluginBundleReader.read(it) }
+                    if (bundle.isBlank()) throw IOException("بستهٔ افزونه خالی است.")
+                    val json = JSONObject(bundle)
+                    registry.install(
+                        manifestBytes = json.getString("manifest").toByteArray(),
+                        signatureBase64 = json.getString("signature"),
+                        publicKeyBase64 = json.getString("publicKey")
+                    )
+                    "افزونه نصب شد؛ برای اجرا باید فعال شود."
+                }
+            }
+            result.onSuccess { text ->
+                message = text
+                refresh()
+            }.onFailure { failure ->
+                message = failure.message ?: "نصب افزونه ناموفق بود."
+            }
         }
     }
 

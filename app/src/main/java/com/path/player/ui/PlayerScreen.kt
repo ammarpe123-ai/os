@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -295,15 +294,15 @@ internal fun PlayerScreen(
                     PlayerTopOverlay(
                         title = ui.displayName,
                         isFavorite = isFavorite,
-                        onBack = onBack,
-                        onToggleFavorite = onToggleFavorite,
+                        onBack = { markInteraction(); onBack() },
+                        onToggleFavorite = { markInteraction(); onToggleFavorite() },
                         menuOpen = menuOpen,
-                        onMenuOpen = { menuOpen = true },
+                        onMenuOpen = { markInteraction(); menuOpen = true },
                         onMenuDismiss = { menuOpen = false },
-                        onPictureInPicture = onPictureInPicture,
+                        onPictureInPicture = { markInteraction(); onPictureInPicture() },
                         pipAvailable = ui.pipAvailable,
-                        onToggleFullscreen = onToggleFullscreen,
-                        onAddToPlaylist = onAddToPlaylist,
+                        onToggleFullscreen = { markInteraction(); onToggleFullscreen() },
+                        onAddToPlaylist = { markInteraction(); onAddToPlaylist() },
                         onOpenPlayback = { sheet = PlayerSheetKind.PLAYBACK },
                         sleepTimerLabel = ui.sleepTimerLabel,
                         onOpenSleepTimer = { sheet = PlayerSheetKind.SLEEP }
@@ -1104,9 +1103,9 @@ private fun FullscreenPlayer(
                 controlsLocked = ui.controlsLocked,
                 resizeMode = ui.resizeMode,
                 orientationMode = ui.orientationMode,
-                onResizeModeChange = onResize,
-                onOrientationModeChange = onOrientation,
-                onToggleLock = onToggleLock,
+                onResizeModeChange = { onInteraction(); onResize(it) },
+                onOrientationModeChange = { onInteraction(); onOrientation(it) },
+                onToggleLock = { onInteraction(); onToggleLock() },
                 onExitFullscreen = onExitFullscreen,
                 modifier = Modifier.padding(8.dp)
             )

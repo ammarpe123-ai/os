@@ -11,9 +11,14 @@ import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.common.model.DownloadConditions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -35,47 +40,77 @@ object OnDeviceVisionQa {
         source: Uri,
         timestampsMs: List<Long>
     ): List<FrameAnnotation> = withContext(Dispatchers.Default) {
-        val frames = FrameSampler.sample(context, source, timestampsMs)
+        val job = currentCoroutineContext()[Job]
+        val frames = FrameSampler.sample(
+            context = context,
+            source = source,
+            timestampsMs = timestampsMs,
+            shouldContinue = { job?.isActive != false }
+        )
         if (frames.isEmpty()) return@withContext emptyList()
         val labeler = ImageLabeling.getClient(
             ImageLabelerOptions.Builder().setConfidenceThreshold(0.5f).build()
         )
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            frames.map { frame ->
-                val image = InputImage.fromBitmap(frame.bitmap, 0)
-                val labels = runCatching {
-                    labeler.process(image).await().map { VisionLabel(it.text, it.confidence) }
-                }.getOrDefault(emptyList())
-                val text = runCatching {
-                    recognizer.process(image).await().text
-                }.getOrDefault("")
-                frame.bitmap.recycle()
-                FrameAnnotation(frame.timestampMs, labels, text)
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            try {
+                frames.map { frame ->
+                    currentCoroutineContext().ensureActive()
+                    val image = InputImage.fromBitmap(frame.bitmap, 0)
+                    val labels = try {
+                        labeler.process(image).await().map { VisionLabel(it.text, it.confidence) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val text = try {
+                        recognizer.process(image).await().text
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    FrameAnnotation(frame.timestampMs, labels, text)
+                }
+            } finally {
+                runCatching { recognizer.close() }
             }
         } finally {
+            // Recycle every sampled bitmap, including frames not reached after cancellation.
+            frames.forEach { frame -> runCatching { frame.bitmap.recycle() } }
             runCatching { labeler.close() }
-            runCatching { recognizer.close() }
         }
     }
 
+    /**
+     * [allowPersianQueryTranslation] is an explicit opt-in. When false, a Persian question is
+     * matched as-is and no ML Kit model is downloaded. When true, the separate Persian→English
+     * model is fetched with a Wi-Fi condition by default; the question text itself never leaves
+     * the device.
+     */
     suspend fun answer(
         context: Context,
         source: Uri,
         question: String,
-        timestampsMs: List<Long>
+        timestampsMs: List<Long>,
+        allowPersianQueryTranslation: Boolean = false,
+        requireWifi: Boolean = true
     ): GroundedAnswer {
         val annotations = annotate(context, source, timestampsMs)
         // ML Kit labels are English; translate a Persian/Arabic-script question for matching only.
         // The answer text stays Persian. If translation is unavailable we fall back to the raw query.
-        val matchQuestion = englishQuery(question)
+        val matchQuestion = englishQuery(question, allowPersianQueryTranslation, requireWifi)
         return VisionGrounding.answer(matchQuestion, annotations, VisionMode.ON_DEVICE_LABELS_OCR)
     }
 
-    private suspend fun englishQuery(question: String): String {
-        val hasPersianScript = question.any { it.code in 0x0600..0x06FF }
-        if (!hasPersianScript) return question
-        return runCatching {
+    private suspend fun englishQuery(
+        question: String,
+        allowModelDownload: Boolean,
+        requireWifi: Boolean
+    ): String {
+        if (!VisionQueryPolicy.shouldTranslate(question, allowModelDownload)) return question
+        return try {
             val translator = Translation.getClient(
                 TranslatorOptions.Builder()
                     .setSourceLanguage(TranslateLanguage.PERSIAN)
@@ -83,12 +118,19 @@ object OnDeviceVisionQa {
                     .build()
             )
             try {
-                translator.downloadModelIfNeeded().awaitUnit()
+                val conditions = DownloadConditions.Builder().apply {
+                    if (VisionQueryPolicy.downloadRequiresWifi(!requireWifi)) requireWifi()
+                }.build()
+                translator.downloadModelIfNeeded(conditions).awaitUnit()
                 translator.translate(question).await()
             } finally {
                 translator.close()
             }
-        }.getOrDefault(question)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            question
+        }
     }
 
     private suspend fun Task<*>.awaitUnit() = suspendCancellableCoroutine<Unit> { continuation ->

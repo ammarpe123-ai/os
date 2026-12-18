@@ -65,6 +65,7 @@ class EmbeddingIndex(
         require(entries.all { it.vector.size == dimensions }) {
             "Every entry must match the declared dimension."
         }
+        entries.forEach { VectorMath.requireUsable(it.vector, "Embedding vector ${it.cueIndex}") }
         require(entries.all { it.text.length <= MAX_TEXT_CHARACTERS }) {
             "Vector index entry text is too long."
         }
@@ -75,6 +76,7 @@ class EmbeddingIndex(
         require(query.size == dimensions) {
             "Query dimension ${query.size} does not match the index dimension $dimensions."
         }
+        VectorMath.requireUsable(query, "Query vector")
         return entries
             .map { entry ->
                 EmbeddingHit(entry.cueIndex, entry.startMs, entry.endMs, entry.text, VectorMath.cosine(query, entry.vector))
@@ -146,7 +148,11 @@ class EmbeddingIndex(
             EmbeddingIndex(
                 modelId = modelId,
                 dimensions = dimensions,
-                entries = raw.map { it.copy(vector = VectorMath.l2Normalize(it.vector)) }
+                entries = raw.map { entry ->
+                    val normalized = VectorMath.l2Normalize(entry.vector)
+                    VectorMath.requireUsable(normalized, "Embedding vector ${entry.cueIndex}")
+                    entry.copy(vector = normalized)
+                }
             )
     }
 }

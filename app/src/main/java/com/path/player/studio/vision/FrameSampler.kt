@@ -28,16 +28,26 @@ object FrameSampler {
         context: Context,
         source: Uri,
         timestampsMs: List<Long>,
-        maxWidth: Int = 640
+        maxWidth: Int = 640,
+        shouldContinue: () -> Boolean = { true }
     ): List<SampledFrame> {
         if (timestampsMs.isEmpty()) return emptyList()
         val retriever = MediaMetadataRetriever()
+        val frames = ArrayList<SampledFrame>(timestampsMs.size)
         return try {
             retriever.setDataSource(context, source)
-            timestampsMs.mapNotNull { timestamp ->
-                val frame = extractFrame(retriever, timestamp, maxWidth) ?: return@mapNotNull null
-                SampledFrame(timestamp, frame)
+            for (timestamp in timestampsMs) {
+                if (!shouldContinue()) {
+                    throw java.util.concurrent.CancellationException("Frame sampling was cancelled.")
+                }
+                val frame = extractFrame(retriever, timestamp, maxWidth) ?: continue
+                frames += SampledFrame(timestamp, frame)
             }
+            frames
+        } catch (failure: Throwable) {
+            // The caller cannot recycle frames that were never returned after a throw.
+            frames.forEach { frame -> runCatching { frame.bitmap.recycle() } }
+            throw failure
         } finally {
             runCatching { retriever.release() }
         }

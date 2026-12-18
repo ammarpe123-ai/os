@@ -31,6 +31,15 @@ object VectorMath {
         return FloatArray(vector.size) { (vector[it] / norm).toFloat() }
     }
 
+    /** Rejects the three values that make cosine ranking meaningless: NaN, infinity and zero norm. */
+    fun requireUsable(vector: FloatArray, label: String = "Vector") {
+        require(vector.isNotEmpty()) { "$label must not be empty." }
+        require(vector.all { it.isFinite() }) { "$label contains NaN or infinite values." }
+        var sumSquares = 0.0
+        vector.forEach { sumSquares += it.toDouble() * it }
+        require(sumSquares > 1e-24) { "$label has zero norm." }
+    }
+
     fun dot(a: FloatArray, b: FloatArray): Double {
         require(a.size == b.size) { "Vectors must share a dimension." }
         var total = 0.0
@@ -41,6 +50,9 @@ object VectorMath {
     /** Cosine similarity in [-1, 1]; returns 0 for a zero vector instead of dividing by zero. */
     fun cosine(a: FloatArray, b: FloatArray): Double {
         require(a.size == b.size) { "Vectors must share a dimension." }
+        require(a.all { it.isFinite() } && b.all { it.isFinite() }) {
+            "Cosine vectors must not contain NaN or infinite values."
+        }
         var dotProduct = 0.0
         var normA = 0.0
         var normB = 0.0

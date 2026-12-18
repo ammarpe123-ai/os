@@ -1,6 +1,7 @@
 package com.path.player.studio.embedding
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -67,5 +68,23 @@ class EmbeddingIndexTest {
     @Test(expected = IOException::class)
     fun `rejects a missing index file`() {
         EmbeddingIndex.load(File("/nonexistent/path/index.bin"))
+    }
+
+    @Test
+    fun `index rejects a zero-norm or non-finite vector`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            EmbeddingIndex.build("m", 2, listOf(entry(0, floatArrayOf(0f, 0f))))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            EmbeddingIndex.build("m", 2, listOf(entry(0, floatArrayOf(Float.NaN, 1f))))
+        }
+    }
+
+    @Test
+    fun `search rejects a zero-norm query`() {
+        val index = EmbeddingIndex.build("m", 2, listOf(entry(0, floatArrayOf(1f, 0f))))
+        assertThrows(IllegalArgumentException::class.java) {
+            index.search(floatArrayOf(0f, 0f))
+        }
     }
 }

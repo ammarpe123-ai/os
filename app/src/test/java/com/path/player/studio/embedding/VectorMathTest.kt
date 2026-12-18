@@ -2,6 +2,7 @@ package com.path.player.studio.embedding
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.sqrt
@@ -44,5 +45,25 @@ class VectorMathTest {
     fun `normalizing a zero vector stays zero`() {
         val normalized = VectorMath.l2Normalize(floatArrayOf(0f, 0f, 0f))
         assertTrue(normalized.all { it == 0f })
+    }
+
+    @Test
+    fun `usable vector rejects NaN, infinity and zero norm`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            VectorMath.requireUsable(floatArrayOf(Float.NaN, 1f))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VectorMath.requireUsable(floatArrayOf(Float.POSITIVE_INFINITY, 1f))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VectorMath.requireUsable(floatArrayOf(0f, 0f))
+        }
+    }
+
+    @Test
+    fun `cosine rejects non-finite vectors instead of returning NaN`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            VectorMath.cosine(floatArrayOf(Float.NaN, 1f), floatArrayOf(1f, 1f))
+        }
     }
 }

@@ -1,0 +1,37 @@
+name: Android instrumentation (manual)
+
+# Compilation of androidTest is part of Android CI. This opt-in job actually runs the
+# connected tests on an emulator. It is manual because emulator boot time and nested
+# virtualization support vary between runners; it is not a release artifact build.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connected-debug-android-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest

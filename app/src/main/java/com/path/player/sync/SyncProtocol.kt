@@ -4,6 +4,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
 /**
@@ -66,10 +68,24 @@ object SyncProtocol {
             val valueLength = input.readUnsignedShort()
             require(valueLength <= MAX_VALUE_BYTES) { "Sync field value is too long." }
             val valueBytes = ByteArray(valueLength).also { input.readFully(it) }
-            fields[String(keyBytes, StandardCharsets.UTF_8)] = String(valueBytes, StandardCharsets.UTF_8)
+            val key = decodeUtf8(keyBytes)
+            if (fields.containsKey(key)) {
+                throw IllegalArgumentException("Sync message contains a duplicate field.")
+            }
+            fields[key] = decodeUtf8(valueBytes)
         }
         require(input.available() == 0) { "Sync frame has trailing bytes." }
         return SyncMessage(type, fields)
+    }
+
+    private fun decodeUtf8(bytes: ByteArray): String = try {
+        StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (failure: CharacterCodingException) {
+        throw IllegalArgumentException("Sync field is not valid UTF-8.", failure)
     }
 
     fun hello(deviceId: String, deviceName: String, role: String, saltBase64: String): SyncMessage =
@@ -92,7 +108,12 @@ object SyncProtocol {
 
     fun ack(reference: String): SyncMessage = SyncMessage(MessageType.ACK, mapOf("ref" to reference))
 
-    fun revoke(reason: String): SyncMessage = SyncMessage(MessageType.REVOKE, mapOf("reason" to reason))
+    fun error(reason: String): SyncMessage = SyncMessage(
+        MessageType.ERROR,
+        mapOf("reason" to reason.take(512))
+    )
+
+    fun revoke(reason: String): SyncMessage = SyncMessage(MessageType.REVOKE, mapOf("reason" to reason.take(512)))
 
     fun parseCommand(message: SyncMessage): RemoteCommand {
         require(message.type == MessageType.COMMAND) { "Message is not a command." }

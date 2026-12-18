@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 
 class SyncProtocolTest {
 
@@ -119,6 +121,54 @@ class SyncProtocolTest {
         var failed = false
         try {
             block()
+        } catch (expected: IllegalArgumentException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `decode rejects duplicate field names`() {
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).use { stream ->
+            stream.writeByte(1)
+            stream.writeByte(SyncProtocol.MessageType.ACK.ordinal)
+            stream.writeShort(2)
+            repeat(2) {
+                val key = "ref".toByteArray()
+                stream.writeByte(key.size)
+                stream.write(key)
+                val value = "x".toByteArray()
+                stream.writeShort(value.size)
+                stream.write(value)
+            }
+        }
+        var failed = false
+        try {
+            SyncProtocol.decode(out.toByteArray())
+        } catch (expected: IllegalArgumentException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `decode rejects malformed UTF-8 fields`() {
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).use { stream ->
+            stream.writeByte(1)
+            stream.writeByte(SyncProtocol.MessageType.ACK.ordinal)
+            stream.writeShort(1)
+            val key = "ref".toByteArray()
+            stream.writeByte(key.size)
+            stream.write(key)
+            val value = byteArrayOf(0xC3.toByte(), 0x28)
+            stream.writeShort(value.size)
+            stream.write(value)
+        }
+        var failed = false
+        try {
+            SyncProtocol.decode(out.toByteArray())
         } catch (expected: IllegalArgumentException) {
             failed = true
         }

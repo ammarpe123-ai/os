@@ -86,3 +86,11 @@ No emulator or physical device is available in this environment. Vault playback,
 transcoding, LAN sync, diarization, vision Q&A and gesture behaviour remain device-QA pending.
 The in-player chevron/sheet interaction and the generated-subtitle progress states are verified by
 compilation, unit tests and lint only, not by touch interaction on a device.
+
+## 2026-12-17 runtime follow-up
+
+The engine statement above was the Part 2 subtitle-tool boundary at the time. A later Part 2 runtime
+pass fixed cooperative MediaStore cancellation, vision cancellation/bitmap cleanup and Persian-query
+download consent, ONNX vector/rank validation, strict plugin rule/registry handling, bounded plugin
+bundle import, sync ACK truthfulness, and player interaction timing. See
+`docs/OS4.1-PART2-RUNTIME-AUDIT-2026-12-17.md` for the before/after ledger, tests and residual risks.

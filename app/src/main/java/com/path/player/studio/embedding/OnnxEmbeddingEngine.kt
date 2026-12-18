@@ -52,25 +52,31 @@ class OnnxEmbeddingEngine(
             WordPieceTokenizer.vocabularyFromLines(vocabFile.readLines()),
             maxLength
         )
-        try {
-            sessionOptions = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(intraOpThreads.coerceIn(1, 8))
-            }
-            session = environment.createSession(modelFile.absolutePath, sessionOptions)
+        val options = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(intraOpThreads.coerceIn(1, 8))
+        }
+        val createdSession = try {
+            environment.createSession(modelFile.absolutePath, options)
         } catch (error: OrtException) {
+            runCatching { options.close() }
             throw IOException("مدل embedding بارگذاری نشد: ${error.message}", error)
         }
-        inputBinding = resolveInputBinding()
-        val outputNames = session.outputNames.toList()
-        if (outputNames.isEmpty()) throw IOException("مدل embedding هیچ خروجی ندارد.")
-        outputName = OUTPUT_PREFERENCE.firstOrNull { it in outputNames } ?: outputNames.first()
-        outputIndex = outputNames.indexOf(outputName)
-        outputRank = runCatching {
-            (session.getOutputInfo()[outputName]?.info as? TensorInfo)?.shape?.size ?: 3
-        }.getOrDefault(3)
-        dimensions = runCatching { resolveDimensions() }.getOrElse { error ->
-            close()
-            throw IOException("ابعاد خروجی مدل embedding قابل تعیین نیست: ${error.message}", error)
+        sessionOptions = options
+        session = createdSession
+        try {
+            inputBinding = resolveInputBinding()
+            val outputNames = session.outputNames.toList()
+            if (outputNames.isEmpty()) throw IOException("مدل embedding هیچ خروجی ندارد.")
+            outputName = OUTPUT_PREFERENCE.firstOrNull { it in outputNames } ?: outputNames.first()
+            outputIndex = outputNames.indexOf(outputName)
+            outputRank = runCatching {
+                (session.getOutputInfo()[outputName]?.info as? TensorInfo)?.shape?.size ?: 3
+            }.getOrDefault(3)
+            dimensions = resolveDimensions()
+        } catch (error: Throwable) {
+            runCatching { close() }
+            throw if (error is IOException) error
+            else IOException("مدل embedding بارگذاری نشد: ${error.message}", error)
         }
     }
 
@@ -104,23 +110,37 @@ class OnnxEmbeddingEngine(
                 buffer.get(floats)
                 // Read the concrete tensor rank: some exports have dynamic or
                 // differently-ranked outputs than the session metadata suggested.
-                val actualRank = (tensor.info as? TensorInfo)?.shape?.size ?: outputRank
+                val shape = (tensor.info as? TensorInfo)?.shape
+                val actualRank = shape?.size ?: outputRank
                 return when (actualRank) {
-                    0, 1, 2 -> VectorMath.l2Normalize(floats)
-                    else -> {
+                    1, 2 -> {
+                        val normalized = VectorMath.l2Normalize(floats)
+                        VectorMath.requireUsable(normalized, "Embedding output")
+                        normalized
+                    }
+                    3 -> {
+                        if (shape != null && shape.size == 3 && shape[0] > 0L && shape[0] != 1L) {
+                            throw IOException("مدل embedding خروجی دسته‌ای پشتیبانی نمی‌کند.")
+                        }
                         val sequence = encoded.inputIds.size
-                        if (floats.size % sequence != 0) {
+                        if (sequence <= 0 || floats.size % sequence != 0) {
                             throw IOException("شکل خروجی مدل embedding غیرمنتظره است.")
                         }
                         val hidden = floats.size / sequence
+                        if (hidden <= 0) throw IOException("شکل خروجی مدل embedding غیرمنتظره است.")
                         val tokenVectors = Array(sequence) { index ->
                             FloatArray(hidden) { dimension ->
                                 floats[index * hidden + dimension]
                             }
                         }
                         val pooled = VectorMath.meanPool(tokenVectors, encoded.attentionMask)
-                        VectorMath.l2Normalize(pooled)
+                        val normalized = VectorMath.l2Normalize(pooled)
+                        VectorMath.requireUsable(normalized, "Embedding output")
+                        normalized
                     }
+                    else -> throw IOException(
+                        "رتبهٔ خروجی مدل embedding پشتیبانی نمی‌شود: $actualRank"
+                    )
                 }
             }
         } catch (error: OrtException) {

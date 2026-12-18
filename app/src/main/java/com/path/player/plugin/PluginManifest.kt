@@ -107,7 +107,8 @@ data class PluginManifest(
             if (rulesJson != null) {
                 require(rulesJson.length() <= MAX_RULES) { "تعداد قواعد افزونه بیش از حد مجاز است." }
                 for (index in 0 until rulesJson.length()) {
-                    val rule = rulesJson.optJSONObject(index) ?: continue
+                    val rule = rulesJson.optJSONObject(index)
+                        ?: throw IllegalArgumentException("قاعدهٔ افزونه در جایگاه ${index + 1} یک شیء معتبر نیست.")
                     val find = rule.optString("find")
                     val replace = rule.optString("replace")
                     require(find.isNotBlank() && find.length <= MAX_RULE_FIND) { "الگوی قاعدهٔ افزونه معتبر نیست." }

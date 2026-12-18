@@ -80,4 +80,9 @@ class PluginManifestTest {
         }
         assertTrue(failed)
     }
+
+    @Test
+    fun `rejects a malformed rule entry instead of silently skipping it`() {
+        assertRejected(manifestJson(rules = "[{\"find\":\"a\",\"replace\":\"b\"},\"not-an-object\"]"))
+    }
 }

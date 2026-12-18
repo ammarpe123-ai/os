@@ -240,6 +240,7 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -1802,7 +1803,12 @@ private fun OsPlayerApp(
                     val plan = MediaStoreSyncPolicy.plan(
                         tokens, previousTokens, deviceLibraryIndex.hasSuccessfulFullSnapshot(), initialScope
                     )
-                    val videos = if (plan.canSkipQuery) null else MediaStoreVideoScanner.scan(context.applicationContext)
+                    val scanJob = currentCoroutineContext()[Job]
+                    val videos = if (plan.canSkipQuery) null else {
+                        MediaStoreVideoScanner.scan(context.applicationContext) {
+                            scanJob?.isActive != false
+                        }
+                    }
                     Triple(plan, videos, tokens)
                 }
                 val currentScope = currentDeviceMediaAccessScope()
@@ -1861,6 +1867,8 @@ private fun OsPlayerApp(
                 }
             } catch (error: Exception) {
                 if (deviceScanGate.isCurrent(requestId)) {
+                    // A failed or over-limit scan is never presented as a completed refresh.
+                    deviceScanCompleted = false
                     deviceScanError = error.message ?: "اسکن رسانه‌های دستگاه ناموفق بود؛ فهرست قبلی حفظ شد."
                 }
             } finally {

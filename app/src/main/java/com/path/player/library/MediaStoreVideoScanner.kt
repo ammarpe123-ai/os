@@ -14,7 +14,10 @@ object MediaStoreVideoScanner {
     // truncated index: callers must treat an exceeded limit as an incomplete scan.
     private const val MAX_ITEMS = MediaStoreScanLimit.MAX_ITEMS
 
-    fun scan(context: Context): List<LibraryVideo> {
+    fun scan(
+        context: Context,
+        shouldContinue: () -> Boolean = { true }
+    ): List<LibraryVideo> {
         val resolver = context.contentResolver
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -58,6 +61,9 @@ object MediaStoreVideoScanner {
             @Suppress("DEPRECATION")
             val dataColumn = if (modern) -1 else cursor.getColumnIndex(MediaStore.Video.Media.DATA)
             while (cursor.moveToNext()) {
+                if (!shouldContinue()) {
+                    throw java.util.concurrent.CancellationException("MediaStore scan was superseded.")
+                }
                 MediaStoreScanLimit.ensureCanAppend(result.size)
                 val id = cursor.getLong(idColumn)
                 val name = cursor.getString(nameColumn).orEmpty().ifBlank { "Video" }
