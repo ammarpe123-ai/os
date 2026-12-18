@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.path.player.MainActivity
 import com.path.player.R
+import com.path.player.core.model.MediaIdentity
 import com.path.player.feature.player.trackPreferenceDisabledKey
 import com.path.player.studio.LocalAiProviders
 import com.path.player.studio.LocalModelCatalog
@@ -26,7 +27,10 @@ import com.path.player.studio.StudioStore
 import com.path.player.studio.TranscriptSource
 import com.path.player.studio.TranscriptionRequest
 import com.path.player.studio.VideoTranscript
+import com.path.player.services.MlKitTranslationProvider
+import com.path.player.services.SubtitleTranslationEngine
 import com.path.player.subtitles.SubtitleAttachmentStore
+import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +42,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface TranscriptionUiState {
     data object Idle : TranscriptionUiState
@@ -61,7 +66,11 @@ sealed interface TranscriptionUiState {
         val completedAtMs: Long = 0L
     ) : TranscriptionUiState
     data class Failed(val mediaUri: String, val modelId: String, val message: String) : TranscriptionUiState
-    data class Cancelled(val mediaUri: String, val modelId: String) : TranscriptionUiState
+    data class Cancelled(
+        val mediaUri: String,
+        val modelId: String,
+        val message: String? = null
+    ) : TranscriptionUiState
 }
 
 /** Stable dedupe key for player auto-attach; each completed run gets a distinct key. */
@@ -161,6 +170,7 @@ class TranscriptionService : Service() {
             return
         }
 
+        val targetLanguageTag = intent.getStringExtra(EXTRA_TARGET_LANGUAGE_TAG)?.takeIf { it.isNotBlank() }
         val resume = intent.getBooleanExtra(EXTRA_RESUME, false)
         val checkpointStore = TranscriptionCheckpointStore(this)
         val checkpoint = if (resume) checkpointStore.load(mediaUri, modelId) else null
@@ -170,7 +180,10 @@ class TranscriptionService : Service() {
             mediaUri = mediaUri,
             languageTag = model.languageTag,
             resumeWords = checkpoint?.words ?: emptyList(),
-            resumeFromMs = checkpoint?.resumeFromMs ?: 0L
+            resumeFromMs = checkpoint?.resumeFromMs ?: 0L,
+            // Prefer the audio track whose language matches the selected ASR model;
+            // AudioTrackSelector falls back to the container default when none matches.
+            preferredAudioLanguageTag = model.languageTag
         )
         _state.value = TranscriptionUiState.Running(
             mediaUri = mediaUri,
@@ -183,6 +196,8 @@ class TranscriptionService : Service() {
             var finalMessage: String? = null
             var lastUiUpdate = 0L
             var wordCount = request.resumeWords.size
+            var checkpointAttempted = checkpoint != null
+            var checkpointDurable = checkpoint != null
             try {
                 val result = provider.transcribe(
                     request = request,
@@ -196,7 +211,8 @@ class TranscriptionService : Service() {
                     },
                     onWords = { words ->
                         wordCount = words.size
-                        checkpointStore.save(
+                        checkpointAttempted = true
+                        checkpointDurable = checkpointStore.save(
                             TranscriptionCheckpoint(
                                 mediaUri = mediaUri,
                                 modelId = modelId,
@@ -207,54 +223,113 @@ class TranscriptionService : Service() {
                         )
                     }
                 )
+                val sourceLanguage = result.languageTag
+                val translationRequested = targetLanguageTag != null &&
+                    !targetLanguageTag.equals(sourceLanguage, ignoreCase = true)
+                val deliveredCues: List<SubtitleCue>
+                val translatedFrom: String?
+                val translationProviderId: String?
+                if (translationRequested) {
+                    if (!MlKitTranslationProvider.isSupported(sourceLanguage, targetLanguageTag!!)) {
+                        throw IllegalArgumentException(
+                            "ترجمه از «$sourceLanguage» به «$targetLanguageTag» با موتور روی‌دستگاه پشتیبانی نمی‌شود. " +
+                                "یک مدل گفتار انگلیسی و زبان مقصد پشتیبانی‌شده انتخاب کن."
+                        )
+                    }
+                    val translated = SubtitleTranslationEngine(
+                        MlKitTranslationProvider(this@TranscriptionService)
+                    ).translate(sourceLanguage, targetLanguageTag, result.cues)
+                    deliveredCues = translated.map { SubtitleCue(it.startMs, it.endMs, it.text) }
+                    translatedFrom = sourceLanguage
+                    translationProviderId = TRANSLATION_PROVIDER_ID
+                } else {
+                    deliveredCues = result.cues
+                    translatedFrom = null
+                    translationProviderId = null
+                }
                 val transcript = VideoTranscript.fromDocument(
                     mediaUri = mediaUri,
-                    languageTag = result.languageTag,
-                    cues = result.cues,
+                    languageTag = targetLanguageTag ?: sourceLanguage,
+                    cues = deliveredCues,
                     source = TranscriptSource.LOCAL_ASR,
                     updatedAtMs = System.currentTimeMillis(),
-                    rawCues = result.rawCues,
-                    cueConfidence = result.cueConfidence,
+                    rawCues = if (translationRequested) deliveredCues else result.rawCues,
+                    cueConfidence = if (translationRequested) emptyList() else result.cueConfidence,
                     providerId = result.providerId,
-                    modelId = modelId
+                    modelId = modelId,
+                    translatedFrom = translatedFrom,
+                    translationProviderId = translationProviderId
                 )
-                StudioStore(this@TranscriptionService).saveTranscript(transcript)
+                withContext(Dispatchers.IO) { StudioStore(this@TranscriptionService).saveTranscript(transcript) }
                 // Write a durable SRT next to the transcript so the player can attach
                 // and display it later, including after an app restart.
                 val engineName = AsrEngineId.entries
                     .firstOrNull { it.providerId == result.providerId }
                     ?.displayName
                     ?: "Vosk"
-                val attachment = runCatching {
+                val displayName = if (translatedFrom != null) {
+                    "زیرنویس ترجمه‌شده ($translatedFrom→${targetLanguageTag})"
+                } else {
+                    "زیرنویس خودکار ($engineName)"
+                }
+                val attachmentOutcome = runCatching {
                     SubtitleAttachmentStore.create(this@TranscriptionService).saveCues(
                         mediaUri = mediaUri,
-                        cues = result.cues,
+                        cues = deliveredCues,
                         format = SubtitleFormat.SRT,
-                        displayName = "زیرنویس خودکار ($engineName)",
-                        languageTag = result.languageTag
+                        displayName = displayName,
+                        languageTag = targetLanguageTag ?: sourceLanguage
                     )
-                }.getOrNull()
-                clearSubtitlesDisabledPreference(mediaUri)
-                checkpointStore.delete(mediaUri, modelId)
-                _state.value = TranscriptionUiState.Completed(
-                    mediaUri = mediaUri,
-                    modelId = modelId,
-                    cueCount = result.cues.size,
+                }
+                val attachment = attachmentOutcome.getOrNull()
+                attachmentOutcome.exceptionOrNull()?.let { failure ->
+                    if (failure is CancellationException) throw failure
+                }
+                // A failed attachment save must be reported, not swallowed: otherwise the
+                // checkpoint is discarded and the user is left with no deliverable subtitle.
+                val delivery = SubtitleDeliveryPolicy.evaluate(
+                    cueCount = deliveredCues.size,
                     attachmentPath = attachment?.file?.absolutePath,
-                    languageTag = result.languageTag,
-                    warnings = result.warnings,
-                    lowConfidenceCues = transcript.lowConfidenceCueCount,
-                    normalizationApplied = result.normalizationChanges.isNotEmpty(),
-                    completedAtMs = System.currentTimeMillis()
+                    attachmentExists = attachment?.file?.exists() == true,
+                    attachmentFailure = attachmentOutcome.exceptionOrNull()?.message
                 )
-                finalMessage = if (attachment != null) {
-                    "زیرنویس آماده و ذخیره شد: ${result.cues.size} دیالوگ"
-                } else {
-                    "زیرنویس آماده شد، اما فایل SRT ذخیره نشد: ${result.cues.size} دیالوگ"
+                if (SubtitleDeliveryPolicy.shouldClearCheckpoint(delivery)) {
+                    clearSubtitlesDisabledPreference(mediaUri)
+                    checkpointStore.delete(mediaUri, modelId)
+                }
+                when (delivery) {
+                    is SubtitleDelivery.Delivered -> {
+                        _state.value = TranscriptionUiState.Completed(
+                            mediaUri = mediaUri,
+                            modelId = modelId,
+                            cueCount = delivery.cueCount,
+                            attachmentPath = attachment?.file?.absolutePath,
+                            languageTag = targetLanguageTag ?: sourceLanguage,
+                            warnings = result.warnings,
+                            lowConfidenceCues = transcript.lowConfidenceCueCount,
+                            normalizationApplied = result.normalizationChanges.isNotEmpty(),
+                            completedAtMs = System.currentTimeMillis()
+                        )
+                        finalMessage = if (translatedFrom != null) {
+                            "زیرنویس ترجمه‌شده ذخیره شد: ${delivery.cueCount} دیالوگ"
+                        } else {
+                            "زیرنویس آماده و ذخیره شد: ${delivery.cueCount} دیالوگ"
+                        }
+                    }
+                    is SubtitleDelivery.Rejected -> {
+                        _state.value = TranscriptionUiState.Failed(mediaUri, modelId, delivery.message)
+                        finalMessage = delivery.message
+                    }
                 }
             } catch (cancelled: CancellationException) {
-                _state.value = TranscriptionUiState.Cancelled(mediaUri, modelId)
-                finalMessage = "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
+                val message = when {
+                    !checkpointAttempted -> "رونویسی لغو شد؛ پیشرفتی برای ذخیره وجود نداشت."
+                    !checkpointDurable ->
+                        "رونویسی لغو شد؛ ذخیرهٔ پیشرفت روی حافظه ناموفق بود و نقطهٔ پیشرفت قبلی حفظ شد."
+                    else -> "رونویسی لغو شد؛ پیشرفت برای ادامه ذخیره شد."
+                }
+                _state.value = TranscriptionUiState.Cancelled(mediaUri, modelId, message)
+                finalMessage = message
             } catch (failure: Throwable) {
                 _state.value = TranscriptionUiState.Failed(
                     mediaUri,
@@ -409,6 +484,8 @@ class TranscriptionService : Service() {
         private const val EXTRA_MODEL_ID = "model_id"
         private const val EXTRA_RESUME = "resume"
         private const val EXTRA_LANGUAGE_TAG = "language_tag"
+        private const val EXTRA_TARGET_LANGUAGE_TAG = "target_language_tag"
+        private const val TRANSLATION_PROVIDER_ID = "mlkit-translate"
 
         private val _state = MutableStateFlow<TranscriptionUiState>(TranscriptionUiState.Idle)
         val state: StateFlow<TranscriptionUiState> = _state.asStateFlow()
@@ -418,14 +495,24 @@ class TranscriptionService : Service() {
             mediaUri: String,
             modelId: String,
             resume: Boolean,
-            languageTag: String? = null
+            languageTag: String? = null,
+            targetLanguageTag: String? = null
         ) {
+            if (MediaIdentity.isVault(mediaUri)) {
+                _state.value = TranscriptionUiState.Failed(
+                    mediaUri,
+                    modelId,
+                    "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
+                )
+                return
+            }
             val intent = Intent(context, TranscriptionService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_MEDIA_URI, mediaUri)
                 putExtra(EXTRA_MODEL_ID, modelId)
                 putExtra(EXTRA_RESUME, resume)
                 putExtra(EXTRA_LANGUAGE_TAG, languageTag)
+                putExtra(EXTRA_TARGET_LANGUAGE_TAG, targetLanguageTag)
             }
             ContextCompat.startForegroundService(context, intent)
         }

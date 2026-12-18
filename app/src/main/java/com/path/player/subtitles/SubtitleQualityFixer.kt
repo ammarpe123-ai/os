@@ -14,6 +14,9 @@ data class SubtitleFixResult(
  */
 object SubtitleQualityFixer {
     const val MIN_REPAIRED_DURATION_MS = 300L
+    const val SIMULTANEOUS_START_TOLERANCE_MS = 250L
+    const val SIMULTANEOUS_END_TOLERANCE_MS = 1_000L
+    const val SIMULTANEOUS_DURATION_TOLERANCE_MS = 500L
 
     fun removeDuplicateCues(cues: List<SubtitleCue>): SubtitleFixResult {
         val ordered = cues.sortedBy { it.startMs }
@@ -22,7 +25,7 @@ object SubtitleQualityFixer {
         ordered.forEach { cue ->
             val previous = result.lastOrNull()
             if (previous != null && normalized(previous.text) == normalized(cue.text) &&
-                normalized(cue.text).isNotEmpty()
+                normalized(cue.text).isNotEmpty() && overlaps(previous, cue)
             ) {
                 removed++
             } else {
@@ -40,6 +43,10 @@ object SubtitleQualityFixer {
             val previous = ordered[index - 1]
             val current = ordered[index]
             if (current.startMs >= previous.endMs) continue
+            if (isIntentionalSimultaneous(previous, current)) {
+                unresolved++
+                continue
+            }
             val trimmedPreviousDuration = current.startMs - previous.startMs
             if (trimmedPreviousDuration >= MIN_REPAIRED_DURATION_MS) {
                 ordered[index - 1] = previous.copy(endMs = current.startMs)
@@ -55,6 +62,22 @@ object SubtitleQualityFixer {
             }
         }
         return SubtitleFixResult(ordered.toList(), 0, resolved, unresolved)
+    }
+
+    private fun overlaps(first: SubtitleCue, second: SubtitleCue): Boolean =
+        second.startMs < first.endMs && second.endMs > first.startMs
+
+    /** Simultaneous cues with different text are bilingual pairs, not a timing defect. */
+    private fun isIntentionalSimultaneous(first: SubtitleCue, second: SubtitleCue): Boolean {
+        val firstDuration = first.endMs - first.startMs
+        val secondDuration = second.endMs - second.startMs
+        return normalized(first.text) != normalized(second.text) &&
+            kotlin.math.abs(first.startMs - second.startMs) <= SIMULTANEOUS_START_TOLERANCE_MS &&
+            minOf(firstDuration, secondDuration) >= MIN_REPAIRED_DURATION_MS &&
+            (
+                kotlin.math.abs(first.endMs - second.endMs) <= SIMULTANEOUS_END_TOLERANCE_MS ||
+                    kotlin.math.abs(firstDuration - secondDuration) <= SIMULTANEOUS_DURATION_TOLERANCE_MS
+                )
     }
 
     private fun normalized(text: String): String =

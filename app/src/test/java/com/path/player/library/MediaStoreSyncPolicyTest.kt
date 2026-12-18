@@ -145,4 +145,12 @@ class MediaStoreSyncPolicyTest {
             ).canSkipQuery
         )
     }
+    @Test fun baselineEqualityIncludesVersionAndGeneration() {
+        assertTrue(MediaStoreSyncPolicy.sameBaseline(listOf(token()), listOf(token())))
+        assertFalse(MediaStoreSyncPolicy.sameBaseline(listOf(token()), listOf(token(generation = 11L))))
+        assertFalse(MediaStoreSyncPolicy.sameBaseline(listOf(token()), listOf(token(version = "v2"))))
+        assertFalse(MediaStoreSyncPolicy.sameBaseline(null, listOf(token())))
+        assertFalse(MediaStoreSyncPolicy.sameBaseline(listOf(token()), null))
+    }
+
 }

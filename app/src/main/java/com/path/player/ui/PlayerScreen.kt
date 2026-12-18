@@ -6,6 +6,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,7 +41,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.SkipNext
@@ -59,6 +61,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,15 +69,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import com.path.player.AudioStudioPanel
 import com.path.player.AudioStudioSettings
 import com.path.player.MediaPreflightPanel
@@ -89,9 +97,11 @@ import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
+import com.path.player.feature.player.ScreenOnPolicy
 import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.PlaybackSpeedPanel
+import com.path.player.feature.player.PlayerControlsVisibility
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.SleepTimerOption
 import com.path.player.feature.player.TrackOption
@@ -100,12 +110,15 @@ import com.path.player.library.LibraryVideo
 import com.path.player.ui.studio.AutoSubtitlePanel
 import com.path.player.subtitles.SubtitleDelayPolicy
 import com.path.player.ui.components.MediaTechnicalInfoCard
+import com.path.player.ui.aurora2.AuroraPlayerCapabilities
+import com.path.player.ui.aurora2.AuroraPlayerChromeModel
+import com.path.player.ui.aurora2.AuroraPlayerToolId
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
 import com.path.player.ui.components.OsFilterChip
 
-private enum class PlayerSheetKind { NONE, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP }
+private enum class PlayerSheetKind { NONE, TOOLS, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP }
 
 /**
  * Video-first player. The video owns the screen; Media3's transient controller handles
@@ -147,35 +160,131 @@ internal fun PlayerScreen(
     onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
     onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit,
     modifier: Modifier = Modifier,
-    pipMode: Boolean = false
+    pipMode: Boolean = false,
+    onVideoSizeChanged: (VideoSize) -> Unit = {}
 ) {
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                onVideoSizeChanged(videoSize)
+            }
+        }
+        player.addListener(listener)
+        onVideoSizeChanged(player.videoSize)
+        onDispose { player.removeListener(listener) }
+    }
+    var sheet by remember { mutableStateOf(PlayerSheetKind.NONE) }
+    var menuOpen by remember { mutableStateOf(false) }
+    // Touch exploration and switch access need stable targets; do not auto-hide under them.
+    val accessibilityEnabled = LocalContext.current
+        .getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        ?.isEnabled == true
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactionNonce by remember { mutableStateOf(0) }
+    fun markInteraction() {
+        interactionNonce++
+        controlsVisible = true
+    }
+
+    LaunchedEffect(ui.mediaUri) { controlsVisible = true }
+    LaunchedEffect(ui.isFullscreen) { controlsVisible = true }
+    LaunchedEffect(ui.playback.isPlaying) { if (!ui.playback.isPlaying) controlsVisible = true }
+    LaunchedEffect(sheet) { if (sheet != PlayerSheetKind.NONE) controlsVisible = true }
+    LaunchedEffect(
+        controlsVisible, ui.playback.isPlaying, ui.autoHideControls, sheet, menuOpen,
+        ui.controlsLocked, interactionNonce, accessibilityEnabled
+    ) {
+        if (PlayerControlsVisibility.shouldAutoHide(
+                controlsVisible = controlsVisible,
+                autoHideControls = ui.autoHideControls,
+                controlsLocked = ui.controlsLocked,
+                isPlaying = ui.playback.isPlaying,
+                sheetOpen = sheet != PlayerSheetKind.NONE,
+                menuOpen = menuOpen,
+                accessibilityEnabled = accessibilityEnabled
+            )
+        ) {
+            kotlinx.coroutines.delay(4_000L)
+            controlsVisible = false
+        }
+    }
+    val showOverlay = PlayerControlsVisibility.showOverlay(
+        controlsVisible = controlsVisible,
+        controlsLocked = ui.controlsLocked
+    )
+    val chrome = AuroraPlayerChromeModel.overlay(
+        controlsVisible = controlsVisible,
+        controlsLocked = ui.controlsLocked,
+        isFullscreen = ui.isFullscreen,
+        sheetOpen = sheet != PlayerSheetKind.NONE,
+        menuOpen = menuOpen,
+        hasSmartTimeline = !ui.smartTimeline.isEmpty
+    )
+
     if (pipMode) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-            VideoSurface(player = player, ui = ui, onSeekGesture = onSeekGesture, modifier = Modifier.fillMaxSize())
+            VideoSurface(
+                player = player,
+                ui = ui,
+                onSeekGesture = onSeekGesture,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         return
     }
+
+    val sheetHost: @Composable () -> Unit = {
+        PlayerSheetHost(
+            sheet = sheet,
+            onSheetChange = { sheet = it },
+            ui = ui,
+            onSeek = onSeek,
+            onTogglePlay = onTogglePlay,
+            onSeekBy = onSeekBy,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onSpeed = onSpeed,
+            onProfile = onProfile,
+            onSelectAudio = onSelectAudio,
+            onSelectSubtitle = onSelectSubtitle,
+            onDisableSubtitles = onDisableSubtitles,
+            onResetTracks = onResetTracks,
+            onPickSubtitle = onPickSubtitle,
+            onSubtitleAppearance = onSubtitleAppearance,
+            onSubtitleOffsetChange = onSubtitleOffsetChange,
+            onApplySubtitleOffset = onApplySubtitleOffset,
+            onAudioStudio = onAudioStudio,
+            onSleepTimer = onSleepTimer
+        )
+    }
+
     if (ui.isFullscreen) {
         FullscreenPlayer(
             player = player,
             ui = ui,
+            showOverlay = showOverlay,
+            onToggleControls = {
+                controlsVisible = PlayerControlsVisibility.afterBlankTap(controlsVisible)
+            },
+            onInteraction = ::markInteraction,
+            onOpenTools = {
+                controlsVisible = true
+                sheet = PlayerSheetKind.TOOLS
+            },
+            onTogglePlay = onTogglePlay,
+            onSeek = onSeek,
+            onSeekBy = onSeekBy,
             onToggleLock = onToggleLock,
             onResize = onResize,
             onOrientation = onOrientation,
             onExitFullscreen = onToggleFullscreen,
             onSeekGesture = onSeekGesture,
-            onSleepTimer = onSleepTimer,
+            sheetHost = sheetHost,
             modifier = modifier
         )
         return
     }
 
-    var sheet by remember { mutableStateOf(PlayerSheetKind.NONE) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var controlsVisible by remember { mutableStateOf(true) }
-
-    LaunchedEffect(ui.mediaUri) { controlsVisible = true }
-    val showOverlay = controlsVisible && !ui.controlsLocked
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(OsPalette.background)) {
         val landscape = maxWidth > maxHeight
@@ -191,7 +300,9 @@ internal fun PlayerScreen(
                     player = player,
                     ui = ui,
                     onSeekGesture = onSeekGesture,
-                    onControllerVisibilityChanged = { controlsVisible = it },
+                    onSurfaceTap = {
+                        controlsVisible = PlayerControlsVisibility.afterBlankTap(controlsVisible)
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
                 if (ui.seekFeedback != null) {
@@ -205,7 +316,7 @@ internal fun PlayerScreen(
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showOverlay,
+                    visible = chrome.showTopBar,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.TopCenter)
@@ -213,71 +324,134 @@ internal fun PlayerScreen(
                     PlayerTopOverlay(
                         title = ui.displayName,
                         isFavorite = isFavorite,
-                        onBack = onBack,
-                        onToggleFavorite = onToggleFavorite,
+                        onBack = { markInteraction(); onBack() },
+                        onToggleFavorite = { markInteraction(); onToggleFavorite() },
                         menuOpen = menuOpen,
-                        onMenuOpen = { menuOpen = true },
+                        onMenuOpen = { markInteraction(); menuOpen = true },
                         onMenuDismiss = { menuOpen = false },
-                        onPictureInPicture = onPictureInPicture,
-                        onToggleFullscreen = onToggleFullscreen,
-                        onAddToPlaylist = onAddToPlaylist,
+                        onPictureInPicture = { markInteraction(); onPictureInPicture() },
+                        pipAvailable = ui.pipAvailable,
+                        onToggleFullscreen = { markInteraction(); onToggleFullscreen() },
+                        onAddToPlaylist = { markInteraction(); onAddToPlaylist() },
                         onOpenPlayback = { sheet = PlayerSheetKind.PLAYBACK },
                         sleepTimerLabel = ui.sleepTimerLabel,
                         onOpenSleepTimer = { sheet = PlayerSheetKind.SLEEP }
                     )
                 }
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = showOverlay,
+                    visible = chrome.showTransport,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
-                    PlayerControlRow(
-                        isPlaying = ui.playback.isPlaying,
-                        speed = ui.speed,
-                        seekStepMs = ui.seekStepMs,
-                        controlScale = if (ui.oneHandMode) {
-                            com.path.player.feature.player.OsPlayerControlScale.LARGE
-                        } else {
-                            ui.controlScale
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x00000000), Color(0xCC000000))
+                                )
+                            )
+                    ) {
+                        PlaybackProgressPanel(
+                            positionMs = ui.playback.positionMs,
+                            durationMs = ui.playback.durationMs,
+                            isPlaying = ui.playback.isPlaying,
+                            isBuffering = ui.playback.isBuffering,
+                            onSeek = { markInteraction(); onSeek(it) },
+                            onTogglePlayback = { markInteraction(); onTogglePlay() },
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        PlayerControlRow(
+                            seekStepMs = ui.seekStepMs,
+                            controlScale = if (ui.oneHandMode) {
+                                com.path.player.feature.player.OsPlayerControlScale.LARGE
+                            } else {
+                                ui.controlScale
+                            },
+                            onRewind = { markInteraction(); onSeekBy(-ui.seekStepMs) },
+                            onForward = { markInteraction(); onSeekBy(ui.seekStepMs) }
+                        )
+                    }
+                }
+                if (chrome.showTools) {
+                    PlayerToolsChevron(
+                        onClick = {
+                            controlsVisible = true
+                            sheet = PlayerSheetKind.TOOLS
                         },
-                        onTogglePlay = onTogglePlay,
-                        onRewind = { onSeekBy(-ui.seekStepMs) },
-                        onForward = { onSeekBy(ui.seekStepMs) },
-                        onOpenSpeed = { sheet = PlayerSheetKind.SPEED },
-                        onOpenTracks = { sheet = PlayerSheetKind.TRACKS },
-                        onOpenSubtitles = { sheet = PlayerSheetKind.SUBTITLES },
-                        onCreateSubtitles = onCreateSubtitles
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(12.dp)
                     )
                 }
             }
 
-            if (!ui.smartTimeline.isEmpty) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (ui.smartTimeline.hasChapters) {
-                        SmartTimelineCaption(
-                            timeline = ui.smartTimeline,
-                            positionMs = ui.playback.positionMs
-                        )
+            androidx.compose.animation.AnimatedVisibility(visible = chrome.showInfo) {
+                Column {
+                    if (chrome.showTimeline) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (ui.smartTimeline.hasChapters) {
+                                SmartTimelineCaption(
+                                    timeline = ui.smartTimeline,
+                                    positionMs = ui.playback.positionMs
+                                )
+                            }
+                            SmartTimelineBar(
+                                timeline = ui.smartTimeline,
+                                positionMs = ui.playback.positionMs,
+                                onSeek = { markInteraction(); onSeek(it) }
+                            )
+                        }
                     }
-                    SmartTimelineBar(
-                        timeline = ui.smartTimeline,
-                        positionMs = ui.playback.positionMs,
-                        onSeek = onSeek
-                    )
+                    if (!landscape) {
+                        // Informational only: every tool lives in the single floating chevron,
+                        // so this row cannot become a second, always-visible control surface.
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(18.dp)),
+                            shape = RoundedCornerShape(18.dp),
+                            color = OsPalette.surface
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        ui.displayName,
+                                        color = OsPalette.textPrimary,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        ui.sourceDescription,
+                                        color = OsPalette.textMuted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    OsBidiText.clockPair(
+                                        ui.playback.positionMs,
+                                        ui.playback.durationMs
+                                    ),
+                                    color = OsPalette.textSecondary,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
                 }
-            }
-            if (!landscape) {
-                CompactNowPlaying(
-                    ui = ui,
-                    onOpenSheet = { sheet = it },
-                    onCreateSubtitles = onCreateSubtitles
-                )
             }
         }
 
@@ -297,161 +471,281 @@ internal fun PlayerScreen(
             }
         }
 
-        when (sheet) {
-            PlayerSheetKind.PLAYBACK -> PlayerSheet("پخش", { sheet = PlayerSheetKind.NONE }) {
-                PlaybackProgressPanel(
+        sheetHost()
+    }
+}
+
+/** One authoritative bottom-sheet host shared by portrait and fullscreen playback. */
+@Composable
+private fun PlayerSheetHost(
+    sheet: PlayerSheetKind,
+    onSheetChange: (PlayerSheetKind) -> Unit,
+    ui: PlayerUiState,
+    onSeek: (Long) -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSpeed: (Float) -> Unit,
+    onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit,
+    onSelectAudio: (TrackOption) -> Unit,
+    onSelectSubtitle: (TrackOption) -> Unit,
+    onDisableSubtitles: () -> Unit,
+    onResetTracks: () -> Unit,
+    onPickSubtitle: () -> Unit,
+    onSubtitleAppearance: (SubtitleAppearance) -> Unit,
+    onSubtitleOffsetChange: (Int) -> Unit,
+    onApplySubtitleOffset: () -> Unit,
+    onAudioStudio: (AudioStudioSettings) -> Unit,
+    onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit
+) {
+    when (sheet) {
+        PlayerSheetKind.TOOLS -> PlayerSheet("ابزارهای پخش", { onSheetChange(PlayerSheetKind.NONE) }) {
+            val tools = AuroraPlayerChromeModel.tools(
+                AuroraPlayerCapabilities(
+                    hasMedia = ui.hasMedia,
+                    hasAudioTracks = ui.audioTracks.isNotEmpty(),
+                    hasSubtitleTracks = ui.subtitleTracks.isNotEmpty(),
+                    hasVideoFormat = ui.videoFormat != null,
+                    hasSmartTimeline = !ui.smartTimeline.isEmpty,
+                    queueSize = ui.queueSize,
+                    audioStudioAvailable = ui.equalizerAvailable || ui.bassBoostAvailable || ui.loudnessAvailable,
+                    sleepTimerAvailable = true,
+                    pipAvailable = ui.pipAvailable
+                )
+            )
+            fun tool(id: AuroraPlayerToolId) = tools.first { it.id == id }
+            Text(
+                "هر ابزار فقط وقتی فعال است که رسانه یا دستگاه واقعاً پشتیبانی کند.",
+                color = OsPalette.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerToolTile(
+                    icon = Icons.Outlined.Speed,
+                    title = "سرعت پخش",
+                    subtitle = tool(AuroraPlayerToolId.PLAYBACK).hint,
+                    enabled = tool(AuroraPlayerToolId.PLAYBACK).enabled,
+                    modifier = Modifier.weight(1f)
+                ) { onSheetChange(PlayerSheetKind.SPEED) }
+                PlayerToolTile(
+                    icon = Icons.Outlined.Audiotrack,
+                    title = "ترک‌ها",
+                    subtitle = tool(AuroraPlayerToolId.AUDIO).hint,
+                    enabled = tool(AuroraPlayerToolId.AUDIO).enabled,
+                    modifier = Modifier.weight(1f)
+                ) { onSheetChange(PlayerSheetKind.TRACKS) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerToolTile(
+                    icon = Icons.Outlined.Subtitles,
+                    title = "زیرنویس",
+                    subtitle = tool(AuroraPlayerToolId.SUBTITLE).hint,
+                    enabled = tool(AuroraPlayerToolId.SUBTITLE).enabled,
+                    modifier = Modifier.weight(1f)
+                ) { onSheetChange(PlayerSheetKind.SUBTITLES) }
+                PlayerToolTile(
+                    icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                    title = "صدا",
+                    subtitle = tool(AuroraPlayerToolId.AUDIO_STUDIO).hint,
+                    enabled = tool(AuroraPlayerToolId.AUDIO_STUDIO).enabled,
+                    modifier = Modifier.weight(1f)
+                ) { onSheetChange(PlayerSheetKind.AUDIO) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerToolTile(
+                    icon = Icons.Outlined.Bedtime,
+                    title = "تایمر خواب",
+                    subtitle = tool(AuroraPlayerToolId.SLEEP).hint,
+                    enabled = tool(AuroraPlayerToolId.SLEEP).enabled,
+                    modifier = Modifier.weight(1f)
+                ) { onSheetChange(PlayerSheetKind.SLEEP) }
+                PlayerToolTile(
+                    icon = Icons.Outlined.Info,
+                    title = "جزئیات",
+                    subtitle = tool(AuroraPlayerToolId.TECHNICAL).hint,
+                    enabled = tool(AuroraPlayerToolId.TECHNICAL).enabled,
+                    modifier = Modifier.weight(1f)
+                ) { onSheetChange(PlayerSheetKind.DETAILS) }
+            }
+        }
+        PlayerSheetKind.PLAYBACK -> PlayerSheet("پخش", { onSheetChange(PlayerSheetKind.NONE) }) {
+            PlaybackProgressPanel(
+                positionMs = ui.playback.positionMs,
+                durationMs = ui.playback.durationMs,
+                isPlaying = ui.playback.isPlaying,
+                isBuffering = ui.playback.isBuffering,
+                onSeek = onSeek,
+                onTogglePlayback = onTogglePlay
+            )
+            if (!ui.smartTimeline.isEmpty) {
+                SmartTimelinePanel(
+                    timeline = ui.smartTimeline,
                     positionMs = ui.playback.positionMs,
-                    durationMs = ui.playback.durationMs,
-                    isPlaying = ui.playback.isPlaying,
-                    isBuffering = ui.playback.isBuffering,
                     onSeek = onSeek,
-                    onTogglePlayback = onTogglePlay
+                    modifier = Modifier.padding(top = 4.dp)
                 )
-                if (!ui.smartTimeline.isEmpty) {
-                    SmartTimelinePanel(
-                        timeline = ui.smartTimeline,
-                        positionMs = ui.playback.positionMs,
-                        onSeek = onSeek,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { onSeekBy(-ui.seekStepMs) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+                    Icon(Icons.Outlined.FastRewind, contentDescription = "عقب", tint = OsPalette.textPrimary)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { onSeekBy(-ui.seekStepMs) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                        Icon(Icons.Outlined.FastRewind, contentDescription = "عقب", tint = OsPalette.textPrimary)
-                    }
-                    IconButton(onClick = { onSeekBy(-33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                        Text("−۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
-                    }
-                    IconButton(onClick = { onSeekBy(33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                        Text("+۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
-                    }
-                    IconButton(onClick = { onSeekBy(ui.seekStepMs) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                        Icon(Icons.Outlined.FastForward, contentDescription = "جلو", tint = OsPalette.textPrimary)
-                    }
+                IconButton(onClick = { onSeekBy(-33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+                    Text("−۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
                 }
-                if (ui.queueSize > 1) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onPrevious, enabled = ui.queueIndex > 0) {
-                            Icon(Icons.Outlined.SkipPrevious, contentDescription = "قبلی", tint = OsPalette.textMuted)
-                        }
-                        Text(
-                            "صف پخش: ${OsNumbers.count(ui.queueIndex + 1)} از ${OsNumbers.count(ui.queueSize)}",
-                            color = OsPalette.accent,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = onNext, enabled = ui.queueIndex < ui.queueSize - 1) {
-                            Icon(Icons.Outlined.SkipNext, contentDescription = "بعدی", tint = OsPalette.textMuted)
-                        }
-                    }
+                IconButton(onClick = { onSeekBy(33) }, enabled = !ui.playback.isPlaying, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+                    Text("+۱", color = if (ui.playback.isPlaying) OsPalette.textMuted else OsPalette.textSecondary)
                 }
-                if (ui.queueLimitNotice) {
+                IconButton(onClick = { onSeekBy(ui.seekStepMs) }, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+                    Icon(Icons.Outlined.FastForward, contentDescription = "جلو", tint = OsPalette.textPrimary)
+                }
+            }
+            if (ui.queueSize > 1) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onPrevious, enabled = ui.queueIndex > 0) {
+                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "قبلی", tint = OsPalette.textMuted)
+                    }
                     Text(
-                        "صف پخش برای حفظ عملکرد به ۱۰۰ ویدیو محدود شد.",
-                        color = OsPalette.warning,
-                        style = MaterialTheme.typography.bodySmall
+                        "صف پخش: ${OsNumbers.count(ui.queueIndex + 1)} از ${OsNumbers.count(ui.queueSize)}",
+                        color = OsPalette.accent,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onNext, enabled = ui.queueIndex < ui.queueSize - 1) {
+                        Icon(Icons.Outlined.SkipNext, contentDescription = "بعدی", tint = OsPalette.textMuted)
+                    }
+                }
+            }
+            if (ui.queueLimitNotice) {
+                Text(
+                    "صف پخش برای حفظ عملکرد به ۱۰۰ ویدیو محدود شد.",
+                    color = OsPalette.warning,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text(
+                "گام فریم تقریبی ۳۳ میلی‌ثانیه است؛ موتور Media3 گام فریم دقیق ارائه نمی‌دهد.",
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+        PlayerSheetKind.SPEED -> PlayerSheet("سرعت پخش", { onSheetChange(PlayerSheetKind.NONE) }) {
+            Text(
+                "پروفایل پخش",
+                color = OsPalette.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                com.path.player.feature.player.PlaybackProfile.entries.forEach { profile ->
+                    OsFilterChip(
+                        text = profile.label,
+                        selected = profile == ui.playbackProfile,
+                        onClick = { onProfile(profile) }
                     )
                 }
-                Text(
-                    "گام فریم تقریبی ۳۳ میلی‌ثانیه است؛ موتور Media3 گام فریم دقیق ارائه نمی‌دهد.",
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.labelSmall
-                )
             }
-            PlayerSheetKind.SPEED -> PlayerSheet("سرعت پخش", { sheet = PlayerSheetKind.NONE }) {
-                Text(
-                    "پروفایل پخش",
-                    color = OsPalette.textSecondary,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    com.path.player.feature.player.PlaybackProfile.entries.forEach { profile ->
-                        OsFilterChip(
-                            text = profile.label,
-                            selected = profile == ui.playbackProfile,
-                            onClick = { onProfile(profile) }
-                        )
-                    }
+            Text(
+                ui.playbackProfile.description,
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            PlaybackSpeedPanel(selectedSpeed = ui.speed, onSpeedSelected = onSpeed)
+        }
+        PlayerSheetKind.TRACKS -> PlayerSheet("ترک‌های صدا و زیرنویس", { onSheetChange(PlayerSheetKind.NONE) }) {
+            TrackSelectionPanel(
+                audioTracks = ui.audioTracks,
+                subtitleTracks = ui.subtitleTracks,
+                onSelectAudio = onSelectAudio,
+                onSelectSubtitle = onSelectSubtitle,
+                onDisableSubtitles = onDisableSubtitles,
+                onResetAutomatic = onResetTracks
+            )
+        }
+        PlayerSheetKind.SUBTITLES -> PlayerSheet("زیرنویس", { onSheetChange(PlayerSheetKind.NONE) }) {
+            SubtitleSheet(
+                ui = ui,
+                selectedVideo = ui.mediaUri?.let { uri ->
+                    LibraryVideo(uri.toString(), ui.displayName, 0L, 0L)
+                },
+                onPickSubtitle = onPickSubtitle,
+                onSubtitleAppearance = onSubtitleAppearance,
+                onSubtitleOffsetChange = onSubtitleOffsetChange,
+                onApplySubtitleOffset = onApplySubtitleOffset
+            )
+        }
+        PlayerSheetKind.AUDIO -> PlayerSheet("صدا", { onSheetChange(PlayerSheetKind.NONE) }) {
+            AudioStudioPanel(
+                settings = ui.audioStudioSettings,
+                bands = ui.audioStudioBands,
+                equalizerAvailable = ui.equalizerAvailable,
+                bassBoostAvailable = ui.bassBoostAvailable,
+                loudnessAvailable = ui.loudnessAvailable,
+                onSettingsChange = onAudioStudio
+            )
+        }
+        PlayerSheetKind.DETAILS -> PlayerSheet("جزئیات فنی", { onSheetChange(PlayerSheetKind.NONE) }) {
+            MediaPreflightPanel(
+                report = ui.preflightReport,
+                loading = ui.preflightLoading,
+                error = ui.preflightError
+            )
+            MediaTechnicalInfoCard(
+                mediaName = ui.displayName,
+                videoFormat = ui.videoFormat,
+                audioFormat = ui.audioFormat,
+                durationMs = ui.playback.durationMs.takeIf { it > 0L }
+            )
+            Text(
+                "پخش از سرویس MediaSession اندروید استفاده می‌کند. با بسته‌شدن صفحه، پخش در پس‌زمینه ادامه می‌یابد مگر اینکه سیستم آن را متوقف کند.",
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        PlayerSheetKind.SLEEP -> PlayerSheet("تایمر خواب", { onSheetChange(PlayerSheetKind.NONE) }) {
+            SleepTimerPanel(
+                activeOption = ui.sleepTimerOption,
+                activeLabel = ui.sleepTimerLabel,
+                onSelect = {
+                    onSleepTimer(it)
+                    onSheetChange(PlayerSheetKind.NONE)
+                },
+                onCancel = {
+                    onSleepTimer(null)
+                    onSheetChange(PlayerSheetKind.NONE)
                 }
-                Text(
-                    ui.playbackProfile.description,
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                PlaybackSpeedPanel(selectedSpeed = ui.speed, onSpeedSelected = onSpeed)
-            }
-            PlayerSheetKind.TRACKS -> PlayerSheet("ترک‌های صدا و زیرنویس", { sheet = PlayerSheetKind.NONE }) {
-                TrackSelectionPanel(
-                    audioTracks = ui.audioTracks,
-                    subtitleTracks = ui.subtitleTracks,
-                    onSelectAudio = onSelectAudio,
-                    onSelectSubtitle = onSelectSubtitle,
-                    onDisableSubtitles = onDisableSubtitles,
-                    onResetAutomatic = onResetTracks
-                )
-            }
-            PlayerSheetKind.SUBTITLES -> PlayerSheet("زیرنویس", { sheet = PlayerSheetKind.NONE }) {
-                SubtitleSheet(
-                    ui = ui,
-                    selectedVideo = ui.mediaUri?.let { uri ->
-                        LibraryVideo(uri.toString(), ui.displayName, 0L, 0L)
-                    },
-                    onPickSubtitle = onPickSubtitle,
-                    onSubtitleAppearance = onSubtitleAppearance,
-                    onSubtitleOffsetChange = onSubtitleOffsetChange,
-                    onApplySubtitleOffset = onApplySubtitleOffset
-                )
-            }
-            PlayerSheetKind.AUDIO -> PlayerSheet("صدا", { sheet = PlayerSheetKind.NONE }) {
-                AudioStudioPanel(
-                    settings = ui.audioStudioSettings,
-                    bands = ui.audioStudioBands,
-                    equalizerAvailable = ui.equalizerAvailable,
-                    bassBoostAvailable = ui.bassBoostAvailable,
-                    loudnessAvailable = ui.loudnessAvailable,
-                    onSettingsChange = onAudioStudio
-                )
-            }
-            PlayerSheetKind.DETAILS -> PlayerSheet("جزئیات فنی", { sheet = PlayerSheetKind.NONE }) {
-                MediaPreflightPanel(
-                    report = ui.preflightReport,
-                    loading = ui.preflightLoading,
-                    error = ui.preflightError
-                )
-                MediaTechnicalInfoCard(
-                    mediaName = ui.displayName,
-                    videoFormat = ui.videoFormat,
-                    audioFormat = ui.audioFormat,
-                    durationMs = ui.playback.durationMs.takeIf { it > 0L }
-                )
-                Text(
-                    "پخش از سرویس MediaSession اندروید استفاده می‌کند. با بسته‌شدن صفحه، پخش در پس‌زمینه ادامه می‌یابد مگر اینکه سیستم آن را متوقف کند.",
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            PlayerSheetKind.SLEEP -> PlayerSheet("تایمر خواب", { sheet = PlayerSheetKind.NONE }) {
-                SleepTimerPanel(
-                    activeOption = ui.sleepTimerOption,
-                    activeLabel = ui.sleepTimerLabel,
-                    onSelect = {
-                        onSleepTimer(it)
-                        sheet = PlayerSheetKind.NONE
-                    },
-                    onCancel = {
-                        onSleepTimer(null)
-                        sheet = PlayerSheetKind.NONE
-                    }
-                )
-            }
-            PlayerSheetKind.NONE -> Unit
+            )
+        }
+        PlayerSheetKind.NONE -> Unit
+    }
+}
+
+@Composable
+private fun PlayerToolsChevron(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = OsPalette.scrim,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = OsPalette.accent.copy(alpha = 0.6f)
+        )
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                contentDescription = "باز کردن ابزارهای پخش",
+                tint = Color.White
+            )
         }
     }
 }
@@ -466,6 +760,7 @@ private fun PlayerTopOverlay(
     onMenuOpen: () -> Unit,
     onMenuDismiss: () -> Unit,
     onPictureInPicture: () -> Unit,
+    pipAvailable: Boolean,
     onToggleFullscreen: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onOpenPlayback: () -> Unit,
@@ -499,6 +794,7 @@ private fun PlayerTopOverlay(
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xAA11111A))
                     .clickable(onClick = onOpenSleepTimer)
+                    .heightIn(min = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                     .padding(horizontal = 8.dp, vertical = 5.dp)
             )
         }
@@ -529,7 +825,7 @@ private fun PlayerTopOverlay(
                     leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                     onClick = { onMenuDismiss(); onAddToPlaylist() }
                 )
-                DropdownMenuItem(
+                if (pipAvailable) DropdownMenuItem(
                     text = { Text("پنجرهٔ شناور") },
                     leadingIcon = { Icon(Icons.Outlined.PictureInPictureAlt, contentDescription = null) },
                     onClick = { onMenuDismiss(); onPictureInPicture() }
@@ -546,152 +842,75 @@ private fun PlayerTopOverlay(
 
 @Composable
 private fun PlayerControlRow(
-    isPlaying: Boolean,
-    speed: Float,
     seekStepMs: Long,
     controlScale: com.path.player.feature.player.OsPlayerControlScale,
-    onTogglePlay: () -> Unit,
     onRewind: () -> Unit,
-    onForward: () -> Unit,
-    onOpenSpeed: () -> Unit,
-    onOpenTracks: () -> Unit,
-    onOpenSubtitles: () -> Unit,
-    onCreateSubtitles: () -> Unit
+    onForward: () -> Unit
 ) {
     val targetSize = (OsLayoutMetrics.MIN_TOUCH_TARGET_DP * controlScale.factor).dp
     val seekLabel = OsBidiText.isolateLtr((seekStepMs / 1000L).toString())
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0xCC000000))))
             .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onTogglePlay, modifier = Modifier.weight(1f).height(targetSize)) {
-            Icon(
-                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (isPlaying) "توقف" else "پخش",
-                tint = Color.White
-            )
-        }
         IconButton(onClick = onRewind, modifier = Modifier.weight(1f).height(targetSize)) {
             Icon(Icons.Outlined.FastRewind, contentDescription = "عقب رفتن $seekLabel ثانیه", tint = Color.White)
         }
         IconButton(onClick = onForward, modifier = Modifier.weight(1f).height(targetSize)) {
             Icon(Icons.Outlined.FastForward, contentDescription = "جلو رفتن $seekLabel ثانیه", tint = Color.White)
         }
-        IconButton(onClick = onOpenSpeed, modifier = Modifier.weight(1f).height(targetSize)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Speed, contentDescription = "سرعت پخش", tint = Color.White)
-                Spacer(Modifier.width(2.dp))
-                Text(OsBidiText.isolateLtr("${speed}×"), color = Color.White, style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        IconButton(onClick = onOpenTracks, modifier = Modifier.weight(1f).height(targetSize)) {
-            Icon(Icons.Outlined.Audiotrack, contentDescription = "ترک‌ها", tint = Color.White)
-        }
-        IconButton(onClick = onOpenSubtitles, modifier = Modifier.weight(1f).height(targetSize)) {
-            Icon(Icons.Outlined.Subtitles, contentDescription = "زیرنویس", tint = Color.White)
-        }
-        IconButton(onClick = onCreateSubtitles, modifier = Modifier.weight(1f).height(targetSize)) {
-            Icon(Icons.Outlined.Mic, contentDescription = "ساخت زیرنویس خودکار", tint = Color.White)
-        }
     }
 }
 
 @Composable
-private fun CompactNowPlaying(
-    ui: PlayerUiState,
-    onOpenSheet: (PlayerSheetKind) -> Unit,
-    onCreateSubtitles: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    ui.displayName,
-                    color = OsPalette.textPrimary,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    ui.sourceDescription,
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                OsBidiText.clockPair(ui.playback.positionMs, ui.playback.durationMs),
-                color = OsPalette.textSecondary,
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-        OutlinedButton(
-            onClick = onCreateSubtitles,
-            enabled = ui.mediaUri != null,
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small
-        ) {
-            Icon(Icons.Outlined.Mic, contentDescription = null, tint = OsPalette.accent)
-            Spacer(Modifier.width(6.dp))
-            Text("ساخت زیرنویس خودکار برای همین ویدیو", color = OsPalette.textPrimary)
-        }
-        if (ui.sleepTimerLabel != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-                    .clickable { onOpenSheet(PlayerSheetKind.SLEEP) },
-                shape = MaterialTheme.shapes.small,
-                color = OsPalette.accentContainer
-            ) {
-                Text(
-                    ui.sleepTimerLabel,
-                    color = OsPalette.textPrimary,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ToolTile(Icons.Outlined.Speed, "سرعت", { onOpenSheet(PlayerSheetKind.SPEED) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Audiotrack, "ترک‌ها", { onOpenSheet(PlayerSheetKind.TRACKS) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Subtitles, "زیرنویس", { onOpenSheet(PlayerSheetKind.SUBTITLES) }, Modifier.weight(1f))
-            ToolTile(Icons.AutoMirrored.Outlined.VolumeUp, "صدا", { onOpenSheet(PlayerSheetKind.AUDIO) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Bedtime, "خواب", { onOpenSheet(PlayerSheetKind.SLEEP) }, Modifier.weight(1f))
-            ToolTile(Icons.Outlined.Info, "جزئیات", { onOpenSheet(PlayerSheetKind.DETAILS) }, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun ToolTile(
+private fun PlayerToolTile(
     icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit
 ) {
-    OsSpatialSurface(
-        modifier = modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick),
+    Surface(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { if (!enabled) disabled() },
         shape = MaterialTheme.shapes.small,
-        depth = OsDepth.RAISED,
-        color = OsPalette.surface
+        color = if (enabled) OsPalette.surface else OsPalette.disabledSurface,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (enabled) OsPalette.border else OsPalette.divider
+        )
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(19.dp))
-            Text(label, color = OsPalette.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (enabled) OsPalette.accent else OsPalette.disabledContent
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    title,
+                    color = if (enabled) OsPalette.textPrimary else OsPalette.disabledContent,
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    subtitle,
+                    color = if (enabled) OsPalette.textMuted else OsPalette.disabledContent,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -713,7 +932,7 @@ private fun PlayerSheet(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             OsGlassPanel(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = {}),
+                modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             ) {
                 Column(
@@ -739,8 +958,14 @@ private fun PlayerSheet(
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.weight(1f)
                         )
-                        Text("بستن", color = OsPalette.accent, style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.clickable(onClick = onDismiss).padding(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("بستن", color = OsPalette.accent, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                     content()
                 }
@@ -831,7 +1056,7 @@ private fun VideoSurface(
     ui: PlayerUiState,
     onSeekGesture: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onControllerVisibilityChanged: (Boolean) -> Unit = {}
+    onSurfaceTap: () -> Unit = {}
 ) {
     AndroidView(
         modifier = modifier,
@@ -842,30 +1067,40 @@ private fun VideoSurface(
                 onSeekGesture = { message -> onSeekGesture(message) }
             ).apply {
                 this.player = player
-                useController = !ui.controlsLocked
+                // Compose owns every visible control; the native controller would duplicate
+                // them and keep its own independent visibility state.
+                useController = false
                 resizeMode = ui.resizeMode
                 isInteractionLocked = ui.controlsLocked
                 allowSwipeSeek = ui.gestureMode.allowsSwipeSeek
                 allowVerticalGestures = ui.gestureMode.allowsVerticalGestures
                 allowDoubleTapSeek = ui.gestureMode.allowsDoubleTapSeek
-                keepScreenOn = ui.keepScreenOn
-                controllerShowTimeoutMs = if (ui.autoHideControls) 4_000 else 0
+                keepScreenOn = ScreenOnPolicy.shouldKeepScreenOn(
+                    preferenceEnabled = ui.keepScreenOn,
+                    isPlaying = ui.playback.isPlaying,
+                    isBuffering = ui.playback.isBuffering,
+                    hasEnded = ui.playback.hasEnded
+                )
                 applySubtitleAppearance(ui.subtitleAppearance)
-                this.onControllerVisibilityChanged = onControllerVisibilityChanged
+                this.onSurfaceTap = onSurfaceTap
             }
         },
         update = { view ->
             view.player = player
-            view.useController = !ui.controlsLocked
+            view.useController = false
             view.resizeMode = ui.resizeMode
             view.isInteractionLocked = ui.controlsLocked
             view.allowSwipeSeek = ui.gestureMode.allowsSwipeSeek
             view.allowVerticalGestures = ui.gestureMode.allowsVerticalGestures
             view.allowDoubleTapSeek = ui.gestureMode.allowsDoubleTapSeek
-            view.keepScreenOn = ui.keepScreenOn
-            view.controllerShowTimeoutMs = if (ui.autoHideControls) 4_000 else 0
+            view.keepScreenOn = ScreenOnPolicy.shouldKeepScreenOn(
+                preferenceEnabled = ui.keepScreenOn,
+                isPlaying = ui.playback.isPlaying,
+                isBuffering = ui.playback.isBuffering,
+                hasEnded = ui.playback.hasEnded
+            )
             view.applySubtitleAppearance(ui.subtitleAppearance)
-            view.onControllerVisibilityChanged = onControllerVisibilityChanged
+            view.onSurfaceTap = onSurfaceTap
         }
     )
 }
@@ -874,20 +1109,27 @@ private fun VideoSurface(
 private fun FullscreenPlayer(
     player: Player,
     ui: PlayerUiState,
+    showOverlay: Boolean,
+    onToggleControls: () -> Unit,
+    onInteraction: () -> Unit,
+    onOpenTools: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSeekBy: (Long) -> Unit,
     onToggleLock: () -> Unit,
     onResize: (Int) -> Unit,
     onOrientation: (PlayerOrientationMode) -> Unit,
     onExitFullscreen: () -> Unit,
     onSeekGesture: (String) -> Unit,
-    onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
+    sheetHost: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var sleepOpen by remember { mutableStateOf(false) }
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         VideoSurface(
             player = player,
             ui = ui,
             onSeekGesture = onSeekGesture,
+            onSurfaceTap = onToggleControls,
             modifier = Modifier.fillMaxSize()
         )
         if (ui.seekFeedback != null) {
@@ -900,57 +1142,92 @@ private fun FullscreenPlayer(
                 Text(ui.seekFeedback, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
         }
-        com.path.player.feature.player.PlaybackOverlayActions(
-            mediaTitle = ui.displayName,
-            controlsLocked = ui.controlsLocked,
-            resizeMode = ui.resizeMode,
-            orientationMode = ui.orientationMode,
-            onResizeModeChange = onResize,
-            onOrientationModeChange = onOrientation,
-            onToggleLock = onToggleLock,
-            onExitFullscreen = onExitFullscreen,
-            modifier = Modifier.align(Alignment.TopEnd)
-        )
-        if (!ui.controlsLocked) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showOverlay,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopStart)
+        ) {
             Row(
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                modifier = Modifier.padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
-                    onClick = { sleepOpen = true },
-                    modifier = Modifier.size(44.dp)
+                    onClick = onExitFullscreen,
+                    modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                 ) {
-                    Icon(Icons.Outlined.Bedtime, contentDescription = "تایمر خواب", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "خروج از تمام‌صفحه", tint = Color.White)
                 }
-                if (ui.sleepTimerLabel != null) {
-                    Text(
-                        ui.sleepTimerLabel,
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xAA11111A))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-        if (sleepOpen) {
-            PlayerSheet("تایمر خواب", { sleepOpen = false }) {
-                SleepTimerPanel(
-                    activeOption = ui.sleepTimerOption,
-                    activeLabel = ui.sleepTimerLabel,
-                    onSelect = {
-                        onSleepTimer(it)
-                        sleepOpen = false
-                    },
-                    onCancel = {
-                        onSleepTimer(null)
-                        sleepOpen = false
-                    }
+                Text(
+                    ui.displayName,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
         }
+        androidx.compose.animation.AnimatedVisibility(
+            // Keep the lock/unlock control reachable even when the rest of the overlay is hidden.
+            visible = showOverlay || ui.controlsLocked,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopEnd)
+        ) {
+            com.path.player.feature.player.PlaybackOverlayActions(
+                mediaTitle = ui.displayName,
+                controlsLocked = ui.controlsLocked,
+                resizeMode = ui.resizeMode,
+                orientationMode = ui.orientationMode,
+                onResizeModeChange = { onInteraction(); onResize(it) },
+                onOrientationModeChange = { onInteraction(); onOrientation(it) },
+                onToggleLock = { onInteraction(); onToggleLock() },
+                onExitFullscreen = onExitFullscreen,
+                modifier = Modifier.padding(8.dp)
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showOverlay,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0x00000000), Color(0xCC000000))
+                        )
+                    )
+            ) {
+                PlaybackProgressPanel(
+                    positionMs = ui.playback.positionMs,
+                    durationMs = ui.playback.durationMs,
+                    isPlaying = ui.playback.isPlaying,
+                    isBuffering = ui.playback.isBuffering,
+                    onSeek = { onInteraction(); onSeek(it) },
+                    onTogglePlayback = { onInteraction(); onTogglePlay() },
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                PlayerControlRow(
+                    seekStepMs = ui.seekStepMs,
+                    controlScale = ui.controlScale,
+                    onRewind = { onInteraction(); onSeekBy(-ui.seekStepMs) },
+                    onForward = { onInteraction(); onSeekBy(ui.seekStepMs) }
+                )
+            }
+        }
+        if (showOverlay) {
+            PlayerToolsChevron(
+                onClick = onOpenTools,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(12.dp)
+            )
+        }
+        sheetHost()
     }
 }
 

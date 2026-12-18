@@ -32,7 +32,9 @@ internal data class LibraryUiState(
     val folderVideos: List<LibraryVideo>,
     val isFolderScanning: Boolean,
     val folderErrorMessage: String?,
-    val storageStatus: String?
+    val storageStatus: String?,
+    /** True when a corrupt history payload was quarantined and can be recovered manually. */
+    val historyRecoveryAvailable: Boolean = false
 ) {
     val favoriteVideos: List<LibraryVideo>
         get() = videos.filter { it.uri in favorites }
@@ -87,6 +89,8 @@ internal data class PlayerUiState(
     val oneHandMode: Boolean = false,
     val autoHideControls: Boolean = true,
     val keepScreenOn: Boolean = true,
+    /** Vault playback is never eligible for PiP because the window bypasses the lock gate. */
+    val pipAvailable: Boolean = true,
     val smartTimeline: com.path.player.feature.player.SmartTimeline =
         com.path.player.feature.player.SmartTimeline(0L)
 ) {

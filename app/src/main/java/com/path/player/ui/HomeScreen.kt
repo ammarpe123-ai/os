@@ -1,6 +1,7 @@
 package com.path.player.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,7 +102,17 @@ internal fun HomeScreen(
     val padding = OsDimens.screenPadding(density)
     val gap = OsDimens.cardGap(density)
 
-    val latestHistory = state.history.firstOrNull()
+    val latestHistory = remember(state.history) {
+        state.history.firstOrNull { entry ->
+            val fraction = progressFraction(entry.lastPositionMs, entry.durationMs)
+            fraction in 0f..0.98f
+        } ?: state.history.firstOrNull()
+    }
+    val resumeIsComplete = remember(latestHistory) {
+        latestHistory?.let { entry ->
+            progressFraction(entry.lastPositionMs, entry.durationMs) >= 0.98f
+        } == true
+    }
     val latestVideo = remember(latestHistory, state.videos) {
         latestHistory?.let { entry -> state.videos.firstOrNull { it.uri == entry.uri } }
     }
@@ -402,36 +413,87 @@ private fun HomeHeader(
     onSearch: () -> Unit,
     onSettings: () -> Unit
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(17.dp)).background(osAccentBrush()),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("OS", color = OsPalette.onAccent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("OS پلیر", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineSmall)
+    val shape = RoundedCornerShape(28.dp)
+    val gradient = if (OsPalette.isDark) {
+        Brush.linearGradient(listOf(OsPalette.accentContainer, OsPalette.surfaceRaised, OsPalette.surfaceSunken))
+    } else {
+        Brush.linearGradient(listOf(OsPalette.accentContainer, OsPalette.surface, OsPalette.surfaceRaised))
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(gradient, shape)
+            .border(1.dp, OsPalette.glassBorder, shape)
+            .padding(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(osAccentBrush()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("OS", color = OsPalette.onAccent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "AURORA • OS 4.1",
+                        color = OsPalette.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text("پلیر OS", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+                HeaderActionButton(Icons.Outlined.Search, "جست‌وجو در کتابخانه", onSearch)
+                Spacer(Modifier.width(6.dp))
+                HeaderActionButton(Icons.Outlined.Settings, "تنظیمات", onSettings)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroStatPill(Icons.Outlined.Movie, "${OsNumbers.count(videoCount)} ویدیو")
+                HeroStatPill(Icons.AutoMirrored.Outlined.PlaylistPlay, "${OsNumbers.count(playlistCount)} فهرست")
+                if (videoCount == 0) {
+                    HeroStatPill(Icons.Outlined.AutoAwesome, "آمادهٔ شروع")
+                }
+            }
             Text(
                 if (videoCount == 0) {
-                    "کتابخانه‌ات را آمادهٔ تماشا کن"
+                    "کتابخانه‌ات را آمادهٔ تماشا کن؛ همه‌چیز روی همین گوشی می‌ماند."
                 } else {
-                    "${OsNumbers.count(videoCount)} ویدیو • ${OsNumbers.count(playlistCount)} فهرست پخش"
+                    "کتابخانه‌ات، داستان‌هایت و ابزارهای هوشمند، یک‌جا و آفلاین."
                 },
-                color = OsPalette.textMuted,
+                color = OsPalette.textSecondary,
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Search, contentDescription = "جست‌وجو در کتابخانه", tint = OsPalette.accent)
+    }
+}
+
+@Composable
+private fun HeaderActionButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(44.dp).clip(CircleShape)
+            .background(OsPalette.surface.copy(alpha = 0.55f))
+            .border(1.dp, OsPalette.glassBorder, CircleShape)
+    ) {
+        IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
+            Icon(icon, contentDescription = description, tint = OsPalette.accent, modifier = Modifier.size(21.dp))
         }
-        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-            Icon(
-                Icons.Outlined.Settings,
-                contentDescription = "تنظیمات",
-                tint = OsPalette.textSecondary
-            )
-        }
+    }
+}
+
+@Composable
+private fun HeroStatPill(icon: ImageVector, label: String) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(OsPalette.surface.copy(alpha = 0.5f))
+            .border(1.dp, OsPalette.glassBorder, CircleShape)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(15.dp))
+        Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
 

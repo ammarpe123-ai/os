@@ -25,6 +25,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,8 @@ import com.path.player.studio.TranscriptSearchIndex
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
 import com.path.player.ui.components.OsStatusPill
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun TranscriptSearchScreen(
@@ -61,16 +64,46 @@ internal fun TranscriptSearchScreen(
     var query by remember { mutableStateOf("") }
     var semanticRanking by remember { mutableStateOf(false) }
     val transcript = transcripts[selectedUri]
-    val index = remember(transcript) { transcript?.let { TranscriptSearchIndex(it) } }
-    val semanticIndex = remember(transcript) { transcript?.let { SemanticTranscriptIndex(it) } }
-    val hits: List<TranscriptHit> = remember(index, semanticIndex, query, semanticRanking) {
-        if (semanticRanking) {
-            semanticIndex?.search(query)?.map {
-                TranscriptHit(it.cueIndex, it.startMs, it.endMs, it.text, (it.score * 100).toInt())
-            } ?: emptyList()
-        } else {
-            index?.search(query) ?: emptyList()
+    var index by remember(transcript) { mutableStateOf<TranscriptSearchIndex?>(null) }
+    var semanticIndex by remember(transcript) { mutableStateOf<SemanticTranscriptIndex?>(null) }
+    var hits by remember { mutableStateOf<List<TranscriptHit>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+
+    LaunchedEffect(transcript) {
+        index = null
+        semanticIndex = null
+        if (transcript != null) {
+            val built = withContext(Dispatchers.Default) {
+                TranscriptSearchIndex(transcript) to SemanticTranscriptIndex(transcript)
+            }
+            index = built.first
+            semanticIndex = built.second
         }
+    }
+
+    LaunchedEffect(index, semanticIndex, query, semanticRanking) {
+        if (query.isBlank()) {
+            hits = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        val active = if (semanticRanking) semanticIndex else index
+        if (active == null) {
+            hits = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        hits = withContext(Dispatchers.Default) {
+            if (semanticRanking) {
+                (active as SemanticTranscriptIndex).search(query).map {
+                    TranscriptHit(it.cueIndex, it.startMs, it.endMs, it.text, (it.score * 100).toInt())
+                }
+            } else {
+                (active as TranscriptSearchIndex).search(query)
+            }
+        }
+        searching = false
     }
 
     LazyColumn(
@@ -160,6 +193,8 @@ internal fun TranscriptSearchScreen(
             }
             if (query.isBlank()) {
                 item { StudioEmpty("برای جست‌وجو، حداقل یک عبارت بنویس.") }
+            } else if (searching) {
+                item { StudioEmpty("در حال جست‌وجو…") }
             } else if (hits.isEmpty()) {
                 item { StudioEmpty("در این متن، نتیجه‌ای برای «$query» پیدا نشد.") }
             } else {
@@ -202,10 +237,18 @@ internal fun ChapterScreen(
     var selectedUri by remember { mutableStateOf(transcripts.keys.firstOrNull() ?: "") }
     var gapSeconds by remember { mutableIntStateOf(6) }
     val transcript = transcripts[selectedUri]
-    val chapters = remember(transcript, gapSeconds) {
-        transcript?.let {
-            ChapterDetector.detectFromSubtitleGaps(it.cues, minGapMs = gapSeconds * 1_000L)
-        } ?: emptyList()
+    var chapters by remember(transcript) { mutableStateOf<List<DetectedChapter>>(emptyList()) }
+    LaunchedEffect(transcript, gapSeconds) {
+        chapters = if (transcript == null) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                ChapterDetector.detectFromSubtitleGaps(
+                    transcript.cues,
+                    minGapMs = gapSeconds * 1_000L
+                )
+            }
+        }
     }
 
     LazyColumn(

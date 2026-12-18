@@ -31,4 +31,10 @@ class MediaIdentityTest {
     fun `plain file paths keep their exact value`() {
         assertEquals("/storage/emulated/0/video.mp4", MediaIdentity.normalize(" /storage/emulated/0/video.mp4 "))
     }
+
+    @Test
+    fun `vault scheme is recognized regardless of casing`() {
+        assertTrue(MediaIdentity.isVault("OSVAULT://item-1"))
+        assertFalse(MediaIdentity.isVault("content://media/1"))
+    }
 }

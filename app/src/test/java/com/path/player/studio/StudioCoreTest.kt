@@ -204,7 +204,14 @@ class StudioCoreTest {
             playlists = listOf(BackupPlaylist("p1", "List", listOf("u1"), 1L, 2L)),
             metadata = listOf(LocalMediaMetadata("u1", userTitle = "Title", updatedAtMs = 5L)),
             transcripts = listOf(
-                BackupTranscript("u1", "fa", TranscriptSource.IMPORTED, 6L, listOf(TranscriptCue(0, 1_000, "x")))
+                BackupTranscript(
+                    "u1", "fa", TranscriptSource.IMPORTED, 6L,
+                    listOf(TranscriptCue(0, 1_000, "x")),
+                    providerId = "vosk",
+                    modelId = "vosk-fa",
+                    translatedFrom = "en",
+                    translationProviderId = "mlkit"
+                )
             ),
             settings = mapOf("theme" to "amoled")
         )
@@ -213,12 +220,34 @@ class StudioCoreTest {
         assertEquals(1, decoded.history.size)
         assertEquals("amoled", decoded.settings["theme"])
         assertEquals(1, decoded.transcripts.first().cues.size)
+        assertEquals("en", decoded.transcripts.first().translatedFrom)
+        assertEquals("mlkit", decoded.transcripts.first().translationProviderId)
+        assertEquals("vosk", decoded.transcripts.first().providerId)
 
         val merged = BackupMerger.mergeHistory(
             listOf(MediaLibraryEntry("u1", "Old", 0, 0, 10L)),
             decoded.history
         )
         assertEquals("One", merged.first().displayName)
+    }
+
+    @Test
+    fun `a backup without a checksum is rejected`() {
+        val backup = OsBackup(createdAtMs = 1L, appVersion = "2.0.0")
+        val withoutChecksum = org.json.JSONObject(BackupCodec.encode(backup)).apply { remove("checksum") }
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupCodec.decode(withoutChecksum.toString())
+        }
+    }
+
+    @Test
+    fun `a tampered backup fails its checksum`() {
+        val backup = OsBackup(createdAtMs = 1L, appVersion = "2.0.0", settings = mapOf("theme" to "amoled"))
+        val encoded = BackupCodec.encode(backup)
+        val tampered = encoded.replace("\"amoled\"", "\"light\"")
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            BackupCodec.decode(tampered)
+        }
     }
 
     @Test

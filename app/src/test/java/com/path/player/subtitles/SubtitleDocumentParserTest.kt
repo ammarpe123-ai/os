@@ -15,6 +15,21 @@ class SubtitleDocumentParserTest {
         assertEquals("Damn it.", parsed.cues[1].text)
     }
 
+    @Test fun reportsBlocksThatAreNotCues() {
+        val source = "1\n00:00:01,000 --> 00:00:02,000\nسلام\n\nاین یک بلوک خراب است\n\n2\n00:00:03,000 --> 00:00:04,000\nدنیا"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.SRT)
+        assertEquals(2, parsed.cues.size)
+        assertEquals(1, parsed.warnings.size)
+        assertTrue(parsed.warnings.single().contains("بلوک خراب"))
+    }
+
+    @Test fun webVttHeadersAreNotReportedAsWarnings() {
+        val source = "WEBVTT\n\nNOTE یادداشت\n\nSTYLE\n::cue { color: red }\n\n00:00:01.000 --> 00:00:02.000\nسلام"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
+        assertEquals(1, parsed.cues.size)
+        assertTrue(parsed.warnings.isEmpty())
+    }
+
     @Test fun parsesWebVttCueWithIdentifier() {
         val source = "WEBVTT\n\nintro\n00:00:02.000 --> 00:00:04.250 align:start\nWelcome"
         val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)

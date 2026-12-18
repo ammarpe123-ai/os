@@ -7,7 +7,6 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
@@ -36,16 +35,8 @@ internal class OsGesturePlayerView(
 
     var isInteractionLocked: Boolean = false
 
-    /** Mirrors Media3's transient controller visibility so Compose overlays hide with it. */
-    var onControllerVisibilityChanged: ((Boolean) -> Unit)? = null
-
-    init {
-        setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { visibility ->
-                onControllerVisibilityChanged?.invoke(visibility == View.VISIBLE)
-            }
-        )
-    }
+    /** A confirmed blank-area tap; Compose uses it to toggle its own control overlay. */
+    var onSurfaceTap: (() -> Unit)? = null
 
     private enum class VerticalGesture { BRIGHTNESS, VOLUME }
     private var activeVerticalGesture: VerticalGesture? = null
@@ -76,6 +67,12 @@ internal class OsGesturePlayerView(
                 activeVerticalGesture = null
                 brightnessLevel = Float.NaN
                 volumeLevel = Float.NaN
+                return true
+            }
+
+            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+                if (isInteractionLocked) return false
+                onSurfaceTap?.invoke()
                 return true
             }
 

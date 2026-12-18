@@ -22,7 +22,7 @@ code does.
 | Portrait/landscape + PiP + background audio | IMPLEMENTED (device QA pending) | Manifest + `PipController` + MediaSessionService. |
 | Screen lock | IMPLEMENTED | Player lock control. |
 | Multi audio + internal/external subtitles + delay | IMPLEMENTED | `TrackSelectionPanel`, `SubtitleAttachmentStore`. |
-| HDR | PARTIAL | Reported from codec capabilities; no tone-mapping UI. |
+| HDR | PARTIAL | `HdrToneMappingPolicy` decides keep-HDR / MediaCodec tone-map (API 31+) / OpenGL tone-map / labelled SDR fallback; the decision drives Media3 Transformer `hdrMode`. Device HDR QA pending. |
 | Large-file resume + clear errors | IMPLEMENTED | `PlaybackResumePolicy`, `PlaybackErrorClassifier`, recovery history. |
 | Smart Timeline (chapters/silence/resume) | IMPLEMENTED | `feature/player/SmartTimeline.kt` derives chapters from transcript pauses and silence spans from cue gaps; seekable bar in the player. Empty without a transcript. |
 
@@ -47,11 +47,11 @@ code does.
 | Capability | Status | Blocker / evidence |
 |---|---|---|
 | On-device STT (Vosk) | IMPLEMENTED when runtime loads + model installed | `AsrEngineRegistry`; models are opt-in downloads. |
-| Whisper.cpp STT | EXPERIMENTAL / UNAVAILABLE | No NDK build target, no GGML model, no device. |
+| Whisper.cpp STT | UNAVAILABLE | Exact blocker: no NDK/CMake in this environment, so `whisper.cpp`/`ggml` cannot be compiled for Android ABIs and no trusted prebuilt is in the repo. Offline ASR ships through Vosk instead. |
 | Language detection | PARTIAL | Script/stop-word hint only (`TranscriptInsights`). |
 | Audio decode/downmix/resample | IMPLEMENTED | `AudioPcmDecoder`, `VideoAudioExtractor`. |
 | Timestamps/confidence | IMPLEMENTED | ASR cue builder. |
-| Diarization (speaker identity) | UNAVAILABLE | No speaker-embedding model; not claimed. Pause-based **turn segmentation** is a separate PARTIAL feature and never labels who spoke. |
+| Diarization (speaker identity) | PARTIAL | Real pipeline: `AudioPcmDecoder` → MFCC → speaker embedding → agglomerative clustering; short/low-confidence windows are labelled «نامشخص». Lightweight (not a DNN speaker model); device QA pending. |
 | Persian normalization/punctuation/numbers | IMPLEMENTED | `PersianTextNormalizer`. |
 | Subtitle editor / SRT/VTT import-export | IMPLEMENTED | Subtitle Studio + `SubtitleDocument`. |
 | Timing/readability checks | IMPLEMENTED | `subtitles/SubtitleQuality.kt`: overlap, gap, duration, CPS, line length, duplicate/empty text, readability score. `SubtitleQualityFixer` safely repairs duplicates/overlaps. Unit-tested. |
@@ -60,7 +60,7 @@ code does.
 | Subtitle merge (bilingual) | IMPLEMENTED | `subtitles/SubtitleMerger.kt` + Subtitle Quality screen; offset shift, identical-row dedupe, time-sorted output. |
 | WER/CER evaluation | IMPLEMENTED | `PersianWerEvaluator`. |
 | Versioning/attachment | IMPLEMENTED | `SubtitleAttachmentStore`. |
-| Translation | UNAVAILABLE unless a real provider is configured | `OsTranslationProvider`; never claimed offline. |
+| Translation | IMPLEMENTED | `MlKitTranslationProvider` performs real neural translation for 59 languages incl. Persian; each language pair model is downloaded once with consent, then runs offline. Cue timing is preserved. |
 
 ## 4. AI media assistant
 
@@ -71,7 +71,7 @@ code does.
 | Glossary | IMPLEMENTED | `subtitles/SubtitleGlossary.kt` + Subtitle Quality screen; repeated terms with real context, no generated definitions. |
 | Quizzes / flashcards | IMPLEMENTED (deterministic derivation) | `studio/LearningMode.kt`. |
 | Semantic transcript search | PARTIAL | `studio/SemanticTranscriptSearch.kt` BM25 + one-edit/prefix tolerance, labelled lexical; embeddings unavailable. |
-| Frame/audio understanding | UNAVAILABLE | No multimodal model; never claimed. |
+| Frame/audio understanding | PARTIAL | `FrameSampler` extracts real frames and `OnDeviceVisionQa` runs ML Kit image labelling + Latin OCR, grounding answers only in inspected frames. No generative VLM and no Persian OCR. |
 | Offline/online status | IMPLEMENTED | Provider status surfaced truthfully. |
 
 ## 5. Premium UX
@@ -94,7 +94,7 @@ code does.
 | Video/metadata/track inspector | IMPLEMENTED | `MediaFileAnalyzer`, `MetadataScreen`, `DeviceCodecInventory`. |
 | Audio extraction / thumbnails | IMPLEMENTED | `VideoAudioExtractor`, `MediaPreviewExtractor`. |
 | Lossless trim / audio export | PARTIAL | `services/MediaTrimExporter.kt` + `ui/studio/MediaExportScreen.kt`; MediaExtractor/MediaMuxer remux, start snaps to keyframe, device QA pending. |
-| Format/codec conversion | UNAVAILABLE | No transcoder library; export only succeeds when codecs fit MP4. |
+| Format/codec conversion | PARTIAL | `VideoTranscoder` re-encodes with Media3 Transformer (H.264/HEVC/AV1/VP9 where the device encodes), changes resolution and tone-maps HDR; output is validated and written through SAF. Container output is MP4; device QA pending. |
 
 ## 7. Adaptive experience
 
@@ -132,7 +132,22 @@ code does.
 | Migration | IMPLEMENTED | Backup restore path. |
 | Android TV / tablet | PARTIAL | Tablet layouts implemented. Leanback feature flag, TV banner and `LEANBACK_LAUNCHER` added; D-pad/focus QA on a TV device pending. |
 | Network storage | PARTIAL | SAF folders can point at an installed SMB/WebDAV DocumentsProvider; no built-in network client. |
-| Second-device control | PLANNED | Needs pairing protocol, local server and a second device; not simulated. |
-| Plugin API | PLANNED | Needs versioned contract, signature checks and security review. |
-| Settings sync | PLANNED | Backup/restore exists; automatic cross-device sync needs a service and credentials. |
+| Second-device control | PARTIAL | Real LAN protocol: shared-secret pairing + 6-digit code, AES-256-GCM with anti-replay counter, bounded commands applied to the live player, versioned state merge with conflict detection, NSD discovery. Two-device QA pending; no cloud backend. |
+| Plugin API | PARTIAL | Versioned manifest, fixed permission allowlist, ECDSA P-256 signature + trusted-key store, persistent install/enable/disable/remove, and a bounded declarative transform sandbox. Arbitrary DEX is intentionally not executed in-process. |
+| Settings sync | PARTIAL | Versioned snapshot exchange and last-writer-wins merge with conflict detection over the encrypted LAN channel. No cloud backend, so sync is local-network only. |
 | AI Model Center | IMPLEMENTED | `ModelCatalog` / `ModelInstaller`. |
+
+
+## 11. OS 4.1 advanced engines (2026-12-16)
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Neural translation (fa + 59 languages) | IMPLEMENTED | `services/MlKitTranslationProvider.kt`, `TranslationLanguages.kt` |
+| Vector semantic search (ONNX) | PARTIAL | `studio/embedding/OnnxEmbeddingEngine.kt`, `HybridTranscriptSearch.kt`; model user-installed |
+| Speaker diarization (MFCC + clustering) | PARTIAL | `subtitles/diarization/*`; lightweight acoustic path |
+| Visual video Q&A (on-device) | PARTIAL | `studio/vision/*`; labels + Latin OCR, no generative VLM |
+| Real transcoding | PARTIAL | `services/VideoTranscoder.kt` (Media3 Transformer), `TranscodeCapabilities.kt` |
+| HDR tone mapping | PARTIAL | `feature/player/HdrToneMapping.kt` + Transformer `hdrMode` |
+| Local-network sync / remote | PARTIAL | `sync/*` (crypto, protocol, transport, NSD, state merge) |
+| Secure plugin system | PARTIAL | `plugin/*` (manifest, ECDSA signature, registry, sandbox) |
+| Whisper.cpp | UNAVAILABLE | No NDK/CMake; Vosk covers offline ASR |

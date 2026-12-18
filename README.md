@@ -2,6 +2,14 @@
 
 **OS** is a native Android video-player project named in honor of the user's friend. The GitHub repository keeps its original technical slug, `lingoplay-android`, for continuity.
 
+## OS 4.1 — release status
+
+- **App version `4.1.0` (code `9`)**, package `com.path.player`, `minSdk 26`, ABIs `arm64-v8a` + `armeabi-v7a`.
+- Installable **debug-signed** APK plus an **unsigned** release APK (no release key is stored in the repository).
+- Persian-facing status: [docs/OS4.1-RELEASE-STATUS-FA.md](docs/OS4.1-RELEASE-STATUS-FA.md).
+- Machine-verifiable capability matrix: `app/src/test/resources/os4-capability-matrix.json`, checked against `os4/OsFeatureCatalog.kt` by `CapabilityMatrixSnapshotTest`.
+- Advanced-engine details and honest limits: [docs/OS4.1-ADVANCED-ENGINES-2026-12-16.md](docs/OS4.1-ADVANCED-ENGINES-2026-12-16.md).
+
 ## Product direction
 - Premium cinematic dark interface with a restrained violet accent.
 - Offline-first playback of user-selected local video files.
@@ -111,7 +119,7 @@ Requirements: JDK 17, Android SDK platform 36, build-tools 36.0.0, Gradle 8.13.
 ./gradlew :app:assembleDebug
 ```
 
-GitHub Actions builds a debug APK on pushes to `main`, pull requests to `main`, and manual workflow dispatch. The workflow artifact is named `os-player-v1.0.0-debug-apk`.
+GitHub Actions builds a debug APK on pushes to `main`, pull requests to `main`, and manual workflow dispatch. The workflow artifact is named `os-player-4.1.0-apks` and includes `apk-metadata.txt` (package, version, minSdk, ABIs, SHA-256).
 
 ## Current limitations
 - The app builds locally with JDK 17, Android SDK 36 and Gradle 8.13, and its JVM tests pass. Physical-device playback, codec coverage and OEM-specific behavior still need confirmation; a successful build is not a substitute for device testing.

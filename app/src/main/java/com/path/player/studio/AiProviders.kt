@@ -20,7 +20,11 @@ data class TranscriptionRequest(
     /** Words restored from a checkpoint; used to resume a cancelled transcription. */
     val resumeWords: List<AsrWord> = emptyList(),
     /** Absolute media time to seek to before decoding when resuming. */
-    val resumeFromMs: Long = 0L
+    val resumeFromMs: Long = 0L,
+    /** Explicit audio track chosen by the user, when the container exposes one. */
+    val preferredAudioTrackIndex: Int? = null,
+    /** Preferred audio language for speech recognition. */
+    val preferredAudioLanguageTag: String? = null
 ) {
     init {
         require(mediaUri.isNotBlank()) { "Transcription media URI cannot be blank." }

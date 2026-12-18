@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import com.path.player.core.io.CacheLeaseRegistry
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -34,6 +35,7 @@ object VideoAudioExtractor {
 
     fun extract(context: Context, videoUri: Uri): ExtractedAudio {
         val output = File.createTempFile("os-audio-", ".m4a", context.cacheDir)
+        CacheLeaseRegistry.acquire(output)
         val extractor = MediaExtractor()
         var success = false
         try {
@@ -59,7 +61,10 @@ object VideoAudioExtractor {
             throw IOException("استخراج یا تبدیل صدای ویدیو ناموفق بود: ${failure.message ?: "کدک پشتیبانی نمی‌شود."}", failure)
         } finally {
             runCatching { extractor.release() }
-            if (!success) output.delete()
+            if (!success) {
+                CacheLeaseRegistry.release(output)
+                output.delete()
+            }
         }
     }
 

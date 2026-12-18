@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,9 +48,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +61,8 @@ import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.os4.OsExperienceMode
+import com.path.player.ui.aurora2.AuroraNavigationModel
+import com.path.player.designsystem.auroraIceVioletBrush
 
 internal enum class OsMainDestination(
     val label: String,
@@ -65,7 +71,7 @@ internal enum class OsMainDestination(
     HOME("خانه", Icons.Outlined.Home),
     LIBRARY("کتابخانه", Icons.Outlined.VideoLibrary),
     FOLDERS("پوشه‌ها", Icons.Outlined.FolderOpen),
-    STUDIO("استودیو", Icons.Outlined.AutoAwesome),
+    STUDIO("ابزارها", Icons.Outlined.AutoAwesome),
     PLAYLISTS("فهرست‌ها", Icons.AutoMirrored.Outlined.PlaylistPlay),
     SETTINGS("تنظیمات", Icons.Outlined.Settings)
 }
@@ -79,24 +85,24 @@ internal object OsNavigationModel {
     val primaryDestinations: List<OsMainDestination> = listOf(
         OsMainDestination.HOME,
         OsMainDestination.LIBRARY,
-        OsMainDestination.STUDIO
+        OsMainDestination.PLAYLISTS
     )
 
+    /** Studio is now a management hub reached from "more"; it is no longer a primary tab. */
     val overflowDestinations: List<OsMainDestination> = listOf(
-        OsMainDestination.FOLDERS,
-        OsMainDestination.PLAYLISTS,
+        OsMainDestination.STUDIO,
         OsMainDestination.SETTINGS
     )
 
     fun isPrimary(destination: OsMainDestination): Boolean = destination in primaryDestinations
 
-    /** Primary tabs for an experience mode. Simple hides folder management. */
+    /** Primary tabs for an experience mode. */
     fun primaryFor(mode: OsExperienceMode): List<OsMainDestination> = primaryDestinations
 
-    /** Overflow rows for an experience mode. Simple hides folder management. */
+    /** Overflow rows for an experience mode. Simple hides the Studio management hub. */
     fun overflowFor(mode: OsExperienceMode): List<OsMainDestination> =
         if (mode == OsExperienceMode.SIMPLE) {
-            listOf(OsMainDestination.PLAYLISTS, OsMainDestination.SETTINGS)
+            listOf(OsMainDestination.SETTINGS)
         } else {
             overflowDestinations
         }
@@ -106,7 +112,12 @@ internal object OsNavigationModel {
 
     /** Falls back to Home when the mode hides the current destination. */
     fun effectiveDestination(destination: OsMainDestination, mode: OsExperienceMode): OsMainDestination =
-        if (isVisible(destination, mode)) destination else OsMainDestination.HOME
+        when {
+            // Folder browsing is folded into the Library hub; keep old deep links working.
+            destination == OsMainDestination.FOLDERS -> OsMainDestination.LIBRARY
+            isVisible(destination, mode) -> destination
+            else -> OsMainDestination.HOME
+        }
 
     /** The primary tab that should look active for the current destination. */
     fun activeTab(destination: OsMainDestination): OsMainDestination? =
@@ -121,40 +132,51 @@ internal fun OsBottomNavigationBar(
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
-    val topBorder = OsPalette.glassBorder
-    NavigationBar(
-        modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                drawLine(
-                    color = topBorder,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx()
+    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = OsPalette.surfaceElevated.copy(alpha = 0.98f),
+            border = BorderStroke(1.dp, OsPalette.glassBorder),
+            shadowElevation = 14.dp
+        ) {
+            Column {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, OsPalette.accent, Color.Transparent)
+                            )
+                        )
                 )
-            },
-        containerColor = OsPalette.surface.copy(alpha = 0.97f),
-        contentColor = OsPalette.textSecondary,
-        tonalElevation = 0.dp
-    ) {
-        OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
-            NavigationBarItem(
-                selected = selected == destination,
-                onClick = { onSelect(destination) },
-                icon = { Icon(destination.icon, contentDescription = null) },
-                label = { Text(destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                alwaysShowLabel = true,
-                colors = osNavigationItemColors()
-            )
+                NavigationBar(
+                    containerColor = Color.Transparent,
+                    contentColor = OsPalette.textSecondary,
+                    tonalElevation = 0.dp
+                ) {
+                    OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
+                        NavigationBarItem(
+                            selected = selected == destination,
+                            onClick = { onSelect(destination) },
+                            icon = { Icon(destination.icon, contentDescription = null) },
+                            label = { Text(destination.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            alwaysShowLabel = true,
+                            colors = osNavigationItemColors()
+                        )
+                    }
+                    NavigationBarItem(
+                        selected = !OsNavigationModel.isPrimary(selected),
+                        onClick = onOpenMore,
+                        icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = null) },
+                        label = { Text("بیشتر", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        alwaysShowLabel = true,
+                        colors = osNavigationItemColors()
+                    )
+                }
+            }
         }
-        NavigationBarItem(
-            selected = !OsNavigationModel.isPrimary(selected),
-            onClick = onOpenMore,
-            icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = null) },
-            label = { Text("بیشتر", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            alwaysShowLabel = true,
-            colors = osNavigationItemColors()
-        )
     }
 }
 
@@ -179,7 +201,24 @@ internal fun OsNavigationRail(
                 )
             },
         containerColor = OsPalette.surface.copy(alpha = 0.97f),
-        contentColor = OsPalette.textSecondary
+        contentColor = OsPalette.textSecondary,
+        header = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 14.dp, bottom = 10.dp)
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(OsPalette.accentContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "OS",
+                    color = OsPalette.accent,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Black
+                )
+            }
+        }
     ) {
         OsNavigationModel.primaryFor(experienceMode).forEach { destination ->
             NavigationRailItem(
@@ -230,7 +269,8 @@ internal fun OsMoreSheet(
     onDismiss: () -> Unit,
     onSelect: (OsMainDestination) -> Unit,
     onOpenHistory: () -> Unit,
-    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
+    experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
+    historyAvailable: Boolean = true
 ) {
     val motion = LocalOsMotion.current
     AnimatedVisibility(
@@ -262,7 +302,7 @@ internal fun OsMoreSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp)
-                        .clickable(onClick = {}),
+                        .pointerInput(Unit) { detectTapGestures { } },
                     shape = MaterialTheme.shapes.extraLarge
                 ) {
                     Column(
@@ -281,18 +321,17 @@ internal fun OsMoreSheet(
                             }
                         }
                         Spacer(Modifier.height(4.dp))
-                        OsNavigationModel.overflowFor(experienceMode).forEach { destination ->
+                        AuroraNavigationModel.overflowRows(experienceMode, historyAvailable).forEach { row ->
                             OsMoreRow(
-                                icon = destination.icon,
-                                label = destination.label,
-                                onClick = { onSelect(destination) }
+                                icon = row.destination?.icon ?: Icons.Outlined.History,
+                                label = row.label,
+                                hint = row.hint,
+                                onClick = {
+                                    if (row.isHistory) onOpenHistory()
+                                    else row.destination?.let(onSelect)
+                                }
                             )
                         }
-                        OsMoreRow(
-                            icon = Icons.Outlined.History,
-                            label = "تاریخچهٔ تماشا",
-                            onClick = onOpenHistory
-                        )
                     }
                 }
             }
@@ -301,7 +340,7 @@ internal fun OsMoreSheet(
 }
 
 @Composable
-private fun OsMoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun OsMoreRow(icon: ImageVector, label: String, hint: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -313,17 +352,22 @@ private fun OsMoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
-            modifier = Modifier.size(38.dp).clip(CircleShape).background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(OsPalette.accent, OsPalette.accentSecondary)
-                )
-            ),
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(auroraIceVioletBrush()),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(20.dp))
         }
-        Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.weight(1f))
-        Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium)
+            if (hint.isNotBlank()) {
+                Text(
+                    hint,
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

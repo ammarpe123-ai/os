@@ -1,5 +1,7 @@
 package com.path.player.ui
 
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +47,8 @@ import com.path.player.os4.OsExperienceMode
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.ui.studio.StudioActions
 import com.path.player.ui.studio.StudioScreen
+import com.path.player.ui.aurora2.AuroraNavLayout
+import com.path.player.ui.aurora2.AuroraNavigationModel
 
 internal data class PlayerActions(
     val onBack: () -> Unit,
@@ -141,7 +145,8 @@ internal fun OsAppShell(
     isInPictureInPicture: Boolean = false,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
     appLock: AppLockSettings = AppLockSettings.DEFAULT,
-    onAppLockChange: (AppLockSettings) -> Unit = {}
+    onAppLockChange: (AppLockSettings) -> Unit = {},
+    onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit = {}
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val effectiveDestination = OsNavigationModel.effectiveDestination(selectedDestination, experienceMode)
@@ -149,7 +154,7 @@ internal fun OsAppShell(
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val expanded = OsLayoutMetrics.isExpandedWidth(maxWidth.value.toInt())
+        val expanded = AuroraNavigationModel.layoutFor(maxWidth.value.toInt()) == AuroraNavLayout.RAIL
         if (!showChrome) {
             OsAmbientBackground(modifier = Modifier.fillMaxSize()) {
                 OsDestinationContent(
@@ -170,7 +175,8 @@ internal fun OsAppShell(
                     isInPictureInPicture = isInPictureInPicture,
                     appLock = appLock,
                     onAppLockChange = onAppLockChange,
-                    experienceMode = experienceMode
+                    experienceMode = experienceMode,
+                    onVideoSizeChanged = onVideoSizeChanged
                 )
             }
             return@BoxWithConstraints
@@ -207,7 +213,8 @@ internal fun OsAppShell(
                             isInPictureInPicture = isInPictureInPicture,
                             appLock = appLock,
                             onAppLockChange = onAppLockChange,
-                            experienceMode = experienceMode
+                            experienceMode = experienceMode,
+                            onVideoSizeChanged = onVideoSizeChanged
                         )
                     }
                 }
@@ -248,7 +255,8 @@ internal fun OsAppShell(
                             isInPictureInPicture = isInPictureInPicture,
                             appLock = appLock,
                             onAppLockChange = onAppLockChange,
-                            experienceMode = experienceMode
+                            experienceMode = experienceMode,
+                            onVideoSizeChanged = onVideoSizeChanged
                         )
                     }
                 }
@@ -266,7 +274,8 @@ internal fun OsAppShell(
                 moreOpen = false
                 libraryActions.onOpenHistory()
             },
-            experienceMode = experienceMode
+            experienceMode = experienceMode,
+            historyAvailable = state.history.isNotEmpty()
         )
     }
 }
@@ -290,7 +299,8 @@ private fun OsDestinationContent(
     isInPictureInPicture: Boolean,
     experienceMode: OsExperienceMode,
     appLock: AppLockSettings,
-    onAppLockChange: (AppLockSettings) -> Unit
+    onAppLockChange: (AppLockSettings) -> Unit,
+    onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit
 ) {
     when {
         isPlayerOpen && player != null -> PlayerScreen(
@@ -325,7 +335,8 @@ private fun OsDestinationContent(
             onCreateSubtitles = playerActions.onCreateSubtitles,
             onSleepTimer = playerActions.onSleepTimer,
             onProfile = playerActions.onProfile,
-            pipMode = isInPictureInPicture
+            pipMode = isInPictureInPicture,
+            onVideoSizeChanged = onVideoSizeChanged
         )
 
         showHistory -> HistoryScreen(
@@ -364,10 +375,37 @@ private fun OsDestinationContent(
                 playerUi = playerUi,
                 actions = studioActions,
                 experienceMode = experienceMode,
-                appLock = appLock
+                appLock = appLock,
+                onRemoteCommand = { command ->
+                    player?.let { p ->
+                        val apply: () -> Unit = {
+                            when (command.type) {
+                                com.path.player.sync.RemoteCommandType.PLAY -> p.play()
+                                com.path.player.sync.RemoteCommandType.PAUSE -> p.pause()
+                                com.path.player.sync.RemoteCommandType.STOP -> p.stop()
+                                com.path.player.sync.RemoteCommandType.SEEK_TO ->
+                                    command.value?.let { p.seekTo(it.toLong()) }
+                                com.path.player.sync.RemoteCommandType.SET_VOLUME ->
+                                    command.value?.let { p.volume = it.toFloat() }
+                                com.path.player.sync.RemoteCommandType.SET_SPEED ->
+                                    command.value?.let { p.setPlaybackSpeed(it.toFloat()) }
+                                com.path.player.sync.RemoteCommandType.NEXT ->
+                                    if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+                                com.path.player.sync.RemoteCommandType.PREVIOUS ->
+                                    if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
+                            }
+                            Unit
+                        }
+                        if (Looper.myLooper() == p.applicationLooper) {
+                            apply()
+                        } else {
+                            Handler(p.applicationLooper).post(apply)
+                        }
+                    }
+                }
             )
 
-            OsMainDestination.LIBRARY -> LibraryScreen(
+            OsMainDestination.LIBRARY -> LibraryHubScreen(
                 state = state,
                 appearance = appearance,
                 onAppearanceChange = onAppearanceChange,
@@ -379,8 +417,7 @@ private fun OsDestinationContent(
                 onScanDevice = libraryActions.onScanDevice,
                 onChooseFolder = libraryActions.onChooseFolder,
                 onRescanFolder = libraryActions.onRescanFolder,
-                onClearFolder = libraryActions.onClearFolder,
-                onOpenFolders = { onSelectDestination(OsMainDestination.FOLDERS) }
+                onClearFolder = libraryActions.onClearFolder
             )
 
             OsMainDestination.FOLDERS -> FoldersScreen(

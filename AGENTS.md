@@ -127,3 +127,113 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `OS4.0-COMPLETION-2026-12-15.md`.
 - Completion branch: `openhands/os-4.0-completion-20261215` continues the foundation branch;
   PR #7 and its branch must stay untouched.
+
+## OS 4.1 advanced engines (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Version identity: `app-version-code = 9`, `app-version-name = 4.1.0`.
+- Translation: `services/TranslationLanguages.kt` (59 ML Kit languages incl. `fa`) and
+  `services/MlKitTranslationProvider.kt` (implements `SubtitleTranslationProvider`). Each
+  language-pair model downloads once with consent and then runs offline; cue timing is preserved.
+- Embeddings: `studio/embedding/WordPieceTokenizer.kt`, `VectorMath.kt`, `EmbeddingIndex.kt`,
+  `OnnxEmbeddingEngine.kt` (ONNX Runtime Mobile) and `HybridTranscriptSearch.kt` (vector + BM25,
+  explicitly labelled). The ONNX model and `vocab.txt` must be supplied locally.
+- Diarization: `subtitles/diarization/{MfccExtractor,SpeakerEmbedding,SpeakerClusterer,
+  DiarizationEvaluator,DiarizationPipeline,DiarizationService}.kt`. Real MFCC + agglomerative
+  clustering; low-confidence windows are labelled «نامشخص», never guessed.
+- Vision Q&A: `studio/vision/{FrameSampler,VisionGrounding,OnDeviceVisionQa,RemoteVisionQa}.kt`.
+  Real frame extraction + ML Kit labels/Latin OCR; answers cite inspected frames only. No
+  generative VLM and no Persian OCR.
+- Transcoding: `studio/TranscodePlan.kt` + `services/VideoTranscoder.kt` (Media3 Transformer) +
+  `services/TranscodeCapabilities.kt` (real `MediaCodecList` encoder probe). MP4 output only.
+- HDR: `feature/player/HdrToneMapping.kt` decision feeds `VideoTranscoder.transformerHdrMode`.
+- Sync/remote: `sync/{SyncCrypto,Pairing,SyncProtocol,SyncState,RemoteCommand,
+  LocalSyncTransport,SyncDiscovery}.kt`. Shared-secret pairing + 6-digit code, AES-256-GCM with
+  anti-replay counter, bounded commands, LWW merge with conflict detection, NSD discovery.
+  `OsAppShell` applies commands to the live player. LAN only; no cloud backend.
+- Plugins: `plugin/{PluginManifest,PluginSignature,PluginRegistry,PluginRuntime}.kt`. Versioned
+  manifest, fixed permission allowlist, ECDSA P-256 trust store, persistent lifecycle, bounded
+  declarative transform sandbox. Arbitrary DEX is intentionally not executed in-process.
+- Whisper.cpp: UNAVAILABLE in-app (no JNI binding / device validation). Offline ASR ships through
+  Vosk. `.github/workflows/whisper-ndk.yml` is an opt-in, checksum-pinned (v1.9.6) NDK build of
+  static libs only; it does not wire them into the APK.
+- Vector search: engine real and tested but model/vocab are not bundled, there is no install path,
+  and it is not wired to live search — catalog reports `search.embedding` UNAVAILABLE. Live search is
+  labelled BM25.
+- UI: `ui/studio/AdvancedEnginesScreen.kt` (Studio → «موتورهای پیشرفتهٔ OS 4.1»).
+- Docs: `docs/OS4.1-ADVANCED-ENGINES-2026-12-16.md`, `docs/OS4.1-RELEASE-STATUS-FA.md`.
+- Release gate: CI artifact `os-player-4.1.0-apks` (includes `apk-metadata.txt`). Machine-verifiable
+  capability matrix lives at `app/src/test/resources/os4-capability-matrix.json`; regenerate with
+  `OS_MATRIX_WRITE=1 ./gradlew :app:testDebugUnitTest --tests '*CapabilityMatrixSnapshotTest'`.
+  Release APK is unsigned (no signing key in repo); debug APK is debug-signed.
+- Delivery build (2026-12-16): GitHub Release `os-4.1.0-delivery-20261216` publishes
+  `os-player-4.1.0-debug.apk` (debug-signed) and `os-player-4.1.0-release-unsigned.apk`,
+  built by Android CI from `144bd69`. No physical-device QA was performed; Vault, app lock,
+  HDR, transcoding, LAN sync, diarization and vision Q&A remain device-untested.
+
+## OS 4.1 audit remediation (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Ledger: `docs/OS4.1-AUDIT-REMEDIATION-2026-12-17.md` (IDs, severity, reproduction, root cause, fix, tests).
+- Vault-origin playback is app-level gated: `vaultPlaybackLocked` in `MainActivity` is saved with
+  `ProcessSession.id`, re-arms on timeout/background, pauses on notification resume, and blocks
+  `startPlayback` unless the item came straight from an authenticated `VaultScreen`. Vault media is
+  excluded from PiP (`PlayerUiState.pipAvailable = false`).
+- App lock never unlocks when the device has no secure lock screen. The gate explains the
+  requirement and offers Android security settings plus an explicit "disable OS lock" action.
+- Library is folder-first through `ui/LibraryHubScreen.kt` (folders default, optional all-videos).
+  Studio is an overflow management hub, not a primary tab; `FOLDERS` deep links resolve to Library.
+- Player has one authoritative overlay state and one floating tools chevron in portrait and
+  fullscreen. The unified sheet includes subtitle generation bound to the active media URI, with
+  English ASR source models and multiple ML Kit target languages (not Persian-only).
+- Library identity is volume + relative path (`LibraryVideo.volumeName`). API 26–28 derive both
+  from `DATA`; API 29+ use `RELATIVE_PATH`/`VOLUME_NAME`.
+- Transcript storage is no longer capped at 500 on read/replace; backup still enforces a 5,000
+  transcript count and a 25 MiB serialized limit.
+- Vault isolation is enforced at storage boundaries: history/favorites/playlists, `StudioStore`
+  metadata/transcripts/watch events and subtitle attachments reject `osvault://`; every
+  `startPlayback` requires a vault item to come directly from an authenticated `VaultScreen`,
+  and pending imported subtitles are never attached to vault media.
+- Folder identity uses volume + full path; null-volume SAF entries use their provider URI source
+  so they cannot merge with MediaStore paths. Folder selections reset on navigation and are
+  pruned after rescans; folder scans and device scans cancel stale jobs and gates, including on
+  permission loss.
+- Verification (2026-12-17): `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (849 tests,
+  0 failures), `:app:lintDebug`, `:app:assembleDebug` all BUILD SUCCESSFUL. Debug APK:
+  `app/build/outputs/apk/debug/app-debug.apk`, SHA-256
+  `8f0ace2e3f4bb6de93dda95a3224331eda36e81d450a226b6d2750faa9f9d31e`, debug-signed
+  (`CN=Android Debug`). No physical-device QA was performed; vault/app-lock/PiP/gesture and
+  provider-failure paths remain device QA pending.
+
+## OS 4.1 Part 2: subtitle workflow and in-player tools (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Ledger: `docs/OS4.1-PART2-SUBTITLE-TOOLS-AUDIT-2026-12-17.md`.
+- Async subtitle attach is gated by `feature/player/SubtitleAttachTargetPolicy.kt`. The live player
+  identity is re-read **after** the IO, immediately before `startPlayback`, so a media switch during
+  generation or import can never restart the old video or attach a subtitle to the wrong item.
+- Transcription progress is per-media: `studio/asr/TranscriptionPresentationPolicy.kt` keeps a
+  single-slot service honest. A job for video A is shown as "another video is transcribing" under
+  video B, never as B's progress.
+- Remote vision responses are bounded by `studio/vision/BoundedHttpBody.kt` (1 MiB body, 8k answer).
+- Studio is the **management** hub (models, vault, backup, storage, plugins, advanced engines).
+  Playback-time tools live only behind the single floating chevron. `ui/studio/StudioCapabilityInventory.kt`
+  records the action-to-home mapping and is enforced by `OsCapabilityInventoryTest`.
+
+## AURORA UI 2.0 (2026-12-18)
+
+- Presentation-only redesign on the OS 4.1 branch. No package, version, schema, engine or
+  capability changes.
+- Tokens: `OsColors.auroraIce` / `auroraViolet`; brushes `auroraIceVioletBrush`,
+  `auroraHeroBrush`, `auroraMediaScrimBrush` in `designsystem/AuroraSurfaces.kt`.
+- Shared UI: `ui/components/Aurora2Components.kt` (`AuroraPageHeader`, `AuroraHeroCard`,
+  `AuroraStatStrip`, `AuroraEmptyState`, `AuroraNotice`, ...). Prefer these over one-off
+  headers so RTL and contrast stay consistent.
+- Pure models: `ui/aurora2/{AuroraHomeModel,AuroraLibraryModel,AuroraPlayerChromeModel,
+  AuroraSettingsModel,AuroraNavigationModel}.kt`; tests in `app/src/test/.../ui/aurora2/`.
+- Home sections render only from real data; smart collections are deterministic
+  (resume/recent/series/unseen) and never invent URIs.
+- Library header lives in `LibraryHubScreen`; `LibraryScreen` owns search/filter/sort/
+  selection. Folder detail keeps volume + relative-path semantics.
+- Player overlay and tools are driven by `AuroraPlayerChromeModel`; unavailable tools are
+  disabled with a reason.
+- Settings has Persian section search; navigation switches to a rail at the shared
+  breakpoint and lists history in “more” only when history exists.
+- Report: `docs/OS4.2-AURORA-UI-2.0-2026-12-18.md`. Device/emulator QA still pending.

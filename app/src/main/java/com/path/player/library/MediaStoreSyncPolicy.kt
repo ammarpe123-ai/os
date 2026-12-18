@@ -39,6 +39,12 @@ object MediaStoreSyncPolicy {
         }
     }
 
+    /** True only when two captures describe the same baseline, including generations. */
+    fun sameBaseline(first: List<MediaStoreVolumeToken>?, second: List<MediaStoreVolumeToken>?): Boolean {
+        if (first == null || second == null) return false
+        return first.sortedBy { it.volumeName } == second.sortedBy { it.volumeName }
+    }
+
     fun plan(
         current: List<MediaStoreVolumeToken>?,
         previous: List<MediaStoreVolumeToken>,

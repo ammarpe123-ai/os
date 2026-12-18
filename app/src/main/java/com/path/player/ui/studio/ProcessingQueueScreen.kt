@@ -47,7 +47,9 @@ internal fun ProcessingQueueScreen(
 ) {
     val context = LocalContext.current
     val modelStore = remember(context) { LocalModelPackageStore(context) }
-    val models = remember { modelStore.installed() }
+    // Re-read on recomposition so an install completed while this screen was
+    // alive is not shown as missing.
+    val models = modelStore.installed()
     val state by TranscriptionService.state.collectAsState()
 
     LazyColumn(
@@ -115,7 +117,7 @@ internal fun ProcessingQueueScreen(
                     }
                     is TranscriptionUiState.Cancelled -> {
                         Text(
-                            "رونویسی لغو شد؛ نقطهٔ پیشرفت ذخیره شده و از Subtitle Studio قابل ادامه است.",
+                            value.message ?: "رونویسی لغو شد؛ نقطهٔ پیشرفت ذخیره شده و از Subtitle Studio قابل ادامه است.",
                             color = OsPalette.warning,
                             style = MaterialTheme.typography.bodySmall
                         )

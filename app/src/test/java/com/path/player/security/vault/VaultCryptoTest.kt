@@ -132,6 +132,53 @@ class VaultCryptoTest {
     }
 
     @Test
+    fun `v2 header tag authenticates the exact prefix`() {
+        val secret = key()
+        val file = encrypt(ByteArray(5_000) { it.toByte() }, secret)
+        val headerBytes = ByteArray(VaultFormat.HEADER_SIZE)
+        RandomAccessFile(file, "r").use { it.readFully(headerBytes) }
+        val prefix = headerBytes.copyOfRange(0, VaultFormat.HEADER_PREFIX_SIZE)
+        val tag = headerBytes.copyOfRange(VaultFormat.HEADER_PREFIX_SIZE, VaultFormat.HEADER_SIZE)
+        val header = VaultHeader.parsePrefix(prefix)
+        VaultCrypto(secret).verifyHeader(prefix, tag, header.baseNonce, header.version)
+
+        // Flip the low byte of chunkSize (4096 -> 4097), which stays a legal chunk size.
+        val mutated = prefix.copyOf()
+        mutated[13] = (mutated[13].toInt() xor 1).toByte()
+        val parsed = VaultHeader.parsePrefix(mutated)
+        assertThrows(Exception::class.java) {
+            VaultCrypto(secret).verifyHeader(mutated, tag, parsed.baseNonce, parsed.version)
+        }
+    }
+
+    @Test
+    fun `v1 legacy containers remain readable with their prefix-less tag`() {
+        val secret = key()
+        val plain = ByteArray(9_000) { (it * 13 % 251).toByte() }
+        val nonce = ByteArray(12) { (it + 3).toByte() }
+        val fileId = ByteArray(16) { (it + 9).toByte() }
+        val header = VaultHeader(VaultFormat.LEGACY_VERSION, 4096, plain.size.toLong(), nonce, fileId)
+        val prefix = header.prefixBytes()
+        val crypto = VaultCrypto(secret)
+        val tag = crypto.headerTag(prefix, nonce, javax.crypto.Cipher.ENCRYPT_MODE, version = 1)
+        val file = temporaryFolder.newFile("legacy-${System.nanoTime()}.osv")
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.write(prefix)
+            raf.write(tag)
+            var index = 0L
+            var offset = 0
+            while (offset < plain.size) {
+                val length = minOf(4096, plain.size - offset)
+                raf.write(crypto.encryptChunk(plain.copyOfRange(offset, offset + length), index, nonce, fileId))
+                offset += length
+                index++
+            }
+        }
+
+        assertArrayEquals(plain, decryptAll(file, secret))
+    }
+
+    @Test
     fun `a different key cannot open the file`() {
         val plain = ByteArray(5_000) { it.toByte() }
         val file = encrypt(plain, key(seed = 1))
@@ -154,5 +201,25 @@ class VaultCryptoTest {
         assertTrue(!first.contentEquals(second))
         assertEquals(12, second.size)
         assertTrue(!VaultCrypto.deriveNonce(base, VaultCrypto.HEADER_NONCE_INDEX).contentEquals(first))
+    }
+
+    @Test
+    fun `tampering any authenticated header field fails`() {
+        val secret = key()
+        val file = encrypt(ByteArray(5_000) { it.toByte() }, secret)
+        val headerBytes = ByteArray(VaultFormat.HEADER_SIZE)
+        RandomAccessFile(file, "r").use { it.readFully(headerBytes) }
+        val prefix = headerBytes.copyOfRange(0, VaultFormat.HEADER_PREFIX_SIZE)
+        val tag = headerBytes.copyOfRange(VaultFormat.HEADER_PREFIX_SIZE, VaultFormat.HEADER_SIZE)
+        // Version, chunkSize, plaintextLength, baseNonce and fileId each start at these offsets.
+        val fieldOffsets = intArrayOf(8, 10, 14, 22, 34)
+        fieldOffsets.forEach { offset ->
+            val mutated = prefix.copyOf()
+            mutated[offset] = (mutated[offset].toInt() xor 1).toByte()
+            assertThrows(Exception::class.java) {
+                val parsed = VaultHeader.parsePrefix(mutated)
+                VaultCrypto(secret).verifyHeader(mutated, tag, parsed.baseNonce, parsed.version)
+            }
+        }
     }
 }

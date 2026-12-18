@@ -91,7 +91,7 @@ internal fun SubtitleStudioScreen(
     store: StudioStore,
     onChanged: () -> Unit,
     onJumpTo: (LibraryVideo, Long) -> Unit,
-    onAttachSubtitle: (mediaUri: String, fileName: String, bytes: ByteArray) -> Unit,
+    onAttachSubtitle: suspend (mediaUri: String, fileName: String, bytes: ByteArray) -> Result<Unit>,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -121,8 +121,13 @@ internal fun SubtitleStudioScreen(
 
     fun persist(updated: List<SubtitleCue>, message: String? = null) {
         val video = selectedVideo ?: return
+        error = null
+        notice = null
         if (updated.isEmpty()) {
-            store.deleteTranscript(video.uri)
+            if (!store.deleteTranscript(video.uri)) {
+                error = "حذف نسخهٔ قبلی ناموفق بود؛ زیرنویس همچنان ذخیره‌شده است."
+                return
+            }
             cues = emptyList()
             onChanged()
             notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
@@ -139,10 +144,14 @@ internal fun SubtitleStudioScreen(
             providerId = existing?.providerId,
             modelId = existing?.modelId
         )
-        store.saveTranscript(transcript)
+        val saved = runCatching { store.saveTranscript(transcript) }
+        if (saved.isFailure) {
+            error = saved.exceptionOrNull()?.message ?: "ذخیرهٔ تغییرات ناموفق بود."
+            return
+        }
         cues = updated
         onChanged()
-        notice = message ?: "تغییرات ذخیره شد."
+        notice = message ?: "تغییرات در متن ذخیره‌شده ثبت شد."
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -334,19 +343,28 @@ internal fun SubtitleStudioScreen(
                             TextButton(
                                 onClick = {
                                     val video = selectedVideo ?: return@TextButton
-                                    val restored = attachmentStore.restoreVersion(video.uri, version.id)
+                                    val attempt = runCatching {
+                                        attachmentStore.restoreVersion(video.uri, version.id)
+                                    }
+                                    val restored = attempt.getOrNull()
                                     if (restored == null) {
-                                        error = "این نسخه در حافظه پیدا نشد."
+                                        error = attempt.exceptionOrNull()?.message
+                                            ?: "این نسخه در حافظه پیدا نشد."
                                     } else {
                                         runCatching { restored.file.readBytes() }
                                             .onSuccess { bytes ->
-                                                onAttachSubtitle(
-                                                    video.uri,
-                                                    "${restored.displayName}.${restored.extension}",
-                                                    bytes
-                                                )
-                                                versionRevision++
-                                                notice = "نسخهٔ قبلی بازیابی و به پخش‌کننده متصل شد."
+                                                scope.launch {
+                                                    onAttachSubtitle(
+                                                        video.uri,
+                                                        "${restored.displayName}.${restored.extension}",
+                                                        bytes
+                                                    ).onSuccess {
+                                                        versionRevision++
+                                                        notice = "نسخهٔ قبلی بازیابی و به پخش‌کننده متصل شد."
+                                                    }.onFailure {
+                                                        error = it.message ?: "اتصال نسخهٔ بازیابی‌شده ناموفق بود."
+                                                    }
+                                                }
                                             }
                                             .onFailure {
                                                 error = it.message ?: "خواندن نسخه ناموفق بود."
@@ -376,7 +394,16 @@ internal fun SubtitleStudioScreen(
         }
         item {
             StudioCard {
-                VideoSelector(videos, selectedVideo, onSelectVideo)
+                VideoSelector(videos, selectedVideo, onSelect = { video ->
+                    editorIndex = null
+                    offsetMs = 0
+                    error = null
+                    notice = null
+                    textDraft = ""
+                    startDraft = ""
+                    endDraft = ""
+                    onSelectVideo(video)
+                })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OsStatusPill(
                         text = "${OsNumbers.count(cues.size)} دیالوگ",
@@ -463,7 +490,7 @@ internal fun SubtitleStudioScreen(
                                 if (shifted.isEmpty()) {
                                     error = "با این جابه‌جایی هیچ دیالوگ معتبری باقی نمی‌ماند."
                                 } else {
-                                    persist(shifted, "زمان‌بندی به اندازهٔ $offsetMs میلی‌ثانیه جابه‌جا شد.")
+                                    persist(shifted, "زمان‌بندی متن ذخیره‌شده به اندازهٔ $offsetMs میلی‌ثانیه جابه‌جا شد؛ برای اعمال در پخش، «ذخیره و اتصال» را بزن.")
                                     offsetMs = 0
                                 }
                             },
@@ -814,12 +841,17 @@ internal fun SubtitleStudioScreen(
                         onClick = {
                             runCatching { SubtitleStudioEditor.exportSrt(cues) }
                                 .onSuccess { text ->
-                                    onAttachSubtitle(
-                                        selectedVideo.uri,
-                                        "os-studio-subtitle.srt",
-                                        text.toByteArray(Charsets.UTF_8)
-                                    )
-                                    notice = "زیرنویس برای همین ویدیو ذخیره شد و هنگام پخش خودکار نمایش داده می‌شود."
+                                    scope.launch {
+                                        onAttachSubtitle(
+                                            selectedVideo.uri,
+                                            "os-studio-subtitle.srt",
+                                            text.toByteArray(Charsets.UTF_8)
+                                        ).onSuccess {
+                                            notice = "زیرنویس برای همین ویدیو ذخیره شد و هنگام پخش خودکار نمایش داده می‌شود."
+                                        }.onFailure {
+                                            error = it.message ?: "ذخیرهٔ زیرنویس ناموفق بود."
+                                        }
+                                    }
                                 }
                                 .onFailure { error = it.message }
                         },
@@ -831,7 +863,9 @@ internal fun SubtitleStudioScreen(
                         Text("ذخیره و اتصال به همین ویدیو", color = OsPalette.textPrimary)
                     }
                     Text(
-                        "زیرنویس در حافظهٔ خصوصی برنامه ذخیره می‌شود و به همان هویت رسانه (URI) گره می‌خورد؛ پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
+                        "ویرایش‌های بالا فقط متن ذخیره‌شده در استودیو را تغییر می‌دهند و روی پخش جاری اثر ندارند. " +
+                            "با «ذخیره و اتصال»، فایل در حافظهٔ خصوصی برنامه ذخیره و به همین هویت رسانه (URI) گره می‌خورد؛ " +
+                            "پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )

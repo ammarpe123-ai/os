@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsNumbers
@@ -68,6 +70,10 @@ internal fun MediaExportScreen(
     var exporting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<MediaTrimExporter.ExportResult?>(null) }
+    DisposableEffect(result?.file) {
+        val leased = result?.file
+        onDispose { leased?.let(CacheLeaseRegistry::release) }
+    }
     var pendingSave by remember { mutableStateOf<File?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
 
@@ -259,17 +265,28 @@ internal fun MediaExportScreen(
                         notice = null
                         exporting = true
                         scope.launch {
+                            var output: File? = null
                             try {
                                 val extension = if (activePlan.isAudioOnly) "m4a" else "mp4"
-                                val output = File(context.cacheDir, "os-export-${System.currentTimeMillis()}.$extension")
+                                val target = File(context.cacheDir, "os-export-${System.currentTimeMillis()}.$extension")
+                                output = target
+                                CacheLeaseRegistry.acquire(target)
                                 val exported = withContext(Dispatchers.IO) {
-                                    MediaTrimExporter.export(context, video.uri.toUri(), activePlan, output)
+                                    MediaTrimExporter.export(context, video.uri.toUri(), activePlan, target)
                                 }
                                 result = exported
                                 mode = activePlan.mode
                             } catch (cancelled: CancellationException) {
+                                output?.let { file ->
+                                    CacheLeaseRegistry.release(file)
+                                    file.delete()
+                                }
                                 throw cancelled
                             } catch (failure: Exception) {
+                                output?.let { file ->
+                                    CacheLeaseRegistry.release(file)
+                                    file.delete()
+                                }
                                 error = failure.message ?: "برش ناموفق بود."
                             } finally {
                                 exporting = false

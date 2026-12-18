@@ -48,6 +48,16 @@ class PlaybackHistoryCoordinatorTest {
     }
 
     @Test
+    fun vaultMediaIsNotWrittenToUnencryptedHistory() {
+        val repository = FakeRepository()
+        val coordinator = PlaybackHistoryCoordinator(repository)
+        val vault = ActiveMedia("osvault://private-item", "Private.mp4")
+
+        assertFalse(coordinator.save(vault, vault.uri, 1_000L, 20_000L))
+        assertTrue(repository.all().isEmpty())
+    }
+
+    @Test
     fun doesNotSaveWhenThereIsNoActiveMedia() {
         val coordinator = PlaybackHistoryCoordinator(FakeRepository())
 

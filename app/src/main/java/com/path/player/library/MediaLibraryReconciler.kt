@@ -51,6 +51,7 @@ object MediaLibraryReconciler {
         return merged.values.sortedWith(
             compareByDescending<LibraryVideo> { it.lastModified }
                 .thenBy { it.displayName.lowercase(java.util.Locale.ROOT) }
+                .thenBy { it.uri }
         )
     }
 }

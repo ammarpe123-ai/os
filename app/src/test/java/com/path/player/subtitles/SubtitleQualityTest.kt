@@ -32,6 +32,18 @@ class SubtitleQualityTest {
     }
 
     @Test
+    fun `a short cue nested inside a long cue still reports overlap`() {
+        val cues = listOf(
+            SubtitleCue(0, 5_000, "خط طولانی"),
+            SubtitleCue(4_000, 4_500, "خط کوتاه"),
+            SubtitleCue(5_100, 6_000, "خط بعدی")
+        )
+        val report = SubtitleQuality.analyze(cues)
+        assertEquals(1, report.count(SubtitleIssueKind.OVERLAP))
+        assertEquals(1, report.errorCount)
+    }
+
+    @Test
     fun `fast cue exceeds characters per second`() {
         val text = "این یک جملهٔ بسیار طولانی برای آزمون سرعت خواندن است"
         val cue = SubtitleCue(0, 800, text)
@@ -70,6 +82,20 @@ class SubtitleQualityTest {
         )
         val report = SubtitleQuality.analyze(cues)
         assertEquals(5_000L, report.speechDurationMs)
+    }
+
+    @Test
+    fun `capped issue list still reports exact counts`() {
+        val cues = (0 until SubtitleQuality.MAX_ISSUES + 100).map { index ->
+            val start = index * 1_000L
+            SubtitleCue(start, start + 800L, "")
+        }
+        val report = SubtitleQuality.analyze(cues)
+        assertEquals(cues.size, report.count(SubtitleIssueKind.EMPTY_TEXT))
+        assertEquals(report.issueCounts.values.sum(), report.totalIssueCount)
+        assertTrue(report.totalIssueCount > SubtitleQuality.MAX_ISSUES)
+        assertTrue(report.truncated)
+        assertTrue(report.issues.size <= SubtitleQuality.MAX_ISSUES)
     }
 
     @Test

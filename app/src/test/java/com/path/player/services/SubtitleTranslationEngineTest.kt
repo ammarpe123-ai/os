@@ -1,9 +1,15 @@
 package com.path.player.services
 
 import com.path.player.subtitles.SubtitleCue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubtitleTranslationEngineTest {
@@ -70,5 +76,26 @@ class SubtitleTranslationEngineTest {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { engine.translate("en", "fa", listOf(SubtitleCue(100L, 100L, "Invalid"))) }
         }
+    }
+
+    @Test
+    fun `cancelling the caller cancels an in-flight translation`() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val engine = SubtitleTranslationEngine(
+            object : SubtitleTranslationProvider {
+                override suspend fun translate(request: TranslationRequest): List<TranslatedCue> {
+                    entered.complete(Unit)
+                    awaitCancellation()
+                }
+            }
+        )
+        val deferred = async(Dispatchers.Default) {
+            engine.translate("en", "fa", listOf(SubtitleCue(0L, 100L, "Hello")))
+        }
+        entered.await()
+        deferred.cancel()
+        val outcome = runCatching { deferred.await() }
+        assertTrue(outcome.exceptionOrNull() is CancellationException)
+        assertTrue(deferred.isCancelled)
     }
 }

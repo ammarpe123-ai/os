@@ -1,6 +1,7 @@
 package com.path.player.data.library
 
 import android.content.Context
+import com.path.player.core.model.MediaIdentity
 import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.library.LocalPlaylistPolicy
 import org.json.JSONArray
@@ -20,6 +21,7 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         return runCatching {
             val array = JSONArray(raw)
             require(array.length() <= LocalPlaylistPolicy.MAX_PLAYLISTS)
+            var containedVault = false
             val parsed = (0 until array.length()).map { index ->
                 val item = array.optJSONObject(index)
                     ?: throw IllegalStateException("ساختار یکی از فهرست‌های پخش معتبر نیست.")
@@ -30,7 +32,8 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
                     urisJson.optString(uriIndex).also { uri ->
                         require(uri.isNotBlank() && uri.length <= LocalPlaylistPolicy.MAX_URI_LENGTH)
                     }
-                }
+                }.filterNot(MediaIdentity::isVault)
+                if (uris.size != urisJson.length()) containedVault = true
                 val createdAt = item.optLong(FIELD_CREATED).coerceAtLeast(0L)
                 LocalPlaylist(
                     id = item.optString(FIELD_ID),
@@ -42,6 +45,7 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
             }
             require(parsed.map(LocalPlaylist::id).distinct().size == parsed.size)
             require(parsed.map { it.name.lowercase(java.util.Locale.ROOT) }.distinct().size == parsed.size)
+            if (containedVault) persist(parsed)
             parsed.sortedBy(LocalPlaylist::createdAtMs)
         }.getOrElse { error ->
             throw IllegalStateException("اطلاعات فهرست‌های پخش قابل خواندن نیست؛ برای جلوگیری از حذف داده، تغییری ذخیره نشد.", error)
@@ -69,7 +73,8 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
         require(playlists.map { it.id }.distinct().size == playlists.size)
         require(playlists.map { it.name.lowercase(java.util.Locale.ROOT) }.distinct().size == playlists.size)
-        persist(playlists)
+        // A restore is reported as successful only after the whole list is durable.
+        persist(playlists, durable = true)
     }
 
     @Synchronized
@@ -118,11 +123,15 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         return updatedTarget
     }
 
-    private fun persist(playlists: List<LocalPlaylist>) {
+    @android.annotation.SuppressLint("ApplySharedPref")
+    private fun persist(playlists: List<LocalPlaylist>, durable: Boolean = false) {
         require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
         val array = JSONArray()
         playlists.forEach { playlist ->
-            val uris = JSONArray().apply { playlist.videoUris.forEach(::put) }
+            // Vault media is never referenced from an unencrypted playlist.
+            val uris = JSONArray().apply {
+                playlist.videoUris.filterNot(MediaIdentity::isVault).forEach(::put)
+            }
             array.put(JSONObject().apply {
                 put(FIELD_ID, playlist.id)
                 put(FIELD_NAME, playlist.name)
@@ -133,10 +142,14 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         }
         val serialized = array.toString()
         require(serialized.length <= MAX_SERIALIZED_CHARACTERS) { "حجم فهرست پخش از حد مجاز بیشتر است." }
-        preferences.edit()
+        val editor = preferences.edit()
             .putInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
             .putString(KEY_PLAYLISTS, serialized)
-            .apply()
+        if (durable) {
+            check(editor.commit()) { "فهرست پخش روی حافظه ذخیره نشد." }
+        } else {
+            editor.apply()
+        }
     }
 
     private fun now(): Long = System.currentTimeMillis().coerceAtLeast(0L)

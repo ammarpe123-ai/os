@@ -90,7 +90,8 @@ object SubtitleGlossary {
                 term = bigramDisplay[key] ?: key,
                 normalizedTerm = key,
                 frequency = frequency,
-                cueCount = occurrences.size,
+                // Count every cue that contains the phrase; occurrences are capped for display.
+                cueCount = cueFrequency(key, cueTokens),
                 score = frequency * idf * 1.1,
                 occurrences = occurrences
             )
@@ -143,6 +144,17 @@ object SubtitleGlossary {
             if (result.size >= MAX_OCCURRENCES_PER_TERM) break
         }
         return result
+    }
+
+    private fun cueFrequency(term: String, cueTokens: List<List<String>>): Int {
+        val parts = term.split(' ')
+        return cueTokens.count { tokens ->
+            if (parts.size == 1) {
+                parts[0] in tokens
+            } else {
+                tokens.windowed(parts.size).any { window -> window == parts }
+            }
+        }
     }
 
     private fun originalForm(token: String): String =

@@ -78,10 +78,10 @@ import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsLoadingCard
 import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsMediaListRow
+import com.path.player.ui.components.AuroraPageHeader
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsSelectionBar
 import com.path.player.ui.components.OsStatusPill
-import com.path.player.ui.components.OsTopBar
 import com.path.player.ui.components.formatFileSize
 import com.path.player.ui.components.progressFraction
 
@@ -106,7 +106,7 @@ internal fun FoldersScreen(
     val gap = OsDimens.cardGap(density)
     val historyByUri = remember(state.history) { state.history.associateBy { it.uri } }
 
-    var selectedFolderName by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(FolderSort.NAME) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var selectionMode by rememberSaveable { mutableStateOf(false) }
@@ -119,14 +119,37 @@ internal fun FoldersScreen(
             sort
         )
     }
-    val detail = sortedFolders.firstOrNull { it.name == selectedFolderName }
+    val allVideosEntry = remember(state.videos) { FolderBrowseModel.allVideosEntry(state.videos) }
+    val detail = if (selectedFolderKey == FolderBrowseModel.ALL_VIDEOS_KEY) {
+        allVideosEntry
+    } else {
+        sortedFolders.firstOrNull { it.key == selectedFolderKey }
+    }
     val isListView = appearance.libraryView == OsLibraryView.LIST
 
-    LaunchedEffect(selectedFolderName, sortedFolders) {
-        if (selectedFolderName != null && detail == null) selectedFolderName = null
+    LaunchedEffect(selectedFolderKey, sortedFolders) {
+        if (selectedFolderKey != null &&
+            selectedFolderKey != FolderBrowseModel.ALL_VIDEOS_KEY &&
+            detail == null
+        ) {
+            selectedFolderKey = null
+        }
     }
 
-    BackHandler(enabled = selectedFolderName != null) { selectedFolderName = null }
+    BackHandler(enabled = selectedFolderKey != null) { selectedFolderKey = null }
+
+    // A selection belongs to one folder; navigating elsewhere must not carry stale URIs
+    // into a bulk action against a different folder.
+    LaunchedEffect(selectedFolderKey) {
+        selectionMode = false
+        selectedUris = emptySet()
+        playlistPickerOpen = false
+    }
+    val detailUris = detail?.videos?.mapTo(HashSet()) { it.uri }.orEmpty()
+    LaunchedEffect(detailUris) {
+        // A rescan can remove a selected file; never carry a stale URI into a bulk action.
+        if (selectedUris.any { it !in detailUris }) selectedUris = selectedUris.intersect(detailUris)
+    }
 
     if (detail != null) {
         FolderDetail(
@@ -152,7 +175,7 @@ internal fun FoldersScreen(
             onCloseSelection = { selectionMode = false; selectedUris = emptySet() },
             onSetFavorite = onSetFavorite,
             onOpenPlaylistPicker = { playlistPickerOpen = true },
-            onBack = { selectedFolderName = null },
+            onBack = { selectedFolderKey = null },
             onPlay = onPlay,
             onToggleFavorite = onToggleFavorite,
             onAddToPlaylist = onAddToPlaylist
@@ -179,10 +202,6 @@ internal fun FoldersScreen(
         contentPadding = PaddingValues(start = padding, end = padding, top = 14.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(gap)
     ) {
-        item {
-            OsTopBar(title = "پوشه‌ها و حافظه", subtitle = "دسترسی رسانه را شفاف و محدود نگه دار")
-        }
-
         item {
             OsSectionCard(
                 title = "کتابخانهٔ رسانهٔ دستگاه",
@@ -280,6 +299,13 @@ internal fun FoldersScreen(
         }
 
         item {
+            FolderRow(
+                folder = allVideosEntry,
+                onClick = { selectedFolderKey = FolderBrowseModel.ALL_VIDEOS_KEY }
+            )
+        }
+
+        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("پوشه‌ها", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
@@ -348,10 +374,10 @@ internal fun FoldersScreen(
                 )
             }
         } else {
-            items(sortedFolders, key = { "folder-${it.name}" }) { folder ->
+            items(sortedFolders, key = { "folder-${it.key}" }) { folder ->
                 FolderRow(
                     folder = folder,
-                    onClick = { selectedFolderName = folder.name }
+                    onClick = { selectedFolderKey = folder.key }
                 )
             }
         }
@@ -410,6 +436,19 @@ private fun FolderRow(folder: FolderEntry, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val location = listOfNotNull(
+                    folder.path.takeIf { it != folder.name },
+                    folder.volumeName?.takeIf { it != "external_primary" && it != "local" }
+                ).joinToString(" • ")
+                if (location.isNotBlank()) {
+                    Text(
+                        location,
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     "${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}",
                     color = OsPalette.textMuted,
@@ -453,39 +492,35 @@ private fun FolderDetail(
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "بازگشت به پوشه‌ها", tint = OsPalette.textPrimary)
+                AuroraPageHeader(
+                    eyebrow = "پوشه",
+                    title = folder.name,
+                    subtitle = buildString {
+                        append("${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}")
+                        val location = listOfNotNull(
+                            folder.path.takeIf { it != folder.name && it.isNotBlank() },
+                            folder.volumeName?.takeIf { it != "external_primary" && it != "local" }
+                        ).joinToString(" • ")
+                        if (location.isNotBlank()) append("\n$location")
+                    },
+                    onBack = onBack,
+                    actions = {
+                        IconButton(onClick = onToggleSelectionMode) {
+                            Icon(
+                                Icons.Outlined.SelectAll,
+                                contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
+                                tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
+                            )
+                        }
+                        IconButton(onClick = onToggleView) {
+                            Icon(
+                                if (isListView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
+                                contentDescription = if (isListView) "نمای شبکه‌ای" else "نمای فهرست",
+                                tint = OsPalette.accent
+                            )
+                        }
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            folder.name,
-                            color = OsPalette.textPrimary,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "${OsNumbers.count(folder.videos.size)} ویدیو • ${formatFileSize(folder.sizeBytes)}",
-                            color = OsPalette.textMuted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    IconButton(onClick = onToggleSelectionMode) {
-                        Icon(
-                            Icons.Outlined.SelectAll,
-                            contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
-                            tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
-                        )
-                    }
-                    IconButton(onClick = onToggleView) {
-                        Icon(
-                            if (isListView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
-                            contentDescription = if (isListView) "نمای شبکه‌ای" else "نمای فهرست",
-                            tint = OsPalette.accent
-                        )
-                    }
-                }
+                )
             }
             if (selectionMode) {
                 item(span = { GridItemSpan(maxLineSpan) }) {

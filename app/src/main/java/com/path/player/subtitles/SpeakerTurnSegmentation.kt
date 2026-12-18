@@ -14,7 +14,9 @@ data class SpeakerTurn(
 data class SpeakerTurnReport(
     val turns: List<SpeakerTurn>,
     val speakerCount: Int,
-    val pauseThresholdMs: Long
+    val pauseThresholdMs: Long,
+    /** True when [turns] was capped at [SpeakerTurnSegmentation.MAX_TURNS]. */
+    val truncated: Boolean = false
 ) {
     val isEmpty: Boolean get() = turns.isEmpty()
 }
@@ -44,6 +46,7 @@ object SpeakerTurnSegmentation {
         var turnStart = ordered.first().startMs
         var turnEnd = ordered.first().endMs
         var indices = mutableListOf(0)
+        var truncated = false
 
         for (index in 1 until ordered.size) {
             val previous = ordered[index - 1]
@@ -51,7 +54,10 @@ object SpeakerTurnSegmentation {
             val gap = cue.startMs - previous.endMs
             if (gap >= pauseThresholdMs && maxSpeakers > 1) {
                 turns += SpeakerTurn(speaker, turnStart, turnEnd, indices.toList())
-                if (turns.size >= MAX_TURNS) break
+                if (turns.size >= MAX_TURNS) {
+                    truncated = true
+                    break
+                }
                 speaker = (speaker + 1) % maxSpeakers
                 turnStart = cue.startMs
                 turnEnd = cue.endMs
@@ -63,8 +69,10 @@ object SpeakerTurnSegmentation {
         }
         if (turns.size < MAX_TURNS) {
             turns += SpeakerTurn(speaker, turnStart, turnEnd, indices.toList())
+        } else {
+            truncated = true
         }
         val distinct = turns.map { it.speakerIndex }.toSet().size
-        return SpeakerTurnReport(turns, distinct, pauseThresholdMs)
+        return SpeakerTurnReport(turns, distinct, pauseThresholdMs, truncated)
     }
 }

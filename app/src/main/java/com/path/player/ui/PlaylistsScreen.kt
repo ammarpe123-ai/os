@@ -63,7 +63,7 @@ import com.path.player.library.LibraryVideo
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsInputField
 import com.path.player.ui.components.OsErrorCard
-import com.path.player.ui.components.OsTopBar
+import com.path.player.ui.components.AuroraPageHeader
 import com.path.player.ui.components.OsSectionHeader
 
 @Composable
@@ -99,7 +99,8 @@ internal fun PlaylistsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            OsTopBar(
+            AuroraPageHeader(
+                eyebrow = "AURORA QUEUE",
                 title = "فهرست‌های پخش",
                 subtitle = "چند ویدیو را پشت سر هم بچین و بدون توقف تماشا کن"
             )
