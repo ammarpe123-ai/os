@@ -5,9 +5,6 @@ name: Android instrumentation (manual)
 # virtualization support vary between runners; it is not a release artifact build.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - openhands/os-4.0-advanced-engines-ecosystem-20261216
 
 permissions:
   contents: read
