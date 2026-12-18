@@ -13,6 +13,18 @@ internal fun preserveKnownIdentity(video: LibraryVideo, previous: LibraryVideo?)
         volumeName = video.volumeName?.takeIf { it.isNotBlank() } ?: previous?.volumeName
     )
 
+/** Monotonic ordering rule for scan commits, kept pure so races are unit-testable. */
+internal object MediaIndexCommitOrdering {
+    fun shouldApply(incomingGeneration: Long, storedGeneration: Long): Boolean =
+        incomingGeneration > storedGeneration
+
+    /** Allocation and commit are separate counters; the committed value may lag behind. */
+    fun nextGeneration(allocated: Long, committed: Long): Long {
+        val current = maxOf(allocated, committed)
+        return if (current == Long.MAX_VALUE) Long.MAX_VALUE else current + 1L
+    }
+}
+
 /**
  * Durable local index for MediaStore-discovered videos.
  *
@@ -82,29 +94,55 @@ class MediaLibraryIndex(context: Context) :
     }
 
     /**
-     * FULL snapshots replace the visible device index atomically.
-     * PARTIAL snapshots only upsert observed rows and never delete unseen rows.
-     * UNAVAILABLE observations are ignored.
+     * Allocates the next durable scan generation. Call this once when a scan starts, before it
+     * queries MediaStore. The counter lives in SQLite so ordering survives process restarts.
      */
-    fun persistSnapshot(
-        videos: List<LibraryVideo>,
-        accessScope: MediaAccessScope
-    ) {
-        if (accessScope == MediaAccessScope.UNAVAILABLE) return
-
-        // Keep a previously known folder identity when a provider omits RELATIVE_PATH
-        // (for example a legacy or partial observation). Rows absent from a FULL scan are
-        // still removed below; only present rows can inherit identity.
-        val previous = loadSnapshot().associateBy { it.uri }
+    @Synchronized
+    fun beginScanGeneration(): Long {
         val db = writableDatabase
         db.beginTransaction()
         try {
+            val allocated = readMetaLong(db, META_SCAN_SEQUENCE)
+            val committed = readMetaLong(db, META_SCAN_GENERATION)
+            val next = MediaIndexCommitOrdering.nextGeneration(allocated, committed)
+            // The allocation counter is separate from the committed generation. Reusing one
+            // key made persistScanResult see its own allocation and reject every scan.
+            writeMeta(db, META_SCAN_SEQUENCE, next.toString())
+            db.setTransactionSuccessful()
+            return next
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /**
+     * Atomically commits a scan's media rows and its MediaStore sync baseline.
+     *
+     * The generation check and both writes share one transaction, so an older scan that finishes
+     * after a newer one is rejected instead of overwriting newer rows or tokens. A null [tokens]
+     * leaves the previous baseline untouched (non-FULL access).
+     */
+    @Synchronized
+    fun persistScanResult(
+        videos: List<LibraryVideo>,
+        accessScope: MediaAccessScope,
+        generation: Long,
+        tokens: List<MediaStoreVolumeToken>?,
+        fullSnapshotAuthoritative: Boolean
+    ): Boolean {
+        if (accessScope == MediaAccessScope.UNAVAILABLE) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val storedGeneration = readMetaLong(db, META_SCAN_GENERATION)
+            if (!MediaIndexCommitOrdering.shouldApply(generation, storedGeneration)) {
+                return false
+            }
+            val previous = loadSnapshot().associateBy { it.uri }
             if (accessScope == MediaAccessScope.FULL) {
                 db.delete(TABLE_MEDIA, null, null)
             }
             videos.distinctBy { it.uri }.forEach { video ->
-                // An observation may omit RELATIVE_PATH/VOLUME_NAME. Replacing the whole
-                // row would erase a previously known folder identity.
                 val merged = preserveKnownIdentity(video, previous[video.uri])
                 db.insertWithOnConflict(
                     TABLE_MEDIA,
@@ -113,28 +151,55 @@ class MediaLibraryIndex(context: Context) :
                     SQLiteDatabase.CONFLICT_REPLACE
                 )
             }
-            db.insertWithOnConflict(
-                TABLE_META,
-                null,
-                ContentValues().apply {
-                    put(COLUMN_KEY, META_LAST_SUCCESSFUL_SCAN)
-                    put(COLUMN_VALUE, System.currentTimeMillis().toString())
-                },
-                SQLiteDatabase.CONFLICT_REPLACE
-            )
-            db.insertWithOnConflict(
-                TABLE_META,
-                null,
-                ContentValues().apply {
-                    put(COLUMN_KEY, META_LAST_ACCESS_SCOPE)
-                    put(COLUMN_VALUE, accessScope.name)
-                },
-                SQLiteDatabase.CONFLICT_REPLACE
-            )
+            if (tokens != null) {
+                writeVolumeTokens(db, tokens)
+                if (fullSnapshotAuthoritative) {
+                    writeMeta(db, META_LAST_FULL_SCAN, System.currentTimeMillis().toString())
+                } else {
+                    db.delete(TABLE_META, "$COLUMN_KEY=?", arrayOf(META_LAST_FULL_SCAN))
+                }
+            }
+            writeMeta(db, META_LAST_SUCCESSFUL_SCAN, System.currentTimeMillis().toString())
+            writeMeta(db, META_LAST_ACCESS_SCOPE, accessScope.name)
+            writeMeta(db, META_SCAN_GENERATION, generation.toString())
             db.setTransactionSuccessful()
+            return true
         } finally {
             db.endTransaction()
         }
+    }
+
+    private fun writeVolumeTokens(db: SQLiteDatabase, tokens: List<MediaStoreVolumeToken>) {
+        db.delete(TABLE_VOLUME_STATE, null, null)
+        tokens.forEach { token ->
+            db.insertWithOnConflict(
+                TABLE_VOLUME_STATE,
+                null,
+                ContentValues().apply {
+                    put(COLUMN_VOLUME, token.volumeName)
+                    put(COLUMN_VERSION, token.version)
+                    if (token.generation == null) putNull(COLUMN_GENERATION) else put(COLUMN_GENERATION, token.generation)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        }
+    }
+
+    private fun readMetaLong(db: SQLiteDatabase, key: String): Long =
+        db.query(TABLE_META, arrayOf(COLUMN_VALUE), "$COLUMN_KEY=?", arrayOf(key), null, null, null).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.toLongOrNull() ?: 0L else 0L
+        }
+
+    private fun writeMeta(db: SQLiteDatabase, key: String, value: String) {
+        db.insertWithOnConflict(
+            TABLE_META,
+            null,
+            ContentValues().apply {
+                put(COLUMN_KEY, key)
+                put(COLUMN_VALUE, value)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
     }
 
     private fun LibraryVideo.toContentValues() = ContentValues().apply {
@@ -155,28 +220,6 @@ class MediaLibraryIndex(context: Context) :
     }
 
     fun hasSuccessfulFullSnapshot(): Boolean = readableDatabase.query(TABLE_META, arrayOf(COLUMN_VALUE), "$COLUMN_KEY=?", arrayOf(META_LAST_FULL_SCAN), null, null, null).use { it.moveToFirst() }
-
-    fun persistFullSyncTokens(tokens: List<MediaStoreVolumeToken>, fullSnapshotAuthoritative: Boolean = true) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.delete(TABLE_VOLUME_STATE, null, null)
-            tokens.forEach { token -> db.insertWithOnConflict(TABLE_VOLUME_STATE, null, ContentValues().apply {
-                put(COLUMN_VOLUME, token.volumeName); put(COLUMN_VERSION, token.version)
-                if (token.generation == null) putNull(COLUMN_GENERATION) else put(COLUMN_GENERATION, token.generation)
-            }, SQLiteDatabase.CONFLICT_REPLACE) }
-            if (fullSnapshotAuthoritative) {
-                db.insertWithOnConflict(TABLE_META, null, ContentValues().apply {
-                    put(COLUMN_KEY, META_LAST_FULL_SCAN)
-                    put(COLUMN_VALUE, System.currentTimeMillis().toString())
-                }, SQLiteDatabase.CONFLICT_REPLACE)
-            } else {
-                // Remember topology but force one authoritative full query before skipping.
-                db.delete(TABLE_META, "$COLUMN_KEY=?", arrayOf(META_LAST_FULL_SCAN))
-            }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
-    }
 
     private companion object {
         const val DATABASE_NAME = "os_media_library_index.db"
@@ -199,5 +242,7 @@ class MediaLibraryIndex(context: Context) :
         const val COLUMN_VALUE = "meta_value"
         const val META_LAST_SUCCESSFUL_SCAN = "last_successful_scan"
         const val META_LAST_ACCESS_SCOPE = "last_access_scope"
+        const val META_SCAN_GENERATION = "scan_generation"
+        const val META_SCAN_SEQUENCE = "scan_generation_sequence"
     }
 }

@@ -105,67 +105,212 @@ class LocalModelPackageStore internal constructor(
 
     @Synchronized
     internal fun installedStrict(): List<InstalledLocalModel> {
-        if (!manifestFile.isFile) return emptyList()
+        if (!manifestFile.isFile) {
+            val recovered = recoverInstalledPackages()
+            if (recovered.isNotEmpty()) persist(recovered)
+            return recovered
+        }
         if (manifestFile.length() > MAX_MANIFEST_BYTES) {
-            quarantineManifest()
-            throw IOException("فهرست مدل‌های نصب‌شده از حد مجاز بزرگ‌تر است.")
+            val preserved = quarantineManifest()
+            return rewriteFromRecovery(emptyList(), persist = preserved)
         }
         val raw = runCatching { manifestFile.readText(Charsets.UTF_8) }
             .getOrElse { failure ->
                 throw IOException("خواندن فهرست مدل‌های نصب‌شده ناموفق بود.", failure)
             }
-        return try {
+        val parsed = ArrayList<InstalledLocalModel>()
+        var corrupt = false
+        try {
             val array = JSONArray(raw)
-            (0 until array.length()).map { index ->
+            for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index)
-                    ?: throw IOException("یک ردیف فهرست مدل‌ها شیء JSON نیست.")
-                val id = item.getString("id").trim()
-                val displayName = item.getString("displayName").trim()
-                val fileName = item.getString("fileName").trim()
-                val sha256 = item.getString("sha256").trim()
-                val sizeBytes = item.getLong("sizeBytes")
-                val importedAtMs = item.getLong("importedAtMs")
-                require(id.isNotBlank() && displayName.isNotBlank() && fileName.isNotBlank()) {
-                    "فهرست مدل‌ها فیلد اجباری خالی دارد."
+                if (item == null) {
+                    corrupt = true
+                    continue
                 }
-                require(sizeBytes > 0L && importedAtMs >= 0L && sha256.length == 64) {
-                    "فهرست مدل‌ها مقدار نامعتبر دارد."
+                try {
+                    parsed += parseModel(item)
+                } catch (_: Exception) {
+                    // Keep every valid row; the bad row is recovered from disk if its package
+                    // is still valid, and its files are never deleted.
+                    corrupt = true
                 }
-                require(safeModelFile(fileName) != null) {
-                    "مسیر فایل مدل از پوشهٔ مدل‌ها خارج است."
-                }
-                InstalledLocalModel(
-                    id = id,
-                    kind = LocalModelKind.valueOf(item.getString("kind")),
-                    displayName = displayName,
-                    fileName = fileName,
-                    sizeBytes = sizeBytes,
-                    sha256 = sha256,
-                    importedAtMs = importedAtMs,
-                    format = if (item.has("format")) {
-                        LocalModelFormat.valueOf(item.getString("format"))
-                    } else {
-                        LocalModelFormat.SINGLE_FILE
-                    },
-                    languageTag = item.optString("languageTag").takeIf { it.isNotBlank() }
-                )
             }
-        } catch (failure: Throwable) {
-            quarantineManifest()
-            throw if (failure is IOException) failure
-            else IOException("فهرست مدل‌های نصب‌شده خراب است و بازنویسی نشد.", failure)
+        } catch (_: Exception) {
+            corrupt = true
+        }
+        if (!corrupt) return parsed
+        val preserved = quarantineManifest()
+        return rewriteFromRecovery(parsed, persist = preserved)
+    }
+
+    private fun parseModel(item: JSONObject): InstalledLocalModel {
+        val id = item.getString("id").trim()
+        val displayName = item.getString("displayName").trim()
+        val fileName = item.getString("fileName").trim()
+        val sha256 = item.getString("sha256").trim()
+        val sizeBytes = item.getLong("sizeBytes")
+        val importedAtMs = item.getLong("importedAtMs")
+        require(id.isNotBlank() && displayName.isNotBlank() && fileName.isNotBlank()) {
+            "فهرست مدل‌ها فیلد اجباری خالی دارد."
+        }
+        require(sizeBytes > 0L && importedAtMs >= 0L && sha256.length == 64) {
+            "فهرست مدل‌ها مقدار نامعتبر دارد."
+        }
+        require(safeModelFile(fileName) != null) {
+            "مسیر فایل مدل از پوشهٔ مدل‌ها خارج است."
+        }
+        return InstalledLocalModel(
+            id = id,
+            kind = LocalModelKind.valueOf(item.getString("kind")),
+            displayName = displayName,
+            fileName = fileName,
+            sizeBytes = sizeBytes,
+            sha256 = sha256,
+            importedAtMs = importedAtMs,
+            format = if (item.has("format")) {
+                LocalModelFormat.valueOf(item.getString("format"))
+            } else {
+                LocalModelFormat.SINGLE_FILE
+            },
+            languageTag = item.optString("languageTag").takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun rewriteFromRecovery(
+        validRows: List<InstalledLocalModel>,
+        persist: Boolean = true
+    ): List<InstalledLocalModel> {
+        val merged = LinkedHashMap<String, InstalledLocalModel>()
+        validRows.forEach { merged[it.id] = it }
+        recoverInstalledPackages().forEach { recovered ->
+            merged.putIfAbsent(recovered.id, recovered)
+        }
+        val result = merged.values.toList()
+        if (persist) this.persist(result)
+        return result
+    }
+
+    /**
+     * Rebuilds registry rows only from packages that still validate on disk. Unknown or partial
+     * files are ignored, never deleted, so a future manual repair can still find them.
+     */
+    private fun recoverInstalledPackages(): List<InstalledLocalModel> {
+        val candidates = directory.listFiles() ?: return emptyList()
+        return candidates.mapNotNull { candidate ->
+            when {
+                candidate.name.startsWith(".") -> null
+                candidate.name.startsWith("manifest.json") -> null
+                candidate.isDirectory -> recoverVoskDirectory(candidate)
+                candidate.isFile -> recoverSingleFile(candidate)
+                else -> null
+            }
         }
     }
 
-    /** Keeps a copy of a corrupt manifest for recovery; the original is never moved or overwritten. */
-    private fun quarantineManifest() {
-        if (!manifestFile.isFile) return
-        val target = File(directory, "${manifestFile.name}.corrupt")
-        if (target.exists()) return
-        runCatching {
-            directory.mkdirs()
-            AtomicFileWriter.writeText(target, manifestFile.readText(Charsets.UTF_8))
+    private fun recoverSingleFile(file: File): InstalledLocalModel? {
+        if (!file.isFile || file.length() <= 0L) return null
+        val match = SINGLE_FILE_NAME.matchEntire(file.name) ?: return null
+        val id = match.groupValues[1].ifBlank { return null }
+        val stamp = match.groupValues[2].toLongOrNull() ?: return null
+        val definition = LocalModelCatalog.definition(id)
+        return InstalledLocalModel(
+            id = id,
+            kind = definition?.kind ?: LocalModelKind.SPEECH_TO_TEXT,
+            displayName = definition?.displayName ?: match.groupValues[3],
+            fileName = file.name,
+            sizeBytes = file.length(),
+            sha256 = fileSha256(file) ?: return null,
+            importedAtMs = stamp,
+            format = LocalModelFormat.SINGLE_FILE,
+            languageTag = definition?.languageTag
+        )
+    }
+
+    private fun recoverVoskDirectory(container: File): InstalledLocalModel? {
+        val match = VOSK_DIRECTORY_NAME.matchEntire(container.name) ?: return null
+        val id = match.groupValues[1].ifBlank { return null }
+        val stamp = match.groupValues[2].toLongOrNull() ?: return null
+        val root = findVoskRoot(container) ?: return null
+        val definition = LocalModelCatalog.definition(id)
+        val (size, hash) = treeFingerprint(root) ?: return null
+        return InstalledLocalModel(
+            id = id,
+            kind = definition?.kind ?: LocalModelKind.SPEECH_TO_TEXT,
+            displayName = definition?.displayName ?: id,
+            fileName = root.relativeTo(directory).invariantSeparatorsPath,
+            sizeBytes = size,
+            sha256 = hash,
+            importedAtMs = stamp,
+            format = LocalModelFormat.VOSK_DIRECTORY,
+            languageTag = definition?.languageTag
+        )
+    }
+
+    private fun findVoskRoot(container: File): File? {
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue += container to 0
+        while (queue.isNotEmpty()) {
+            val (current, depth) = queue.removeFirst()
+            if (File(current, "am/final.mdl").isFile) return current
+            if (depth >= 4) continue
+            current.listFiles()?.filter { it.isDirectory }?.forEach { queue += it to depth + 1 }
         }
+        return null
+    }
+
+    private fun treeFingerprint(root: File): Pair<Long, String>? {
+        val files = root.walkTopDown()
+            .filter { it.isFile }
+            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+            .toList()
+        if (files.isEmpty()) return null
+        var total = 0L
+        val digest = MessageDigest.getInstance("SHA-256")
+        files.forEach { file ->
+            val relative = file.relativeTo(root).invariantSeparatorsPath
+            total += file.length()
+            if (total > MAX_MODEL_BYTES) return null
+            digest.update(relative.toByteArray(Charsets.UTF_8))
+            digest.update(0)
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+        }
+        return total to digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun fileSha256(file: File): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    /** Keeps a timestamped copy of every corrupt manifest; the original is never overwritten before that copy succeeds. */
+    private fun quarantineManifest(): Boolean {
+        if (!manifestFile.isFile) return false
+        val raw = runCatching { manifestFile.readText(Charsets.UTF_8) }.getOrNull() ?: return false
+        directory.mkdirs()
+        val stamp = System.currentTimeMillis()
+        var target = File(directory, "${manifestFile.name}.corrupt-$stamp")
+        var suffix = 1
+        while (target.exists()) {
+            target = File(directory, "${manifestFile.name}.corrupt-$stamp-$suffix")
+            suffix++
+        }
+        return runCatching { AtomicFileWriter.writeText(target, raw) }.isSuccess
     }
 
     @Synchronized
@@ -433,6 +578,8 @@ class LocalModelPackageStore internal constructor(
 
     private companion object {
         const val MAX_MANIFEST_BYTES = 4L * 1024L * 1024L
+        val SINGLE_FILE_NAME = Regex("^(.*)-(\\d{13})-(.+)$")
+        val VOSK_DIRECTORY_NAME = Regex("^(.*)-(\\d{13})$")
         const val MAX_MODEL_BYTES = 2L * 1024L * 1024L * 1024L
         const val PROGRESS_STEP_BYTES = 512L * 1024L
         const val STORAGE_MARGIN_BYTES = 16L * 1024L * 1024L

@@ -62,4 +62,81 @@ class SpeakerClustererTest {
         assertTrue(result.segments.isEmpty())
         assertEquals(0, result.speakerCount)
     }
+
+    @Test
+    fun `a singleton cluster is unknown instead of self matching`() {
+        val result = SpeakerClusterer.cluster(
+            listOf(floatArrayOf(1f, 0f, 0f)),
+            listOf(2_000L)
+        )
+        assertTrue(result.segments.single().isUnknown)
+        assertEquals(0.0, result.segments.single().confidence, 1e-9)
+        assertEquals(0, result.speakerCount)
+    }
+
+    @Test
+    fun `confidence is not inflated by comparing a segment with itself`() {
+        val result = SpeakerClusterer.cluster(
+            listOf(floatArrayOf(1f, 0f, 0f), floatArrayOf(0.98f, 0.2f, 0f)),
+            listOf(2_000L, 2_000L)
+        )
+        assertFalse(result.segments.any { it.isUnknown })
+        // Leave-one-out similarity of the two close vectors is below the 1.0 a self-match gives.
+        assertTrue(result.segments.all { it.confidence < 1.0 })
+    }
+
+    @Test
+    fun `zero vectors are unknown and never become a speaker`() {
+        val result = SpeakerClusterer.cluster(
+            listOf(FloatArray(3), FloatArray(3), floatArrayOf(1f, 0f, 0f)),
+            listOf(2_000L, 2_000L, 2_000L)
+        )
+        assertTrue(result.segments[0].isUnknown)
+        assertTrue(result.segments[1].isUnknown)
+        assertEquals(0.0, result.segments[0].confidence, 1e-9)
+        assertEquals(0, result.speakerCount)
+    }
+
+    @Test
+    fun `non-finite vectors are unknown without crashing the clusterer`() {
+        val nan = floatArrayOf(Float.NaN, 0f, 0f)
+        val infinite = floatArrayOf(Float.POSITIVE_INFINITY, 0f, 0f)
+        val result = SpeakerClusterer.cluster(
+            listOf(nan, infinite, floatArrayOf(1f, 0f, 0f)),
+            listOf(2_000L, 2_000L, 2_000L)
+        )
+        assertTrue(result.segments[0].isUnknown)
+        assertTrue(result.segments[1].isUnknown)
+        assertTrue(result.segments[0].confidence.isFinite())
+        assertTrue(result.segments[1].confidence.isFinite())
+    }
+
+    @Test
+    fun `ambiguous dissimilar segments stay unknown rather than being forced together`() {
+        val result = SpeakerClusterer.cluster(
+            listOf(
+                floatArrayOf(1f, 0f, 0f),
+                floatArrayOf(0f, 1f, 0f),
+                floatArrayOf(0f, 0f, 1f)
+            ),
+            listOf(2_000L, 2_000L, 2_000L)
+        )
+        assertTrue(result.segments.all { it.isUnknown })
+        assertEquals(0, result.speakerCount)
+    }
+
+    @Test
+    fun `three separated speaker groups are all recovered`() {
+        val embeddings = listOf(
+            floatArrayOf(1f, 0f, 0f), floatArrayOf(0.99f, 0.01f, 0f),
+            floatArrayOf(0f, 1f, 0f), floatArrayOf(0.01f, 0.99f, 0f),
+            floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 0.01f, 0.99f)
+        )
+        val result = SpeakerClusterer.cluster(embeddings, List(6) { 2_000L })
+        assertEquals(3, result.speakerCount)
+        assertFalse(result.segments.any { it.isUnknown })
+        assertEquals(result.segments[0].speakerId, result.segments[1].speakerId)
+        assertEquals(result.segments[2].speakerId, result.segments[3].speakerId)
+        assertEquals(result.segments[4].speakerId, result.segments[5].speakerId)
+    }
 }

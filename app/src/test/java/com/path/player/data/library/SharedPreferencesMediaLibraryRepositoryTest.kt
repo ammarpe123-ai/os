@@ -137,6 +137,23 @@ class SharedPreferencesMediaLibraryRepositoryTest {
     }
 
     @Test
+    fun `clear removes history and its quarantine but leaves unrelated preferences`() {
+        val preferences = FakePreferences()
+        preferences.values["entries"] = "not-json"
+        preferences.values["unrelated"] = "keep"
+        val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
+        repository.all()
+        assertNotNull(repository.quarantinedHistory())
+
+        repository.clear()
+
+        assertTrue(repository.quarantinedHistory() == null)
+        assertTrue(preferences.values["entries"] == null)
+        assertEquals("keep", preferences.values["unrelated"])
+        assertTrue(repository.all().isEmpty())
+    }
+
+    @Test
     fun `replaceAll rejects an oversized restore without dropping history`() {
         val preferences = FakePreferences()
         val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))

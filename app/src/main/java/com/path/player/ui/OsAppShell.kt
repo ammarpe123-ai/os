@@ -143,7 +143,8 @@ internal fun OsAppShell(
     isInPictureInPicture: Boolean = false,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
     appLock: AppLockSettings = AppLockSettings.DEFAULT,
-    onAppLockChange: (AppLockSettings) -> Unit = {}
+    onAppLockChange: (AppLockSettings) -> Unit = {},
+    onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit = {}
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val effectiveDestination = OsNavigationModel.effectiveDestination(selectedDestination, experienceMode)
@@ -172,7 +173,8 @@ internal fun OsAppShell(
                     isInPictureInPicture = isInPictureInPicture,
                     appLock = appLock,
                     onAppLockChange = onAppLockChange,
-                    experienceMode = experienceMode
+                    experienceMode = experienceMode,
+                    onVideoSizeChanged = onVideoSizeChanged
                 )
             }
             return@BoxWithConstraints
@@ -209,7 +211,8 @@ internal fun OsAppShell(
                             isInPictureInPicture = isInPictureInPicture,
                             appLock = appLock,
                             onAppLockChange = onAppLockChange,
-                            experienceMode = experienceMode
+                            experienceMode = experienceMode,
+                            onVideoSizeChanged = onVideoSizeChanged
                         )
                     }
                 }
@@ -250,7 +253,8 @@ internal fun OsAppShell(
                             isInPictureInPicture = isInPictureInPicture,
                             appLock = appLock,
                             onAppLockChange = onAppLockChange,
-                            experienceMode = experienceMode
+                            experienceMode = experienceMode,
+                            onVideoSizeChanged = onVideoSizeChanged
                         )
                     }
                 }
@@ -292,7 +296,8 @@ private fun OsDestinationContent(
     isInPictureInPicture: Boolean,
     experienceMode: OsExperienceMode,
     appLock: AppLockSettings,
-    onAppLockChange: (AppLockSettings) -> Unit
+    onAppLockChange: (AppLockSettings) -> Unit,
+    onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit
 ) {
     when {
         isPlayerOpen && player != null -> PlayerScreen(
@@ -327,7 +332,8 @@ private fun OsDestinationContent(
             onCreateSubtitles = playerActions.onCreateSubtitles,
             onSleepTimer = playerActions.onSleepTimer,
             onProfile = playerActions.onProfile,
-            pipMode = isInPictureInPicture
+            pipMode = isInPictureInPicture,
+            onVideoSizeChanged = onVideoSizeChanged
         )
 
         showHistory -> HistoryScreen(

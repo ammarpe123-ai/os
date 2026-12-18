@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsDepth
@@ -164,6 +165,7 @@ internal fun VaultScreen(
                     // Decrypt into app-private staging first. A vault failure must not truncate
                     // or delete a document the user may have selected for the export.
                     val staged = File.createTempFile("vault-export-", ".bin", context.cacheDir)
+                    CacheLeaseRegistry.acquire(staged)
                     try {
                         val complete = staged.outputStream().use { output ->
                             repository.export(item.id, output)
@@ -173,6 +175,7 @@ internal fun VaultScreen(
                             staged.inputStream().use { input -> input.copyTo(output) }
                         } ?: false
                     } finally {
+                        CacheLeaseRegistry.release(staged)
                         staged.delete()
                     }
                 }

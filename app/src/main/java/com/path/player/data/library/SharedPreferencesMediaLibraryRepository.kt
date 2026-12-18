@@ -112,7 +112,13 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
 
     @Synchronized
     override fun clear() {
-        preferences.edit().remove(KEY_ENTRIES).apply()
+        // The quarantine belongs to this history store. Leaving it behind would resurrect
+        // "recoverable" history after the user explicitly asked to delete everything.
+        preferences.edit()
+            .remove(KEY_ENTRIES)
+            .remove(KEY_QUARANTINE)
+            .remove(KEY_QUARANTINE_AT)
+            .apply()
     }
 
     @Synchronized

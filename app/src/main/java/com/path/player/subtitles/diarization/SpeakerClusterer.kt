@@ -53,7 +53,16 @@ object SpeakerClusterer {
         val dimensions = embeddings[0].size
         require(embeddings.all { it.size == dimensions }) { "Embeddings must share a dimension." }
 
-        val clusters = embeddings.indices.map { mutableListOf(it) }.toMutableList()
+        val usable = BooleanArray(embeddings.size) { SpeakerEmbedding.isUsable(embeddings[it]) }
+        val validIndices = embeddings.indices.filter { usable[it] }
+        if (validIndices.isEmpty()) {
+            return ClusteringResult(
+                embeddings.indices.map { ClusteredSegment(it, UNKNOWN_SPEAKER, 0.0, true) },
+                0
+            )
+        }
+
+        val clusters = validIndices.map { mutableListOf(it) }.toMutableList()
         while (clusters.size > 1) {
             val centroids = clusters.map { SpeakerEmbedding.centroid(it.map { index -> embeddings[index] }) }
             var bestPair = -1 to -1
@@ -61,12 +70,14 @@ object SpeakerClusterer {
             for (first in clusters.indices) {
                 for (second in first + 1 until clusters.size) {
                     val distance = 1.0 - SpeakerEmbedding.cosine(centroids[first], centroids[second])
-                    if (distance < bestDistance) {
+                    if (distance.isFinite() && distance < bestDistance) {
                         bestDistance = distance
                         bestPair = first to second
                     }
                 }
             }
+            // No comparable pair means the remaining vectors cannot be merged safely.
+            if (bestPair.first < 0) break
             val mustMergeForLimit = clusters.size > options.maxSpeakers
             if (bestDistance > options.mergeDistanceThreshold && !mustMergeForLimit) break
             val (first, second) = bestPair
@@ -80,12 +91,25 @@ object SpeakerClusterer {
         ordered.forEachIndexed { speakerId, members ->
             members.forEach { assignments[it] = speakerId }
         }
-        val centroids = ordered.map { SpeakerEmbedding.centroid(it.map { index -> embeddings[index] }) }
 
         val segments = embeddings.indices.map { index ->
+            if (!usable[index]) {
+                return@map ClusteredSegment(index, UNKNOWN_SPEAKER, 0.0, true)
+            }
             val speakerId = assignments[index]
-            val similarity = SpeakerEmbedding.cosine(embeddings[index], centroids[speakerId])
-            val confidence = ((similarity + 1.0) / 2.0).coerceIn(0.0, 1.0)
+            val members = ordered[speakerId]
+            // Confidence is measured against a centroid that excludes the segment itself.
+            // Including it would make a two-member cluster score near 1.0 by construction,
+            // and a singleton would score exactly 1.0 with no independent evidence.
+            val confidence = if (members.size <= 1) {
+                0.0
+            } else {
+                val leaveOneOut = SpeakerEmbedding.centroid(
+                    members.filter { it != index }.map { embeddings[it] }
+                )
+                val similarity = SpeakerEmbedding.cosine(embeddings[index], leaveOneOut)
+                if (similarity.isFinite()) ((similarity + 1.0) / 2.0).coerceIn(0.0, 1.0) else 0.0
+            }
             val tooShort = durationsMs[index] < options.minSegmentDurationMs
             val unknown = tooShort || confidence < options.minConfidence
             ClusteredSegment(index, if (unknown) UNKNOWN_SPEAKER else speakerId, confidence, unknown)

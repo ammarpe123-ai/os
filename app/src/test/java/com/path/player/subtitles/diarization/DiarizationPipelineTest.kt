@@ -87,4 +87,17 @@ class DiarizationPipelineTest {
         assertTrue(report.isEmpty)
         assertEquals(0, report.speakerCount)
     }
+    @Test
+    fun `silence and noise never become a confident speaker`() {
+        val silence = AudioSegment(0L, 1_500L, FloatArray(sampleRate))
+        val noise = AudioSegment(2_000L, 3_500L, FloatArray(sampleRate) { index ->
+            if (index % 2 == 0) 0.01f else -0.01f
+        })
+
+        val report = DiarizationPipeline.diarize(listOf(silence, noise), sampleRate)
+
+        assertEquals(0, report.speakerCount)
+        assertTrue(report.segments.all { it.isUnknown })
+    }
+
 }

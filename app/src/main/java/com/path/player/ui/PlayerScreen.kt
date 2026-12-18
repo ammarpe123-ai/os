@@ -6,6 +6,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
@@ -76,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import com.path.player.AudioStudioPanel
 import com.path.player.AudioStudioSettings
 import com.path.player.MediaPreflightPanel
@@ -90,6 +94,7 @@ import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
+import com.path.player.feature.player.ScreenOnPolicy
 import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.PlaybackSpeedPanel
@@ -149,8 +154,19 @@ internal fun PlayerScreen(
     onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
     onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit,
     modifier: Modifier = Modifier,
-    pipMode: Boolean = false
+    pipMode: Boolean = false,
+    onVideoSizeChanged: (VideoSize) -> Unit = {}
 ) {
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                onVideoSizeChanged(videoSize)
+            }
+        }
+        player.addListener(listener)
+        onVideoSizeChanged(player.videoSize)
+        onDispose { player.removeListener(listener) }
+    }
     var sheet by remember { mutableStateOf(PlayerSheetKind.NONE) }
     var menuOpen by remember { mutableStateOf(false) }
     // Touch exploration and switch access need stable targets; do not auto-hide under them.
@@ -865,7 +881,7 @@ private fun PlayerSheet(
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             OsGlassPanel(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = {}),
+                modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             ) {
                 Column(
@@ -1008,7 +1024,12 @@ private fun VideoSurface(
                 allowSwipeSeek = ui.gestureMode.allowsSwipeSeek
                 allowVerticalGestures = ui.gestureMode.allowsVerticalGestures
                 allowDoubleTapSeek = ui.gestureMode.allowsDoubleTapSeek
-                keepScreenOn = ui.keepScreenOn
+                keepScreenOn = ScreenOnPolicy.shouldKeepScreenOn(
+                    preferenceEnabled = ui.keepScreenOn,
+                    isPlaying = ui.playback.isPlaying,
+                    isBuffering = ui.playback.isBuffering,
+                    hasEnded = ui.playback.hasEnded
+                )
                 applySubtitleAppearance(ui.subtitleAppearance)
                 this.onSurfaceTap = onSurfaceTap
             }
@@ -1021,7 +1042,12 @@ private fun VideoSurface(
             view.allowSwipeSeek = ui.gestureMode.allowsSwipeSeek
             view.allowVerticalGestures = ui.gestureMode.allowsVerticalGestures
             view.allowDoubleTapSeek = ui.gestureMode.allowsDoubleTapSeek
-            view.keepScreenOn = ui.keepScreenOn
+            view.keepScreenOn = ScreenOnPolicy.shouldKeepScreenOn(
+                preferenceEnabled = ui.keepScreenOn,
+                isPlaying = ui.playback.isPlaying,
+                isBuffering = ui.playback.isBuffering,
+                hasEnded = ui.playback.hasEnded
+            )
             view.applySubtitleAppearance(ui.subtitleAppearance)
             view.onSurfaceTap = onSurfaceTap
         }

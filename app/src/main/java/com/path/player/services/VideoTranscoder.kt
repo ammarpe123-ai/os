@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -80,27 +81,38 @@ object VideoTranscoder {
         if (!capability.isSupported(request)) {
             throw IOException(unsupportedMessage(request, capability))
         }
-        if (output.exists()) output.delete()
-        output.parentFile?.mkdirs()
+        // Transformer requires a Looper thread to start, but file and MediaExtractor work must
+        // stay off the main thread. Never delete a pre-existing file: it may not belong to us.
+        withContext(Dispatchers.IO) {
+            if (output.exists()) {
+                throw IOException("فایل خروجی از قبل وجود دارد و برای جلوگیری از حذف داده بازنویسی نمی‌شود.")
+            }
+            output.parentFile?.mkdirs()
+        }
 
         val completion = CompletableDeferred<ExportResult>()
         val transformer = buildTransformer(context, request, completion)
-        val progressJob = startProgressPump(transformer, onProgress)
-
         val composition = buildComposition(source, request, hdrStrategy)
-        val toneMapApplied = request.toneMapHdrToSdr &&
+        val progressJob = startProgressPump(transformer, onProgress)
+        val toneMapRequested = request.toneMapHdrToSdr &&
             hdrStrategy in setOf(
                 HdrToneMapStrategy.TONE_MAP_MEDIACODEC,
                 HdrToneMapStrategy.TONE_MAP_OPENGL,
                 HdrToneMapStrategy.SDR_FALLBACK
-            ) &&
-            isHdrSource(context, source)
+            )
+        val toneMapApplied = toneMapRequested &&
+            withContext(Dispatchers.IO) { isHdrSource(context, source) }
         try {
             transformer.start(composition, output.absolutePath)
             val result = completion.await()
             progressJob.cancel()
             onProgress(1f)
-            val validated = validateOutput(context, output, request, result, toneMapApplied)
+            val validated = withContext(Dispatchers.IO) {
+                validateOutput(context, output, request, result, toneMapApplied)
+            }
+            val outputStillHdr = toneMapApplied && withContext(Dispatchers.IO) {
+                isHdrSource(context, Uri.fromFile(output))
+            }
             val warnings = buildList {
                 val (requestedWidth, requestedHeight) = request.outputDimensions()
                 if (validated.width != requestedWidth || validated.height != requestedHeight) {
@@ -137,7 +149,7 @@ object VideoTranscoder {
                 }
                 if (request.toneMapHdrToSdr && !toneMapApplied) {
                     add("منبع HDR نبود یا مسیر نگاشت تن انتخاب نشد؛ فایل بدون نگاشت تن ساخته شد.")
-                } else if (toneMapApplied && isHdrSource(context, Uri.fromFile(output))) {
+                } else if (outputStillHdr) {
                     add("خروجی هنوز نشانه‌های HDR دارد؛ نگاشت تن کامل اعمال نشد.")
                 }
             }
@@ -145,11 +157,11 @@ object VideoTranscoder {
         } catch (cancelled: CancellationException) {
             transformer.cancel()
             progressJob.cancel()
-            output.delete()
+            withContext(NonCancellable + Dispatchers.IO) { output.delete() }
             throw cancelled
         } catch (error: Throwable) {
             progressJob.cancel()
-            output.delete()
+            withContext(NonCancellable + Dispatchers.IO) { output.delete() }
             if (error is IOException) throw error
             throw IOException(describeFailure(error), error)
         }

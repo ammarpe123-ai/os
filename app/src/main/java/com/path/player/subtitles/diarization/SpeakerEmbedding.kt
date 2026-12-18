@@ -15,6 +15,7 @@ object SpeakerEmbedding {
     fun fromMfcc(frames: Array<FloatArray>, dropC0: Boolean = true): FloatArray? {
         if (frames.isEmpty()) return null
         val coefficientCount = frames[0].size
+        if (coefficientCount <= 0 || frames.any { it.size != coefficientCount }) return null
         val start = if (dropC0 && coefficientCount > 1) 1 else 0
         val used = coefficientCount - start
         if (used <= 0) return null
@@ -36,7 +37,23 @@ object SpeakerEmbedding {
             embedding[index] = mean[index].toFloat()
             embedding[used + index] = sqrt(variance[index]).toFloat()
         }
-        return l2Normalize(embedding)
+        // A silent or non-finite frame set carries no speaker information. Returning null
+        // lets the pipeline mark the segment unknown instead of clustering a zero vector.
+        // A constant frame set (silence or a steady tone) has no temporal variation either.
+        val variation = variance.sum()
+        if (!variation.isFinite() || variation <= MIN_VARIATION) return null
+        return l2Normalize(embedding).takeIf { isUsable(it) }
+    }
+
+    /** True when every component is finite and the vector has enough energy to compare. */
+    fun isUsable(vector: FloatArray): Boolean {
+        if (vector.isEmpty()) return false
+        var sumSquares = 0.0
+        for (value in vector) {
+            if (!value.isFinite()) return false
+            sumSquares += value.toDouble() * value
+        }
+        return sumSquares > MIN_ENERGY
     }
 
     fun l2Normalize(vector: FloatArray): FloatArray {
@@ -57,8 +74,15 @@ object SpeakerEmbedding {
         return l2Normalize(mean)
     }
 
+    /**
+     * Cosine similarity, or [Double.NaN] when either vector is unusable.
+     *
+     * A zero or non-finite vector has no direction. Returning 0.0 for that case used to make a
+     * self-comparison look like a neutral 0.5 confidence, so callers must treat NaN as "unknown".
+     */
     fun cosine(a: FloatArray, b: FloatArray): Double {
         require(a.size == b.size) { "Embeddings must share a dimension." }
+        if (!isUsable(a) || !isUsable(b)) return Double.NaN
         var dot = 0.0
         var na = 0.0
         var nb = 0.0
@@ -68,6 +92,9 @@ object SpeakerEmbedding {
             nb += b[index].toDouble() * b[index]
         }
         val denominator = sqrt(na) * sqrt(nb)
-        return if (denominator <= 1e-12) 0.0 else dot / denominator
+        return if (denominator <= MIN_ENERGY) Double.NaN else (dot / denominator).coerceIn(-1.0, 1.0)
     }
+
+    private const val MIN_ENERGY = 1e-12
+    private const val MIN_VARIATION = 1e-10
 }

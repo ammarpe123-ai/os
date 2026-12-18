@@ -121,6 +121,8 @@ internal fun SubtitleStudioScreen(
 
     fun persist(updated: List<SubtitleCue>, message: String? = null) {
         val video = selectedVideo ?: return
+        error = null
+        notice = null
         if (updated.isEmpty()) {
             if (!store.deleteTranscript(video.uri)) {
                 error = "حذف نسخهٔ قبلی ناموفق بود؛ زیرنویس همچنان ذخیره‌شده است."
@@ -149,7 +151,7 @@ internal fun SubtitleStudioScreen(
         }
         cues = updated
         onChanged()
-        notice = message ?: "تغییرات ذخیره شد."
+        notice = message ?: "تغییرات در متن ذخیره‌شده ثبت شد."
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -392,7 +394,16 @@ internal fun SubtitleStudioScreen(
         }
         item {
             StudioCard {
-                VideoSelector(videos, selectedVideo, onSelectVideo)
+                VideoSelector(videos, selectedVideo, onSelect = { video ->
+                    editorIndex = null
+                    offsetMs = 0
+                    error = null
+                    notice = null
+                    textDraft = ""
+                    startDraft = ""
+                    endDraft = ""
+                    onSelectVideo(video)
+                })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OsStatusPill(
                         text = "${OsNumbers.count(cues.size)} دیالوگ",
@@ -479,7 +490,7 @@ internal fun SubtitleStudioScreen(
                                 if (shifted.isEmpty()) {
                                     error = "با این جابه‌جایی هیچ دیالوگ معتبری باقی نمی‌ماند."
                                 } else {
-                                    persist(shifted, "زمان‌بندی به اندازهٔ $offsetMs میلی‌ثانیه جابه‌جا شد.")
+                                    persist(shifted, "زمان‌بندی متن ذخیره‌شده به اندازهٔ $offsetMs میلی‌ثانیه جابه‌جا شد؛ برای اعمال در پخش، «ذخیره و اتصال» را بزن.")
                                     offsetMs = 0
                                 }
                             },
@@ -852,7 +863,9 @@ internal fun SubtitleStudioScreen(
                         Text("ذخیره و اتصال به همین ویدیو", color = OsPalette.textPrimary)
                     }
                     Text(
-                        "زیرنویس در حافظهٔ خصوصی برنامه ذخیره می‌شود و به همان هویت رسانه (URI) گره می‌خورد؛ پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
+                        "ویرایش‌های بالا فقط متن ذخیره‌شده در استودیو را تغییر می‌دهند و روی پخش جاری اثر ندارند. " +
+                            "با «ذخیره و اتصال»، فایل در حافظهٔ خصوصی برنامه ذخیره و به همین هویت رسانه (URI) گره می‌خورد؛ " +
+                            "پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )

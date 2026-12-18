@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsPalette
 import com.path.player.feature.player.HdrToneMappingPolicy
 import com.path.player.library.LibraryVideo
@@ -43,6 +45,7 @@ import com.path.player.plugin.PluginRegistry
 import com.path.player.plugin.PluginSandbox
 import com.path.player.services.TranscodeCapabilities
 import com.path.player.services.VideoTranscoder
+import com.path.player.studio.TranscodeCapability
 import com.path.player.studio.TranscodeRequest
 import com.path.player.studio.TranscodeVideoCodec
 import com.path.player.studio.VideoTranscript
@@ -65,6 +68,7 @@ import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -270,7 +274,10 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
     var warnings by remember { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val capability = remember { TranscodeCapabilities.probe() }
+    var capability by remember { mutableStateOf<TranscodeCapability?>(null) }
+    LaunchedEffect(Unit) {
+        capability = withContext(Dispatchers.IO) { TranscodeCapabilities.probe() }
+    }
     val presets = listOf(
         "H.264 • 720p" to (TranscodeVideoCodec.H264 to 1280),
         "H.264 • 1080p" to (TranscodeVideoCodec.H264 to 1920),
@@ -293,22 +300,26 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
         progress = 0f
         activeJob = scope.launch {
             var temp: File? = null
+            var partialOutput: Uri? = null
             try {
                 val tempFile = File(context.cacheDir, "transcode-${System.currentTimeMillis()}.mp4")
                 temp = tempFile
+                CacheLeaseRegistry.acquire(tempFile)
                 val transcoded = VideoTranscoder.transcode(
                     context = context,
                     source = Uri.parse(target.uri),
                     request = request,
                     output = tempFile,
-                    capability = capability,
+                    capability = capability ?: error("بررسی رمزگذار دستگاه هنوز تمام نشده است."),
                     onProgress = { progress = it }
                 )
+                partialOutput = outputUri
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(outputUri)?.use { out ->
                         tempFile.inputStream().use { it.copyTo(out) }
                     } ?: throw IllegalStateException("نوشتن فایل خروجی ممکن نشد.")
                 }
+                partialOutput = null
                 result = "خروجی ساخته شد: ${transcoded.width}×${transcoded.height}، " +
                     "${transcoded.sizeBytes / 1024 / 1024} مگابایت، کدک ${transcoded.videoMime}، " +
                     "نرخ بیت درخواستی ${transcoded.requestedVideoBitrateKbps} کیلوبیت/ثانیه"
@@ -319,7 +330,15 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
             } catch (failure: Exception) {
                 error = failure.message ?: "تبدیل ویدیو ناموفق بود."
             } finally {
-                temp?.delete()
+                partialOutput?.let { uri ->
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching { context.contentResolver.delete(uri, null, null) }
+                    }
+                }
+                temp?.let { file ->
+                    CacheLeaseRegistry.release(file)
+                    withContext(NonCancellable + Dispatchers.IO) { file.delete() }
+                }
                 running = false
                 activeJob = null
             }
@@ -339,35 +358,50 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
             onClick = {
                 if (running || choosingOutput || activeJob?.isActive == true) return@Button
                 val target = video ?: run { error = "ابتدا یک ویدیو انتخاب کن."; return@Button }
-                val (codec, longEdge) = presets[presetIndex].second
-                val meta = readMetadata(context, Uri.parse(target.uri))
-                if (meta == null) { error = "فرادادهٔ ویدیو قابل خواندن نبود."; return@Button }
-                val request = runCatching {
-                    TranscodeRequest(
-                        sourceDurationMs = meta.durationMs,
-                        sourceWidth = meta.width,
-                        sourceHeight = meta.height,
-                        videoCodec = codec,
-                        targetLongEdge = longEdge
-                    )
-                }.getOrElse { error = it.message; return@Button }
-                if (!capability.isSupported(request)) {
-                    error = "این دستگاه رمزگذار ${codec.label} را ارائه نمی‌دهد."
+                val activeCapability = capability ?: run {
+                    error = "بررسی رمزگذار دستگاه هنوز تمام نشده است."
                     return@Button
                 }
-                pendingVideo = target; pendingRequest = request
-                choosingOutput = true
-                progress = 0f
-                result = null
-                warnings = emptyList()
-                error = null
-                runCatching {
-                    createDocument.launch("${target.displayName.substringBeforeLast('.')}-${codec.extension}.mp4")
-                }.onFailure {
-                    choosingOutput = false
-                    pendingVideo = null
-                    pendingRequest = null
-                    error = it.message ?: "انتخاب مقصد خروجی ممکن نشد."
+                val (codec, longEdge) = presets[presetIndex].second
+                scope.launch {
+                    val meta = withContext(Dispatchers.IO) {
+                        readMetadata(context, Uri.parse(target.uri))
+                    }
+                    if (meta == null) {
+                        error = "فرادادهٔ ویدیو قابل خواندن نبود."
+                        return@launch
+                    }
+                    val request = runCatching {
+                        TranscodeRequest(
+                            sourceDurationMs = meta.durationMs,
+                            sourceWidth = meta.width,
+                            sourceHeight = meta.height,
+                            videoCodec = codec,
+                            targetLongEdge = longEdge
+                        )
+                    }.getOrElse {
+                        error = it.message
+                        return@launch
+                    }
+                    if (!activeCapability.isSupported(request)) {
+                        error = "این دستگاه رمزگذار ${codec.label} را ارائه نمی‌دهد."
+                        return@launch
+                    }
+                    pendingVideo = target
+                    pendingRequest = request
+                    choosingOutput = true
+                    progress = 0f
+                    result = null
+                    warnings = emptyList()
+                    error = null
+                    runCatching {
+                        createDocument.launch("${target.displayName.substringBeforeLast('.')}-${codec.extension}.mp4")
+                    }.onFailure {
+                        choosingOutput = false
+                        pendingVideo = null
+                        pendingRequest = null
+                        error = it.message ?: "انتخاب مقصد خروجی ممکن نشد."
+                    }
                 }
             },
             enabled = !running && !choosingOutput,
@@ -395,7 +429,10 @@ private fun TranscodeCard(context: Context, video: LibraryVideo?) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("لغو تبدیل", color = OsPalette.textPrimary) }
         }
-        Text("رمزگذارهای این دستگاه: ${capability.videoCodecs.joinToString { it.label }}", color = OsPalette.textMuted)
+        Text(
+            "رمزگذارهای این دستگاه: ${capability?.videoCodecs?.joinToString { it.label } ?: "در حال بررسی…"}",
+            color = OsPalette.textMuted
+        )
         result?.let { Text(it, color = OsPalette.success) }
         warnings.forEach { Text(it, color = OsPalette.textMuted) }
         error?.let { Text(it, color = OsPalette.error) }
@@ -575,12 +612,20 @@ private fun PluginCard(context: Context) {
     val registry = remember(trustedKeys) {
         PluginRegistry(File(context.filesDir, "os_plugins/registry.json"), trustedKeys)
     }
-    var plugins by remember(registry) { mutableStateOf(registry.installed()) }
-    var loadError by remember(registry) { mutableStateOf(registry.loadError()) }
+    var plugins by remember(registry) { mutableStateOf(emptyList<InstalledPlugin>()) }
+    var loadError by remember(registry) { mutableStateOf<String?>(null) }
+    var registryUnreadable by remember(registry) { mutableStateOf(false) }
     fun refresh() {
-        plugins = registry.installed()
-        loadError = registry.loadError()
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                Triple(registry.installed(), registry.loadError(), registry.isRegistryUnreadable())
+            }
+            plugins = loaded.first
+            loadError = loaded.second
+            registryUnreadable = loaded.third
+        }
     }
+    LaunchedEffect(registry) { refresh() }
 
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -646,16 +691,38 @@ private fun PluginCard(context: Context) {
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedButton(onClick = {
-                    registry.setEnabled(plugin.manifest.id, !plugin.isEnabled)
-                    refresh()
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            registry.setEnabled(plugin.manifest.id, !plugin.isEnabled)
+                        }
+                        refresh()
+                    }
                 }) { Text(if (plugin.isEnabled) "غیرفعال" else "فعال", color = OsPalette.textPrimary) }
-                OutlinedButton(onClick = { registry.remove(plugin.manifest.id); refresh() }) {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { registry.remove(plugin.manifest.id) }
+                        refresh()
+                    }
+                }) {
                     Text("حذف", color = OsPalette.error)
                 }
             }
         }
         message?.let { Text(it, color = OsPalette.textMuted) }
         loadError?.let { Text("فهرست افزونه‌ها خوانده نشد: $it", color = OsPalette.error) }
+        if (registryUnreadable) {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    val backup = withContext(Dispatchers.IO) { registry.recoverCorruptRegistry() }
+                    message = if (backup != null) {
+                        "فایل خراب به ${backup.name} منتقل شد؛ از آن نسخه می‌توانی بازیابی کنی."
+                    } else {
+                        "انتقال فایل خراب ناموفق بود؛ هیچ داده‌ای حذف نشد."
+                    }
+                    refresh()
+                }
+            }) { Text("پشتیبان‌گیری از فایل خراب و شروع دوباره", color = OsPalette.textPrimary) }
+        }
         Text(
             "اجرای افزونه فقط به قواعد جایگزینی محدود است؛ کد دلخواه اجرا نمی‌شود " +
                 "(${PluginSandbox.MAX_INPUT_CHARS} نویسه سقف ورودی). " +
@@ -668,6 +735,7 @@ private fun PluginCard(context: Context) {
 @OptIn(UnstableApi::class)
 @Composable
 private fun HdrStatusCard(context: Context, video: LibraryVideo?) {
+    val scope = rememberCoroutineScope()
     var decision by remember(video) { mutableStateOf<String?>(null) }
     OsSectionCard(
         title = "نگاشت تن HDR",
@@ -676,19 +744,25 @@ private fun HdrStatusCard(context: Context, video: LibraryVideo?) {
         Button(onClick = {
             val target = video ?: run { decision = "ابتدا یک ویدیو انتخاب کن."; return@Button }
             val uri = Uri.parse(target.uri)
-            val isHdr = runCatching { VideoTranscoder.isHdrSource(context, uri) }.getOrDefault(false)
-            val displayHdr = runCatching {
-                val manager = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
-                val display = manager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
-            }.getOrDefault(false)
-            val result = HdrToneMappingPolicy.decide(
-                sourceIsHdr = isHdr,
-                displayHdrSupported = displayHdr,
-                apiLevel = android.os.Build.VERSION.SDK_INT,
-                codecToneMapSupported = false
-            )
-            decision = "${result.strategy.label}\n${result.reason}"
+            scope.launch {
+                val (isHdr, displayHdr) = withContext(Dispatchers.IO) {
+                    val sourceHdr = runCatching { VideoTranscoder.isHdrSource(context, uri) }
+                        .getOrDefault(false)
+                    val displaySupportsHdr = runCatching {
+                        val manager = context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+                        val display = manager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                        display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
+                    }.getOrDefault(false)
+                    sourceHdr to displaySupportsHdr
+                }
+                val result = HdrToneMappingPolicy.decide(
+                    sourceIsHdr = isHdr,
+                    displayHdrSupported = displayHdr,
+                    apiLevel = android.os.Build.VERSION.SDK_INT,
+                    codecToneMapSupported = false
+                )
+                decision = "${result.strategy.label}\n${result.reason}"
+            }
         }, colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)) {
             Text("بررسی وضعیت HDR")
         }

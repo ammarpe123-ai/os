@@ -57,6 +57,41 @@ class AsrCoreTest {
 
 
     @Test
+    fun `resume overlap dedupes every re-recognized word not just the last`() {
+        val words = mutableListOf(
+            AsrWord("hello", 0L, 500L),
+            AsrWord("world", 500L, 1_000L)
+        )
+
+        assertFalse(AsrWordTimeline.append(words, AsrWord("hello", 0L, 500L), 0L, 100))
+        assertFalse(AsrWordTimeline.append(words, AsrWord("world", 500L, 1_000L), 0L, 100))
+        assertTrue(AsrWordTimeline.append(words, AsrWord("again", 1_000L, 1_400L), 0L, 100))
+
+        assertEquals(listOf("hello", "world", "again"), words.map { it.text })
+    }
+
+    @Test
+    fun `legitimate adjacent repeat is preserved`() {
+        val words = mutableListOf(AsrWord("hello", 0L, 500L))
+
+        assertTrue(AsrWordTimeline.append(words, AsrWord("hello", 500L, 900L), 0L, 100))
+
+        assertEquals(listOf("hello", "hello"), words.map { it.text })
+        assertEquals(500L, words[1].startMs)
+    }
+
+    @Test
+    fun `fully covered duplicate of an earlier word is skipped`() {
+        val words = mutableListOf(
+            AsrWord("one", 0L, 300L),
+            AsrWord("two", 300L, 700L)
+        )
+
+        assertFalse(AsrWordTimeline.append(words, AsrWord("one", 0L, 300L), 0L, 100))
+        assertEquals(2, words.size)
+    }
+
+    @Test
     fun `vosk result parser keeps timed words and drops unknown tokens`() {
         val json = """
             {"result":[
@@ -381,4 +416,27 @@ class AsrCoreTest {
         directory.mkdirs()
         return directory
     }
+    @Test
+    fun `shifted re-emission with the same word is deduplicated`() {
+        val words = mutableListOf(AsrWord("hello", 500L, 1_000L))
+
+        assertFalse(AsrWordTimeline.append(words, AsrWord("hello", 450L, 950L), 0L, 100))
+
+        assertEquals(1, words.size)
+    }
+
+    @Test
+    fun `overlap longer than the old scan window is still deduplicated`() {
+        val words = mutableListOf<AsrWord>()
+        repeat(300) { index ->
+            words += AsrWord("word$index", index * 100L, index * 100L + 90L)
+        }
+
+        repeat(300) { index ->
+            assertFalse(AsrWordTimeline.append(words, AsrWord("word$index", index * 100L, index * 100L + 90L), 0L, 1_000))
+        }
+
+        assertEquals(300, words.size)
+    }
+
 }

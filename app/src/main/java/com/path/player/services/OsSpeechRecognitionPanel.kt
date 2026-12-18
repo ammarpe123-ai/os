@@ -1,6 +1,7 @@
 package com.path.player.services
 
 import android.net.Uri
+import com.path.player.core.io.CacheLeaseRegistry
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -179,7 +180,10 @@ fun OsSpeechRecognitionPanel(
                                 val subtitleCues = cues.map { com.path.player.subtitles.SubtitleCue(it.startMs, it.endMs, it.text) }
                                 "os-transcript.srt" to SrtWriter.write(subtitleCues).toByteArray(Charsets.UTF_8) to cues.size
                                 } finally {
-                                    extractedFile?.delete()
+                                    extractedFile?.let { file ->
+                                        CacheLeaseRegistry.release(file)
+                                        file.delete()
+                                    }
                                 }
                             }
                             generated = result.first.first to result.first.second

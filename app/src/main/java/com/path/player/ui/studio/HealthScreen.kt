@@ -24,6 +24,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.path.player.core.io.CacheCleanupPolicy
+import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
@@ -180,17 +182,26 @@ internal fun HealthScreen(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("پاک‌کردن کش؟") },
-            text = { Text("فایل‌های موقت پخش و زیرنویس جابه‌جاشده حذف می‌شوند. دادهٔ دائمی استودیو حذف نمی‌شود.") },
+            text = { Text("فقط فایل‌های موقت کهنهٔ خود برنامه حذف می‌شوند. تبدیل، برش یا خروجی در حال اجرا و فایل‌های ناشناخته دست نمی‌خورند. دادهٔ دائمی استودیو حذف نمی‌شود.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
                     busy = true
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                        val removed = withContext(Dispatchers.IO) {
+                            val eligible = CacheCleanupPolicy.eligibleFiles(
+                                root = context.cacheDir,
+                                activePaths = CacheLeaseRegistry.activePaths(),
+                                nowMs = System.currentTimeMillis()
+                            )
+                            eligible.count { it.delete() }
                         }
                         busy = false
-                        notice = "کش پاک شد."
+                        notice = if (removed > 0) {
+                            "کش پاک شد: $removed فایل موقت کهنه حذف شد."
+                        } else {
+                            "فایل موقت کهنه‌ای برای پاک‌کردن نبود؛ عملیات در حال اجرا حفظ شد."
+                        }
                         refreshSizes()
                     }
                 }) { Text("پاک کن", color = OsPalette.error) }

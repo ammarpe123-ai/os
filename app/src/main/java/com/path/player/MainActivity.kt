@@ -105,6 +105,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -147,6 +148,7 @@ import ir.masir.os.core.common.OsResult
 import ir.masir.os.core.playback.PlaybackCommand
 import ir.masir.os.core.library.MediaLibraryRepository as CoreMediaLibraryRepository
 import com.path.player.feature.player.AttachedSubtitleMatcher
+import com.path.player.feature.player.PipAspectRatioPolicy
 import com.path.player.feature.player.PlaybackErrorClassifier
 import com.path.player.feature.player.SubtitleTrackIdentity
 import com.path.player.feature.player.TrackOption
@@ -187,7 +189,11 @@ import com.path.player.library.MediaLibraryReconciler
 import com.path.player.library.MediaLibraryIndex
 import com.path.player.library.MediaFileAvailability
 import com.path.player.library.MediaFileAvailabilityProbe
+import com.path.player.library.MediaScanCompletenessPolicy
+import com.path.player.library.MediaScanDisposition
 import com.path.player.library.MediaStoreSyncPolicy
+import com.path.player.library.MediaStoreSyncPlan
+import com.path.player.library.MediaStoreVolumeToken
 import com.path.player.library.MediaStorageEvent
 import com.path.player.library.MediaStorageLifecycleReceiver
 import com.path.player.library.MediaPreviewExtractor
@@ -196,6 +202,7 @@ import com.path.player.security.lock.AppLockPolicy
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.lock.AppLockStore
 import com.path.player.feature.player.PlaybackResumePolicy
+import com.path.player.feature.player.SubtitleOffsetApplyPolicy
 import com.path.player.feature.player.SubtitleAttachTargetPolicy
 import com.path.player.feature.player.PlaybackProfile
 import com.path.player.feature.player.PlaybackProfilePolicy
@@ -242,6 +249,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -250,6 +258,14 @@ import kotlinx.coroutines.withContext
  * Survives configuration changes but not process death. The saved lock state carries this
  * id, so a restored process starts locked instead of trusting a stale "unlocked" flag.
  */
+private data class ScanObservation(
+    val plan: MediaStoreSyncPlan,
+    val videos: List<LibraryVideo>?,
+    val tokens: List<MediaStoreVolumeToken>?,
+    val tokensAfterScan: List<MediaStoreVolumeToken>?,
+    val generation: Long
+)
+
 private object ProcessSession {
     val id: String = java.util.UUID.randomUUID().toString()
 }
@@ -275,18 +291,20 @@ private val VaultLockedStateSaver = listSaver<Boolean, Any>(
 private object PipController {
     var eligible = false
 
-    fun enter(activity: Activity) {
+    fun enter(activity: Activity, videoSize: VideoSize?) {
         runCatching {
+            val aspect = PipAspectRatioPolicy.aspect(
+                width = videoSize?.width ?: 0,
+                height = videoSize?.height ?: 0,
+                rotationDegrees = videoSize?.unappliedRotationDegrees ?: 0
+            )
             val builder = PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
+                .setAspectRatio(Rational(aspect.width, aspect.height))
             // Do not persist auto-enter: it would keep entering PiP after an app lock or
             // vault gate is enabled. `onUserLeaveHint` makes the eligibility decision each time.
             val decor = activity.window.decorView
-            val width = decor.width
-            if (width > 0) {
-                val height = width * 9 / 16
-                val top = ((decor.height - height) / 2).coerceAtLeast(0)
-                builder.setSourceRectHint(Rect(0, top, width, top + height))
+            PipAspectRatioPolicy.sourceRect(decor.width, decor.height, aspect)?.let { rect ->
+                builder.setSourceRectHint(Rect(rect.left, rect.top, rect.right, rect.bottom))
             }
             activity.enterPictureInPictureMode(builder.build())
         }
@@ -304,18 +322,19 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(newBase.createConfigurationContext(configuration))
     }
 
-    private var incomingMedia by mutableStateOf<Pair<Uri, Long>?>(null)
+    private var incomingMedia by mutableStateOf<Pair<List<Uri>, Long>?>(null)
     private var inPipMode by mutableStateOf(false)
     // Compose owns the active media state; onUserLeaveHint runs outside composition, so it
     // needs a small mirror to keep vault playback out of picture-in-picture.
     @Volatile private var activeMediaUriForPip: Uri? = null
+    @Volatile private var activeVideoSizeForPip: VideoSize? = null
     private val appContainer: OsAppContainer
         get() = (application as OsApplication).container
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (PipController.eligible && !MediaIdentity.isVault(activeMediaUriForPip?.toString().orEmpty())) {
-            PipController.enter(this)
+            PipController.enter(this, activeVideoSizeForPip)
         }
     }
 
@@ -329,9 +348,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incomingMedia = extractMediaUri(intent)?.let { uri ->
-            persistReadPermission(intent, uri)
-            uri to System.nanoTime()
+        incomingMedia = extractMediaUris(intent)?.let { uris ->
+            uris.forEach { persistReadPermission(intent, it) }
+            uris to System.nanoTime()
         }
         // A restore interrupted by process death leaves a durable pre-restore snapshot.
         // Recover it before any screen reads the stores so the user never sees a mix of
@@ -347,7 +366,14 @@ class MainActivity : ComponentActivity() {
                 appContainer.mediaLibraryRepository,
                 appContainer.coreMediaLibraryRepository,
                 inPipMode,
-                onActiveMediaChanged = { activeMediaUriForPip = it }
+                onActiveMediaChanged = { uri ->
+                    if (uri?.toString() != activeMediaUriForPip?.toString()) {
+                        // Do not reuse the previous video's ratio while the new one is loading.
+                        activeVideoSizeForPip = null
+                    }
+                    activeMediaUriForPip = uri
+                },
+                onVideoSizeChanged = { activeVideoSizeForPip = it }
             )
         }
     }
@@ -355,45 +381,56 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingMedia = extractMediaUri(intent)?.let { uri ->
-            persistReadPermission(intent, uri)
-            uri to System.nanoTime()
+        incomingMedia = extractMediaUris(intent)?.let { uris ->
+            uris.forEach { persistReadPermission(intent, it) }
+            uris to System.nanoTime()
         }
     }
 
-    private fun extractMediaUri(intent: Intent?): Uri? {
+    private fun extractMediaUris(intent: Intent?): List<Uri>? {
         intent ?: return null
-        val shared: Uri? = extractSharedUri(intent)
-        val clip = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-        val resolved = MediaIntentResolver.resolve(
+        // A third-party intent is untrusted input. A malformed extra must not crash startup;
+        // valid entries around it are still resolved.
+        val streams = runCatching { extractSharedUris(intent) }.getOrDefault(emptyList())
+        val clipUris = runCatching {
+            intent.clipData?.let { clip ->
+                (0 until clip.itemCount).mapNotNull { index ->
+                    clip.getItemAt(index).uri?.toString()
+                }
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+        val resolved = MediaIntentResolver.resolveAll(
             MediaIntentPayload(
                 action = intent.action,
                 dataUri = intent.dataString,
-                streamUri = shared?.toString(),
-                clipDataUri = clip?.toString(),
-                text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                streamUri = streams.firstOrNull()?.toString(),
+                clipDataUri = clipUris.firstOrNull(),
+                text = intent.getStringExtra(Intent.EXTRA_TEXT),
+                streamUris = streams.map(Uri::toString) + clipUris
             )
-        ) ?: return null
-        return runCatching { Uri.parse(resolved) }.getOrNull()
-            ?.takeIf(::isIncomingMediaPlayable)
+        )
+        val playable = resolved.mapNotNull { value ->
+            runCatching { Uri.parse(value) }.getOrNull()?.takeIf(::isIncomingMediaPlayable)
+        }.distinct()
+        return playable.takeIf { it.isNotEmpty() }
     }
 
-    private fun extractSharedUri(intent: Intent): Uri? {
+    private fun extractSharedUris(intent: Intent): List<Uri> {
         if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                    ?.firstOrNull()
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             } else {
                 @Suppress("DEPRECATION")
-                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.firstOrNull()
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
             }
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val single = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(Intent.EXTRA_STREAM)
         }
+        return listOfNotNull(single)
     }
 
     private fun isIncomingMediaPlayable(uri: Uri): Boolean {
@@ -427,11 +464,12 @@ class MainActivity : ComponentActivity() {
 @OptIn(UnstableApi::class)
 @Composable
 private fun OsPlayerApp(
-    incomingMedia: Pair<Uri, Long>?,
+    incomingMedia: Pair<List<Uri>, Long>?,
     libraryRepository: MediaLibraryRepository,
     coreLibraryRepository: CoreMediaLibraryRepository,
     inPipMode: Boolean,
-    onActiveMediaChanged: (Uri?) -> Unit = {}
+    onActiveMediaChanged: (Uri?) -> Unit = {},
+    onVideoSizeChanged: (VideoSize) -> Unit = {}
 ) {
     val context = LocalContext.current
     val appearancePreferences = remember {
@@ -614,6 +652,8 @@ private fun OsPlayerApp(
     }
     var subtitleOffsetMs by remember { mutableStateOf(0) }
     var isApplyingSubtitleOffset by remember { mutableStateOf(false) }
+    var subtitleOffsetRequestId by remember { mutableStateOf(0L) }
+    var subtitleOffsetJob by remember { mutableStateOf<Job?>(null) }
     val subtitleAppearancePreferences = remember {
         context.getSharedPreferences("os_subtitle_appearance", Context.MODE_PRIVATE)
     }
@@ -816,6 +856,7 @@ private fun OsPlayerApp(
     var isDeviceScanning by remember { mutableStateOf(false) }
     var deviceScanCompleted by remember { mutableStateOf(false) }
     var deviceScanError by remember { mutableStateOf<String?>(null) }
+    var emptyFullScanConfirmations by remember { mutableStateOf(0) }
     var storageLifecycleStatus by remember { mutableStateOf<String?>(null) }
     val deviceScanGate = remember { MediaFolderScanGate() }
     var deviceScanJob by remember { mutableStateOf<Job?>(null) }
@@ -1514,6 +1555,15 @@ private fun OsPlayerApp(
             playbackErrorCode = null
             queueLimitNoticeVisible = shouldShowQueueLimitNotice
             recoveryAttemptsForCurrentMedia = 0
+            if (currentMediaUri != null &&
+                !MediaIdentity.same(currentMediaUri.toString(), mediaUri.toString())
+            ) {
+                // A subtitle-offset write for the outgoing media must not resume it later.
+                subtitleOffsetRequestId += 1
+                subtitleOffsetJob?.cancel()
+                subtitleOffsetJob = null
+                isApplyingSubtitleOffset = false
+            }
             activeMedia = nextActiveMedia
             onActiveMediaChanged(mediaUri)
             // A vault item that finishes preflight after backgrounding must stay paused and
@@ -1659,14 +1709,17 @@ private fun OsPlayerApp(
     fun applySubtitleOffset() {
         val mediaUri = currentMediaUri ?: return
         val sourceUri = selectedSubtitleUri ?: return
+        val sourceDescriptor = selectedSubtitleSource
         val offsetMs = subtitleOffsetMs.toLong()
-        val resumePosition = player.currentPosition
+        val requestId = subtitleOffsetRequestId + 1
+        subtitleOffsetRequestId = requestId
+        subtitleOffsetJob?.cancel()
         isApplyingSubtitleOffset = true
         playbackError = null
-        coroutineScope.launch {
-            val result = try {
-                Result.success(withContext(Dispatchers.IO) {
-                    val format = selectedSubtitleSource?.format ?: when (sourceUri.lastPathSegment?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)) {
+        subtitleOffsetJob = coroutineScope.launch {
+            try {
+                val attached = withContext(Dispatchers.IO) {
+                    val format = sourceDescriptor?.format ?: when (sourceUri.lastPathSegment?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)) {
                         "srt" -> SubtitleFormat.SRT
                         "vtt" -> SubtitleFormat.WEBVTT
                         else -> throw IllegalArgumentException("تنظیم زمان فقط برای زیرنویس‌های SRT و VTT فعال است.")
@@ -1690,39 +1743,54 @@ private fun OsPlayerApp(
                         format = format,
                         displayName = "زیرنویس با هماهنگی زمان"
                     )
-                })
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Result.failure(error)
-            }
-            result.onSuccess { attached ->
+                }
+                currentCoroutineContext().ensureActive()
+                // The write is only usable for the exact media/subtitle pair the user saw.
+                // Switching either one while the IO ran must not restart the old video or
+                // overwrite the new queue.
+                val stillCurrent = SubtitleOffsetApplyPolicy.isStillCurrent(
+                    requestId = requestId,
+                    currentRequestId = subtitleOffsetRequestId,
+                    requestedMediaUri = mediaUri.toString(),
+                    currentMediaUri = currentMediaUri?.toString(),
+                    requestedSubtitleUri = sourceUri.toString(),
+                    currentSubtitleUri = selectedSubtitleUri?.toString()
+                )
+                if (!stillCurrent) return@launch
                 clearSubtitlesDisabledPreference(mediaUri.toString())
                 subtitleDelayPreferences.edit()
                     .putInt(
                         SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), attached.toUri().toString()),
-                        subtitleOffsetMs
+                        offsetMs.toInt()
                     )
                     .putInt(
                         SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), sourceUri.toString()),
-                        subtitleOffsetMs
+                        offsetMs.toInt()
                     )
                     .apply()
                 startPlayback(
                     mediaUri = mediaUri,
                     subtitleUri = attached.toUri(),
                     description = sourceDescription,
-                    resumeAtMs = resumePosition,
+                    resumeAtMs = player.currentPosition,
                     subtitleSource = attached.descriptor(),
                     queuedMediaUris = remainingQueueUris(),
                     attachStoredSubtitle = false,
                     startPlaying = player.playWhenReady,
                     forceSubtitleVisible = true
                 )
-            }.onFailure { error ->
-                playbackError = error.message ?: "اعمال زمان‌بندی زیرنویس ناموفق بود."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (requestId == subtitleOffsetRequestId) {
+                    playbackError = error.message ?: "اعمال زمان‌بندی زیرنویس ناموفق بود."
+                }
+            } finally {
+                if (requestId == subtitleOffsetRequestId) {
+                    isApplyingSubtitleOffset = false
+                    subtitleOffsetJob = null
+                }
             }
-            isApplyingSubtitleOffset = false
         }
     }
 
@@ -1798,6 +1866,7 @@ private fun OsPlayerApp(
             deviceScanError = null
             try {
                 val sync = withContext(Dispatchers.IO) {
+                    val generation = deviceLibraryIndex.beginScanGeneration()
                     val tokens = MediaStoreSyncPolicy.capture(context.applicationContext)
                     val previousTokens = deviceLibraryIndex.loadVolumeTokens()
                     val plan = MediaStoreSyncPolicy.plan(
@@ -1809,7 +1878,10 @@ private fun OsPlayerApp(
                             scanJob?.isActive != false
                         }
                     }
-                    Triple(plan, videos, tokens)
+                    // Re-capture after the query. Committing a baseline captured before a long
+                    // scan could mark a token as synced even though MediaStore changed meanwhile.
+                    val tokensAfterScan = MediaStoreSyncPolicy.capture(context.applicationContext)
+                    ScanObservation(plan, videos, tokens, tokensAfterScan, generation)
                 }
                 val currentScope = currentDeviceMediaAccessScope()
                 // Both the scope at query start and at completion matter. A PARTIAL -> FULL
@@ -1818,43 +1890,71 @@ private fun OsPlayerApp(
                 val effectiveScope = MediaLibraryReconciler.resolveAccessScope(
                     initialScope = initialScope,
                     currentScope = currentScope,
-                    volumeTopologyChanged = sync.first.volumeTopologyChanged
+                    volumeTopologyChanged = sync.plan.volumeTopologyChanged
                 )
                 if (deviceScanGate.isCurrent(requestId)) {
                     if (currentScope == MediaAccessScope.UNAVAILABLE) {
                         deviceScanCompleted = false
                         deviceScanError = "دسترسی هنگام اسکن تغییر کرد؛ نتایج قبلی حفظ شدند."
-                    } else if (sync.second == null && effectiveScope == MediaAccessScope.FULL) {
+                    } else if (sync.videos == null && effectiveScope == MediaAccessScope.FULL) {
                         deviceScanCompleted = true
                         deviceScanError = "کتابخانه به‌روز است؛ تغییری در فهرست رسانه‌ها ثبت نشده."
                     } else {
                         val safeScope = effectiveScope
+                        val discovered = sync.videos.orEmpty()
+                        val nextEmptyConfirmations = if (
+                            safeScope == MediaAccessScope.FULL && discovered.isEmpty()
+                        ) {
+                            emptyFullScanConfirmations + 1
+                        } else {
+                            0
+                        }
+                        val disposition = MediaScanCompletenessPolicy.evaluate(
+                            discoveredCount = discovered.size,
+                            previousCount = deviceVideos.size,
+                            accessScope = safeScope,
+                            consecutiveEmptyFullScans = nextEmptyConfirmations
+                        )
+                        if (disposition == MediaScanDisposition.PRESERVE_UNCONFIRMED_EMPTY) {
+                            emptyFullScanConfirmations = nextEmptyConfirmations
+                            deviceScanCompleted = false
+                            deviceScanError = "نتیجهٔ اسکن خالی بود؛ برای جلوگیری از حذف اشتباه، فهرست قبلی حفظ شد. یک اسکن دیگر انجام بده."
+                            return@launch
+                        }
+                        emptyFullScanConfirmations = nextEmptyConfirmations
                         val reconciled = MediaLibraryReconciler.reconcile(
                             previous = deviceVideos,
-                            discovered = sync.second.orEmpty(),
+                            discovered = discovered,
                             accessScope = safeScope
                         )
-                        val fullSyncTokens = sync.third
-                        withContext(Dispatchers.IO) {
-                            deviceLibraryIndex.persistSnapshot(reconciled, safeScope)
-                            MediaStoreSyncPolicy.commit(
-                                capturedTokens = fullSyncTokens,
-                                tokenCaptureSupported = MediaStoreSyncPolicy.supportsVolumeTokens(),
-                                currentAccessScope = currentScope,
-                                effectiveAccessScope = safeScope
-                            )?.let { commit ->
-                                deviceLibraryIndex.persistFullSyncTokens(
-                                    commit.tokens,
-                                    fullSnapshotAuthoritative = commit.fullSnapshotAuthoritative
-                                )
-                            }
+                        val tokensCurrent = !MediaStoreSyncPolicy.supportsVolumeTokens() ||
+                            MediaStoreSyncPolicy.sameBaseline(sync.tokens, sync.tokensAfterScan)
+                        val commit = MediaStoreSyncPolicy.commit(
+                            capturedTokens = if (tokensCurrent) sync.tokens else null,
+                            tokenCaptureSupported = MediaStoreSyncPolicy.supportsVolumeTokens(),
+                            currentAccessScope = currentScope,
+                            effectiveAccessScope = safeScope
+                        )
+                        val applied = withContext(Dispatchers.IO) {
+                            deviceLibraryIndex.persistScanResult(
+                                videos = reconciled,
+                                accessScope = safeScope,
+                                generation = sync.generation,
+                                tokens = commit?.tokens,
+                                fullSnapshotAuthoritative = commit?.fullSnapshotAuthoritative ?: false
+                            )
                         }
-                        deviceVideos = reconciled
-                        deviceScanCompleted = true
-                        deviceScanError = when {
-                            safeScope == MediaAccessScope.PARTIAL -> "دسترسی محدود است؛ موارد خارج از انتخاب فعلی حذف نشده‌اند."
-                            sync.first.volumeTopologyChanged -> "وضعیت حافظه‌ها تغییر کرده؛ فایل‌های حافظهٔ جداشده برای جلوگیری از حذف اشتباه حفظ شدند."
-                            else -> null
+                        if (applied) {
+                            deviceVideos = reconciled
+                            deviceScanCompleted = true
+                            deviceScanError = when {
+                                safeScope == MediaAccessScope.PARTIAL -> "دسترسی محدود است؛ موارد خارج از انتخاب فعلی حذف نشده‌اند."
+                                sync.plan.volumeTopologyChanged -> "وضعیت حافظه‌ها تغییر کرده؛ فایل‌های حافظهٔ جداشده برای جلوگیری از حذف اشتباه حفظ شدند."
+                                else -> null
+                            }
+                        } else {
+                            deviceScanCompleted = false
+                            deviceScanError = "یک اسکن جدیدتر زودتر ذخیره شد؛ نتیجهٔ این اسکن کنار گذاشته شد."
                         }
                     }
                 }
@@ -1954,11 +2054,18 @@ private fun OsPlayerApp(
         // Keep the intent pending while the whole app is locked; start it once the gate
         // opens instead of playing audio behind the lock screen.
         if (appLocked && appLock.gatesEntireApp) return@LaunchedEffect
+        val uris = incoming.first
+        val first = uris.firstOrNull() ?: return@LaunchedEffect
         consumedIncomingAt = incoming.second
-        keepReadPermission(incoming.first)
+        uris.forEach(::keepReadPermission)
         isPlayerOpen = true
         isFullscreen = true
-        startPlayback(incoming.first, null, "ویدیوی دریافتی")
+        startPlayback(
+            first,
+            null,
+            "ویدیوی دریافتی",
+            queuedMediaUris = uris.drop(1)
+        )
     }
 
     val videoPicker = rememberLauncherForActivityResult(
@@ -2600,6 +2707,7 @@ private fun OsPlayerApp(
             isInPictureInPicture = inPipMode,
             experienceMode = appearance.experienceMode,
             appLock = appLock,
+            onVideoSizeChanged = onVideoSizeChanged,
             onAppLockChange = ::updateAppLock,
             personalization = OsPersonalizationState(
                 playerBehavior = playerBehavior,
@@ -2846,7 +2954,9 @@ private fun OsPlayerApp(
                 onPictureInPicture = {
                     val blocked = appLocked || appLock.gatesEntireApp ||
                         (appLock.gatesVault && isVaultMedia)
-                    if (!blocked && !isVaultMedia) (context as? Activity)?.let(PipController::enter)
+                    if (!blocked && !isVaultMedia) {
+                        (context as? Activity)?.let { activity -> PipController.enter(activity, player.videoSize) }
+                    }
                 },
                 onCreateSubtitles = ::createSubtitlesForActiveMedia,
                 onSleepTimer = ::selectSleepTimer,

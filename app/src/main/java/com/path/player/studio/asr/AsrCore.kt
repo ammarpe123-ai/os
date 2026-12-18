@@ -78,17 +78,40 @@ object AsrWordTimeline {
         var end = (word.endMs + offsetMs).coerceAtLeast(start + 1L)
         val previous = target.lastOrNull()
         if (previous != null && start < previous.endMs) {
-            if (end <= previous.endMs) {
-                if (word.text.equals(previous.text, ignoreCase = true)) return false
-                start = previous.endMs
-                end = start + MIN_WORD_DURATION_MS
-            } else {
-                start = previous.endMs
-                if (end <= start) end = start + MIN_WORD_DURATION_MS
+            // A resume seeks back into already recognized audio and can re-emit several
+            // words. Check every timeline-overlapping word, not only the last one, so the
+            // second and later overlap words are not appended as duplicates.
+            var index = firstOverlappingIndex(target, start)
+            while (index < target.size) {
+                val existing = target[index]
+                if (existing.startMs >= end) break
+                if (isOverlapDuplicate(existing, word.text, start, end)) return false
+                index++
             }
+            start = previous.endMs
+            if (end <= start) end = start + MIN_WORD_DURATION_MS
         }
         target += word.copy(startMs = start, endMs = end)
         return true
+    }
+
+    /** First word whose end is after [start]; words are appended in nondecreasing time order. */
+    private fun firstOverlappingIndex(target: List<AsrWord>, start: Long): Int {
+        var low = 0
+        var high = target.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (target[middle].endMs <= start) low = middle + 1 else high = middle
+        }
+        return low
+    }
+
+    private fun isOverlapDuplicate(existing: AsrWord, text: String, start: Long, end: Long): Boolean {
+        if (!text.equals(existing.text, ignoreCase = true)) return false
+        val overlap = minOf(end, existing.endMs) - maxOf(start, existing.startMs)
+        if (overlap <= 0L) return false
+        val shorter = minOf(end - start, existing.endMs - existing.startMs).coerceAtLeast(1L)
+        return overlap * 2L >= shorter
     }
 }
 

@@ -6,6 +6,7 @@ import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -51,9 +52,6 @@ class MlKitTranslationProvider(
                     if (text.isEmpty()) {
                         throw IOException("دیالوگ ${index + 1} برای ترجمه خالی است.")
                     }
-                    if (text.length > MAX_CHARACTERS_PER_CUE) {
-                        throw IOException("دیالوگ ${index + 1} برای ترجمهٔ روی‌دستگاه بیش از حد بلند است.")
-                    }
                 }
                 val output = ArrayList<TranslatedCue>(request.cues.size)
                 val groups = BoundedSentenceBatcher.groups(
@@ -64,19 +62,26 @@ class MlKitTranslationProvider(
                 for (group in groups) {
                     if (group.size == 1) {
                         val index = group.single()
-                        output += translator.translateCue(request.cues[index], texts[index])
+                        output += translator.translateCueRecovering(request.cues[index], texts[index])
                         continue
                     }
                     val joined = group.joinToString(" ") { texts[it] }
-                    val translated = translator.translate(joined).awaitText().trim()
-                    if (translated.isBlank()) {
-                        throw IOException("ترجمهٔ یک جملهٔ کامل خالی برگشت؛ خروجی ناقص رد شد.")
+                    val parts = try {
+                        val translated = translator.translate(joined).awaitText().trim()
+                        if (translated.isBlank()) {
+                            null
+                        } else {
+                            BoundedSentenceBatcher.split(translated, group.map { texts[it].length })
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
                     }
-                    val parts = BoundedSentenceBatcher.split(translated, group.map { texts[it].length })
                     if (parts == null) {
-                        // Too few words to split safely: translate each cue on its own.
+                        // One group-level failure must not discard the other valid groups.
                         group.forEach { index ->
-                            output += translator.translateCue(request.cues[index], texts[index])
+                            output += translator.translateCueRecovering(request.cues[index], texts[index])
                         }
                     } else {
                         group.forEachIndexed { offset, index ->
@@ -91,6 +96,43 @@ class MlKitTranslationProvider(
                 translator.close()
             }
         }
+
+    private suspend fun Translator.translateCueRecovering(
+        cue: com.path.player.subtitles.SubtitleCue,
+        text: String
+    ): TranslatedCue {
+        val chunks = TranslationChunker.chunks(text, MAX_CHARACTERS_PER_CUE)
+        val translated = ArrayList<String>(chunks.size)
+        chunks.forEach { chunk ->
+            translated += translateChunkRecovering(cue, chunk, depth = 0)
+        }
+        return TranslatedCue(cue.startMs, cue.endMs, translated.joinToString(" ").trim())
+    }
+
+    /**
+     * A single over-long or malformed chunk must not discard the rest of the cue. Retry by
+     * splitting on a smaller text boundary before surfacing the failure.
+     */
+    private suspend fun Translator.translateChunkRecovering(
+        cue: com.path.player.subtitles.SubtitleCue,
+        chunk: String,
+        depth: Int
+    ): String {
+        return try {
+            translateCue(cue, chunk).text
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (depth >= MAX_CHUNK_SPLIT_DEPTH || chunk.length <= 1) throw failure
+            val smaller = TranslationChunker.chunks(chunk, (chunk.length + 1) / 2)
+            if (smaller.size <= 1) throw failure
+            val recovered = ArrayList<String>(smaller.size)
+            smaller.forEach { part ->
+                recovered += translateChunkRecovering(cue, part, depth + 1)
+            }
+            recovered.joinToString(" ").trim()
+        }
+    }
 
     private suspend fun Translator.translateCue(cue: com.path.player.subtitles.SubtitleCue, text: String): TranslatedCue {
         val translated = translate(text).awaitText().trim()
@@ -142,6 +184,7 @@ class MlKitTranslationProvider(
 
     companion object {
         private const val MAX_CHARACTERS_PER_CUE = 4_000
+        private const val MAX_CHUNK_SPLIT_DEPTH = 3
         private const val MAX_CONTEXT_CHARACTERS = 600
         private const val MAX_CONTEXT_CUES = 4
 

@@ -1,7 +1,9 @@
 package com.path.player.plugin
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -148,7 +150,7 @@ class PluginRegistryTest {
     }
 
     @Test
-    fun `a stored invalid signature is reported and preserved on mutation`() {
+    fun `a stored invalid signature is quarantined but can be removed`() {
         val file = File.createTempFile("plugins", ".json")
         try {
             val keyPair = testKeyPair()
@@ -165,12 +167,85 @@ class PluginRegistryTest {
             val tampered = PluginRegistry(file, setOf(publicKey))
             assertTrue(tampered.installed().isEmpty())
             assertNotNull(tampered.loadError())
-            assertThrows(IOException::class.java) {
-                tampered.remove(installed.manifest.id)
-            }
-            assertEquals(tamperedText, file.readText())
+
+            assertTrue(tampered.remove(installed.manifest.id))
+            assertTrue(tampered.installed().isEmpty())
+            assertEquals("[]", file.readText())
         } finally {
             file.delete()
         }
     }
+
+    @Test
+    fun `one invalid record does not hide valid plugins and is preserved on mutation`() {
+        val file = File.createTempFile("plugins", ".json")
+        try {
+            val keyPair = testKeyPair()
+            val publicKey = PluginSignature.encode(keyPair.public)
+            val registry = PluginRegistry(file, setOf(publicKey))
+            val valid = registry.install(
+                manifestBytes("com.path.valid"),
+                PluginSignature.sign(manifestBytes("com.path.valid"), keyPair.private),
+                publicKey
+            )
+            val invalid = registry.install(
+                manifestBytes("com.path.invalid"),
+                PluginSignature.sign(manifestBytes("com.path.invalid"), keyPair.private),
+                publicKey
+            )
+            val original = file.readText()
+            file.writeText(original.replace(invalid.signatureBase64, "AAAA"))
+
+            val reopened = PluginRegistry(file, setOf(publicKey))
+            assertEquals(listOf(valid.manifest.id), reopened.installed().map { it.manifest.id })
+            assertNotNull(reopened.loadError())
+            assertTrue(reopened.setEnabled(valid.manifest.id, true))
+            assertTrue(File(file.path).readText().contains("com.path.invalid"))
+            assertTrue(reopened.enabled().map { it.manifest.id }.contains(valid.manifest.id))
+        } finally {
+            file.delete()
+        }
+    }
+    @Test
+    fun `an unreadable registry can be backed up explicitly and then reused`() {
+        val file = File.createTempFile("plugins", ".json")
+        try {
+            file.writeText("{not valid json")
+            val registry = PluginRegistry(file, emptySet())
+            assertTrue(registry.isRegistryUnreadable())
+
+            val backup = registry.recoverCorruptRegistry()
+
+            assertNotNull(backup)
+            assertEquals("{not valid json", backup!!.readText())
+            assertFalse(file.exists())
+            assertTrue(registry.installed().isEmpty())
+            assertFalse(registry.isRegistryUnreadable())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `a per-record invalid registry is not treated as an unreadable file`() {
+        val file = File.createTempFile("plugins", ".json")
+        try {
+            val keyPair = testKeyPair()
+            val publicKey = PluginSignature.encode(keyPair.public)
+            val registry = PluginRegistry(file, setOf(publicKey))
+            val installed = registry.install(
+                manifestBytes(),
+                PluginSignature.sign(manifestBytes(), keyPair.private),
+                publicKey
+            )
+            file.writeText(file.readText().replace(installed.signatureBase64, "AAAA"))
+
+            assertFalse(registry.isRegistryUnreadable())
+            assertNull(registry.recoverCorruptRegistry())
+            assertTrue(file.readText().contains("AAAA"))
+        } finally {
+            file.delete()
+        }
+    }
+
 }

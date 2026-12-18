@@ -30,10 +30,23 @@ class MediaLibraryIndexTest {
     private fun video(uri: String, name: String = uri, modified: Long = 1L) =
         LibraryVideo(uri, name, 512L, modified)
 
+    private fun persistFull(videos: List<LibraryVideo>) {
+        val generation = index.beginScanGeneration()
+        assertTrue(
+            index.persistScanResult(
+                videos = videos,
+                accessScope = MediaAccessScope.FULL,
+                generation = generation,
+                tokens = emptyList(),
+                fullSnapshotAuthoritative = true
+            )
+        )
+    }
+
     @Test
     fun fullSnapshotIsDurableAndReplacesPreviousRows() {
-        index.persistSnapshot(listOf(video("a"), video("b")), MediaAccessScope.FULL)
-        index.persistSnapshot(listOf(video("b", "updated", 2L)), MediaAccessScope.FULL)
+        persistFull(listOf(video("a"), video("b")))
+        persistFull(listOf(video("b", "updated", 2L)))
 
         val restored = MediaLibraryIndex(context).use { it.loadSnapshot() }
         assertEquals(listOf("b"), restored.map { it.uri })
@@ -42,8 +55,17 @@ class MediaLibraryIndexTest {
 
     @Test
     fun partialSnapshotUpsertsWithoutDeletingUnseenRows() {
-        index.persistSnapshot(listOf(video("hidden"), video("visible", "old")), MediaAccessScope.FULL)
-        index.persistSnapshot(listOf(video("visible", "new", 3L), video("added")), MediaAccessScope.PARTIAL)
+        persistFull(listOf(video("hidden"), video("visible", "old")))
+        val generation = index.beginScanGeneration()
+        assertTrue(
+            index.persistScanResult(
+                videos = listOf(video("visible", "new", 3L), video("added")),
+                accessScope = MediaAccessScope.PARTIAL,
+                generation = generation,
+                tokens = null,
+                fullSnapshotAuthoritative = false
+            )
+        )
 
         val restored = index.loadSnapshot()
         assertEquals(setOf("hidden", "visible", "added"), restored.map { it.uri }.toSet())
@@ -52,17 +74,26 @@ class MediaLibraryIndexTest {
 
     @Test
     fun unavailableSnapshotDoesNotMutateDatabase() {
-        index.persistSnapshot(listOf(video("initial")), MediaAccessScope.FULL)
-        index.persistSnapshot(emptyList(), MediaAccessScope.UNAVAILABLE)
+        persistFull(listOf(video("initial")))
+        val generation = index.beginScanGeneration()
+        assertFalse(
+            index.persistScanResult(
+                videos = emptyList(),
+                accessScope = MediaAccessScope.UNAVAILABLE,
+                generation = generation,
+                tokens = null,
+                fullSnapshotAuthoritative = false
+            )
+        )
 
         assertEquals(listOf("initial"), index.loadSnapshot().map { it.uri })
     }
+
     @Test
     fun successfulEmptyFullScanIsRememberedAcrossRestarts() {
         assertFalse(index.hasSuccessfulFullSnapshot())
 
-        index.persistSnapshot(emptyList(), MediaAccessScope.FULL)
-        index.persistFullSyncTokens(emptyList())
+        persistFull(emptyList())
 
         assertTrue(index.hasSuccessfulFullSnapshot())
         MediaLibraryIndex(context).use { restored ->
@@ -73,10 +104,44 @@ class MediaLibraryIndexTest {
 
     @Test
     fun partialSnapshotDoesNotBecomeAnAuthoritativeFullScan() {
-        index.persistSnapshot(listOf(video("visible")), MediaAccessScope.PARTIAL)
-        index.persistFullSyncTokens(emptyList(), fullSnapshotAuthoritative = false)
+        val generation = index.beginScanGeneration()
+        assertTrue(
+            index.persistScanResult(
+                videos = listOf(video("visible")),
+                accessScope = MediaAccessScope.PARTIAL,
+                generation = generation,
+                tokens = emptyList(),
+                fullSnapshotAuthoritative = false
+            )
+        )
 
         assertFalse(index.hasSuccessfulFullSnapshot())
+    }
+
+    @Test
+    fun anOlderGenerationCannotOverwriteANewerSnapshot() {
+        val older = index.beginScanGeneration()
+        val newer = index.beginScanGeneration()
+        assertTrue(
+            index.persistScanResult(
+                videos = listOf(video("newer")),
+                accessScope = MediaAccessScope.FULL,
+                generation = newer,
+                tokens = emptyList(),
+                fullSnapshotAuthoritative = true
+            )
+        )
+        assertFalse(
+            index.persistScanResult(
+                videos = listOf(video("older")),
+                accessScope = MediaAccessScope.FULL,
+                generation = older,
+                tokens = emptyList(),
+                fullSnapshotAuthoritative = true
+            )
+        )
+
+        assertEquals(listOf("newer"), index.loadSnapshot().map { it.uri })
     }
 
 }

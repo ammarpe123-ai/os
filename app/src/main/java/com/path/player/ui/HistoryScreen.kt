@@ -25,10 +25,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +87,7 @@ internal fun HistoryScreen(
     modifier: Modifier = Modifier
 ) {
     val density = LocalOsDensity.current
+    var confirmClear by remember { mutableStateOf(false) }
     val videoByUri = remember(videos) { videos.associateBy { it.uri } }
     val grouped = remember(history) {
         val now = System.currentTimeMillis()
@@ -137,11 +142,32 @@ internal fun HistoryScreen(
                 }
             }
             item {
-                TextButton(onClick = onClear, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("پاک‌کردن همهٔ تاریخچه", color = OsPalette.error)
                 }
             }
         }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("پاک‌کردن همهٔ تاریخچه؟") },
+            text = {
+                Text(
+                    "همهٔ تاریخچهٔ پخش و در صورت وجود، نسخهٔ قرنطینه‌شدهٔ آن حذف می‌شود. " +
+                        "این کار برگشت‌پذیر نیست و سایر داده‌های برنامه را تغییر نمی‌دهد."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    onClear()
+                }) { Text("پاک کن", color = OsPalette.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("انصراف") }
+            }
+        )
     }
 }
 

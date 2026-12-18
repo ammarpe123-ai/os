@@ -39,55 +39,37 @@ object DiarizationService {
         require(maxWindows.toLong() * windowSamples <= MAX_TOTAL_ANALYSIS_SAMPLES) {
             "حجم صدای انتخاب‌شده برای تحلیل گویندگان بیش از سقف حافظه است؛ بازه یا تعداد پنجره را کم کن."
         }
-        val segments = ArrayList<AudioSegment>(maxWindows)
-        val buffer = ShortArray(windowSamples)
-        var filled = 0
-        var windowIndex = 0
-        var baseMs = -1L
-        var truncated = false
+        val assembler = DiarizationWindowAssembler(
+            windowSamples = windowSamples,
+            sampleRateHz = sampleRate,
+            maxWindows = maxWindows
+        )
 
         AudioPcmDecoder.decode(
             context = context,
             uri = uri,
             // Stop decoding once the analysis cap is reached instead of decoding the
             // whole file and merely discarding later windows.
-            shouldContinue = { segments.size < maxWindows },
+            shouldContinue = { assembler.windowCount < maxWindows },
             onProgress = onProgress,
             onPcm16Mono = { samples, count, presentationTimeUs ->
-                if (baseMs < 0L) baseMs = (presentationTimeUs / 1_000L).coerceAtLeast(0L)
-                var offset = 0
-                while (offset < count) {
-                    if (segments.size >= maxWindows) {
-                        truncated = true
-                        return@decode
-                    }
-                    val copy = minOf(count - offset, windowSamples - filled)
-                    System.arraycopy(samples, offset, buffer, filled, copy)
-                    filled += copy
-                    offset += copy
-                    if (filled == windowSamples) {
-                        val startMs = baseMs + windowIndex * windowMs
-                        val floats = FloatArray(windowSamples) { buffer[it] / 32_768f }
-                        segments += AudioSegment(startMs, startMs + windowMs, floats)
-                        windowIndex++
-                        filled = 0
-                    }
-                }
+                assembler.pushPcm16(
+                    samples = samples,
+                    count = count,
+                    bufferStartMs = (presentationTimeUs / 1_000L).coerceAtLeast(0L)
+                )
             }
         )
+        assembler.finish()
 
-        if (filled >= (windowSamples / 2) && segments.size < maxWindows) {
-            val startMs = baseMs.coerceAtLeast(0L) + windowIndex * windowMs
-            val floats = FloatArray(filled) { buffer[it] / 32_768f }
-            segments += AudioSegment(startMs, startMs + (filled * 1_000L / sampleRate), floats)
+        val segments = assembler.windows().map {
+            AudioSegment(it.startMs, it.endMs, it.samples)
         }
-        if (segments.size >= maxWindows) truncated = true
-
         val report = DiarizationPipeline.diarize(segments, sampleRate, options)
         Result(
             report = report,
             cueSpeakers = DiarizationPipeline.assignToCues(cues, report),
-            truncated = truncated || report.truncated
+            truncated = assembler.truncated || report.truncated
         )
     }
 
