@@ -29,6 +29,7 @@ import com.path.player.designsystem.OsNumbers
 import com.path.player.studio.LocalModelCatalog
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelPackageStore
+import com.path.player.studio.asr.TranscriptionPhase
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
@@ -113,7 +114,11 @@ internal fun ProcessingQueueScreen(
                     }
                     is TranscriptionUiState.Paused -> {
                         Text(
-                            "کار متوقف شد؛ پیشرفت برای ادامه ذخیره شده است.",
+                            if (value.phase == TranscriptionPhase.TRANSCRIBING) {
+                                "کار متوقف شد؛ اگر پیشرفت ذخیره شده باشد، ادامه از همان‌جا پی گرفته می‌شود."
+                            } else {
+                                "کار متوقف شد؛ برای این مرحله پیشرفت ذخیره نشده و ادامه از ابتدا اجرا می‌شود."
+                            },
                             color = OsPalette.warning,
                             style = MaterialTheme.typography.bodySmall
                         )

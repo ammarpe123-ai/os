@@ -122,8 +122,9 @@ object LocalAiProviders {
     }
 
     /**
-     * Translation remains deferred. No offline translation engine is bundled,
-     * so this deliberately returns null rather than simulating a result.
+     * There is no process-wide translation provider. The on-device ML Kit engine is
+     * constructed explicitly by the transcription flow only after the user consents
+     * to its first-use model download.
      */
     fun translation(): SubtitleTranslationProvider? = null
 }

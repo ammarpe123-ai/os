@@ -9,6 +9,13 @@ import org.junit.Test
 class TranslationLanguagesTest {
 
     @Test
+    fun `supported set matches the bundled ML Kit runtime`() {
+        assertEquals(59, TranslationLanguages.supportedBaseCodes.size)
+        assertTrue(TranslationLanguages.isSupported("ht"))
+        assertTrue(TranslationLanguages.isSupported("tl"))
+    }
+
+    @Test
     fun `reduces regional tags to base codes`() {
         assertEquals("fa", TranslationLanguages.baseCode("fa-IR"))
         assertEquals("en", TranslationLanguages.baseCode("en_US"))

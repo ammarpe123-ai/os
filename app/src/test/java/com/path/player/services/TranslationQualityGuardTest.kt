@@ -102,6 +102,19 @@ class TranslationQualityGuardTest {
     }
 
     @Test
+    fun `guard rejects cue count mismatch`() {
+        val issues = TranslationQualityGuard.issues(
+            cues = listOf(TranslatedCue(0L, 1_000L, "سلام")),
+            targetLanguageTag = "fa",
+            sourceCues = listOf(
+                SubtitleCue(0L, 1_000L, "hello"),
+                SubtitleCue(1_000L, 2_000L, "goodbye")
+            )
+        )
+        assertTrue(issues.any { it.contains("تعداد") })
+    }
+
+    @Test
     fun `guard rejects unreadable cps`() {
         val issues = TranslationQualityGuard.issues(
             listOf(TranslatedCue(0L, 100L, "س".repeat(20))),

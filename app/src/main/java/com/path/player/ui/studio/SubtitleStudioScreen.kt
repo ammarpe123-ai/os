@@ -43,6 +43,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,11 +99,18 @@ internal fun SubtitleStudioScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val videoKey = selectedVideo?.uri
-    var cues by remember(videoKey) {
-        mutableStateOf(selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList())
-    }
-    val currentTranscript = remember(videoKey, cues) {
-        selectedVideo?.let { store.transcript(it.uri) }
+    val activeVideoKey = rememberUpdatedState(videoKey)
+    var cues by remember(videoKey) { mutableStateOf(emptyList<SubtitleCue>()) }
+    var currentTranscript by remember(videoKey) { mutableStateOf<VideoTranscript?>(null) }
+    LaunchedEffect(videoKey, store) {
+        val video = selectedVideo
+        val loaded = if (video == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { store.transcript(video.uri) }
+        }
+        cues = loaded?.toSubtitleCues().orEmpty()
+        currentTranscript = loaded
     }
     var offsetMs by remember { mutableIntStateOf(0) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
@@ -123,35 +132,52 @@ internal fun SubtitleStudioScreen(
         val video = selectedVideo ?: return
         error = null
         notice = null
-        if (updated.isEmpty()) {
-            if (!store.deleteTranscript(video.uri)) {
-                error = "حذف نسخهٔ قبلی ناموفق بود؛ زیرنویس همچنان ذخیره‌شده است."
-                return
+        scope.launch {
+            if (activeVideoKey.value != video.uri) return@launch
+            if (updated.isEmpty()) {
+                val deleted = withContext(Dispatchers.IO) { store.deleteTranscript(video.uri) }
+                if (!deleted) {
+                    error = "حذف نسخهٔ قبلی ناموفق بود؛ زیرنویس همچنان ذخیره‌شده است."
+                    return@launch
+                }
+                if (activeVideoKey.value != video.uri) return@launch
+                cues = emptyList()
+                currentTranscript = null
+                onChanged()
+                notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
+                return@launch
             }
-            cues = emptyList()
-            onChanged()
-            notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
-            return
+            val saved = withContext(Dispatchers.IO) {
+                val existing = store.transcript(video.uri)
+                val entries = TranscriptProvenance.merge(existing?.cues.orEmpty(), updated)
+                val transcript = VideoTranscript(
+                    mediaUri = video.uri,
+                    languageTag = existing?.languageTag ?: "und",
+                    cues = entries,
+                    source = existing?.source ?: TranscriptSource.MANUAL,
+                    updatedAtMs = System.currentTimeMillis(),
+                    providerId = existing?.providerId,
+                    modelId = existing?.modelId,
+                    translatedFrom = existing?.translatedFrom,
+                    translationProviderId = existing?.translationProviderId,
+                    sourceLanguageTag = existing?.sourceLanguageTag,
+                    detectionEvidence = existing?.detectionEvidence
+                )
+                runCatching {
+                    store.saveTranscript(transcript)
+                    transcript
+                }
+            }
+            if (activeVideoKey.value != video.uri) return@launch
+            saved.onFailure { failure ->
+                error = failure.message ?: "ذخیرهٔ تغییرات ناموفق بود."
+            }.onSuccess { transcript ->
+                cues = updated
+                currentTranscript = transcript
+                onChanged()
+                notice = message ?: "تغییرات در متن ذخیره‌شده ثبت شد."
+            }
         }
-        val existing = store.transcript(video.uri)
-        val entries = TranscriptProvenance.merge(existing?.cues.orEmpty(), updated)
-        val transcript = VideoTranscript(
-            mediaUri = video.uri,
-            languageTag = existing?.languageTag ?: "und",
-            cues = entries,
-            source = existing?.source ?: TranscriptSource.MANUAL,
-            updatedAtMs = System.currentTimeMillis(),
-            providerId = existing?.providerId,
-            modelId = existing?.modelId
-        )
-        val saved = runCatching { store.saveTranscript(transcript) }
-        if (saved.isFailure) {
-            error = saved.exceptionOrNull()?.message ?: "ذخیرهٔ تغییرات ناموفق بود."
-            return
-        }
-        cues = updated
-        onChanged()
-        notice = message ?: "تغییرات در متن ذخیره‌شده ثبت شد."
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -435,13 +461,11 @@ internal fun SubtitleStudioScreen(
                             val video = selectedVideo
                             if (video != null) {
                                 val lastEnd = cues.lastOrNull()?.endMs ?: 0L
-                                persist(
-                                    SubtitleStudioEditor.insertCue(
-                                        cues, cues.lastIndex, lastEnd + 500, lastEnd + 3_000, "دیالوگ جدید"
-                                    ),
-                                    "دیالوگ جدید اضافه شد؛ متن و زمان را ویرایش کن."
+                                val updated = SubtitleStudioEditor.insertCue(
+                                    cues, cues.lastIndex, lastEnd + 500, lastEnd + 3_000, "دیالوگ جدید"
                                 )
-                                editorIndex = cues.lastIndex
+                                persist(updated, "دیالوگ جدید اضافه شد؛ متن و زمان را ویرایش کن.")
+                                editorIndex = updated.lastIndex
                             }
                         },
                         enabled = selectedVideo != null,
@@ -459,7 +483,19 @@ internal fun SubtitleStudioScreen(
                 selectedVideo = selectedVideo,
                 onChanged = onChanged,
                 onTranscriptGenerated = {
-                    cues = selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList()
+                    val uri = selectedVideo?.uri
+                    if (uri == null) {
+                        cues = emptyList()
+                        currentTranscript = null
+                    } else {
+                        scope.launch {
+                            val transcript = withContext(Dispatchers.IO) { store.transcript(uri) }
+                            if (activeVideoKey.value == uri) {
+                                cues = transcript?.toSubtitleCues().orEmpty()
+                                currentTranscript = transcript
+                            }
+                        }
+                    }
                 }
             )
         }

@@ -47,6 +47,71 @@ class TranslatedTranscriptProvenanceTest {
     }
 
     @Test
+    fun `editing translated text keeps its source text`() {
+        val transcript = VideoTranscript.fromDocument(
+            mediaUri = "content://video/4",
+            languageTag = "fa",
+            cues = listOf(SubtitleCue(0L, 1_000L, "سلام")),
+            source = TranscriptSource.LOCAL_ASR,
+            updatedAtMs = 4L,
+            translatedFrom = "en",
+            translationProviderId = "mlkit-translate",
+            sourceCues = listOf(SubtitleCue(0L, 1_000L, "hello"))
+        )
+        val edited = TranscriptProvenance.merge(
+            transcript.cues,
+            listOf(SubtitleCue(0L, 1_000L, "سلام دنیا"))
+        )
+        assertEquals("hello", edited.single().sourceText)
+        assertEquals("سلام دنیا", edited.single().text)
+    }
+
+
+    @Test
+    fun `translated transcript keeps ASR confidence for review`() {
+        val transcript = VideoTranscript.fromDocument(
+            mediaUri = "content://video/6",
+            languageTag = "fa",
+            cues = listOf(SubtitleCue(0L, 1_000L, "سلام")),
+            source = TranscriptSource.LOCAL_ASR,
+            updatedAtMs = 6L,
+            rawCues = listOf(SubtitleCue(0L, 1_000L, "سلام")),
+            cueConfidence = listOf(0.4f),
+            translatedFrom = "en",
+            translationProviderId = "mlkit-translate",
+            sourceCues = listOf(SubtitleCue(0L, 1_000L, "hello"))
+        )
+        assertEquals(1, transcript.lowConfidenceCueCount)
+        assertEquals(0.4f, transcript.cues.single().confidence)
+        assertEquals("hello", transcript.cues.single().sourceText)
+    }
+
+    @Test
+    fun `backup round trip keeps source language evidence`() {
+        val transcript = VideoTranscript.fromDocument(
+            mediaUri = "content://video/5",
+            languageTag = "fa",
+            cues = listOf(SubtitleCue(0L, 1_000L, "سلام")),
+            source = TranscriptSource.LOCAL_ASR,
+            updatedAtMs = 5L,
+            translatedFrom = "en",
+            translationProviderId = "mlkit-translate",
+            sourceCues = listOf(SubtitleCue(0L, 1_000L, "hello")),
+            sourceLanguageTag = "en",
+            detectionEvidence = "auto:text_identification:0.88"
+        )
+        val backup = OsBackup(
+            createdAtMs = 1L,
+            appVersion = "4.1.0",
+            transcripts = listOf(BackupTranscript.from(transcript))
+        )
+        val restored = BackupCodec.decode(BackupCodec.encode(backup)).transcripts.single().toTranscript()
+        assertEquals("en", restored.sourceLanguageTag)
+        assertEquals("auto:text_identification:0.88", restored.detectionEvidence)
+        assertEquals("hello", restored.cues.single().sourceText)
+    }
+
+    @Test
     fun `an untranslated transcript leaves translation fields empty`() {
         val transcript = VideoTranscript.fromDocument(
             mediaUri = "content://video/2",

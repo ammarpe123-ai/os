@@ -134,17 +134,24 @@ class TranscriptionService : Service() {
             ACTION_START_AUTO -> handleStartAuto(intent)
             ACTION_CANCEL -> {
                 pauseRequested = false
-                val running = state.value as? TranscriptionUiState.Running
-                if (running != null) {
-                    _state.value = TranscriptionUiState.Cancelled(running.mediaUri, running.modelId)
-                    job?.cancel()
-                } else {
-                    stopSelf()
+                val current = state.value
+                when (current) {
+                    is TranscriptionUiState.Running -> {
+                        _state.value = TranscriptionStatePolicy.afterUserCancel(current)
+                        val active = job
+                        active?.cancel()
+                        if (active == null) stopSelf()
+                    }
+                    is TranscriptionUiState.Paused -> {
+                        _state.value = TranscriptionStatePolicy.afterUserCancel(current)
+                        stopSelf()
+                    }
+                    else -> stopSelf()
                 }
             }
             ACTION_PAUSE -> {
                 val running = state.value as? TranscriptionUiState.Running
-                if (running != null) {
+                if (running != null && job?.isActive == true) {
                     pauseRequested = true
                     job?.cancel()
                 } else {
@@ -156,13 +163,7 @@ class TranscriptionService : Service() {
     }
 
     override fun onDestroy() {
-        when (val current = state.value) {
-            is TranscriptionUiState.Running ->
-                _state.value = TranscriptionUiState.Cancelled(current.mediaUri, current.modelId)
-            is TranscriptionUiState.Paused ->
-                _state.value = TranscriptionUiState.Cancelled(current.mediaUri, current.modelId)
-            else -> Unit
-        }
+        _state.value = TranscriptionStatePolicy.afterServiceDestroyed(state.value)
         stopForegroundCompat()
         releaseWakeLock()
         scope.cancel()
@@ -187,6 +188,10 @@ class TranscriptionService : Service() {
         val modelId = intent.getStringExtra(EXTRA_MODEL_ID)
         if (mediaUri.isNullOrBlank() || modelId.isNullOrBlank()) {
             finishWithError(mediaUri.orEmpty(), modelId.orEmpty(), "درخواست رونویسی نامعتبر است.")
+            return
+        }
+        if (MediaIdentity.isVault(mediaUri)) {
+            finishWithError(mediaUri, modelId, "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود.")
             return
         }
         acquireWakeLock()
@@ -216,7 +221,7 @@ class TranscriptionService : Service() {
         val consent = intent.getBooleanExtra(EXTRA_TRANSLATION_CONSENT, false)
         val style = persianStyle(intent)
         val resume = intent.getBooleanExtra(EXTRA_RESUME, false)
-        val sourceTag = SpokenLanguageDetector.normalizeTag(model.languageTag)
+        val sourceTag = SpokenLanguageDetector.normalizeTag(compatibility.modelLanguageTag)
         _state.value = TranscriptionUiState.Running(
             mediaUri = mediaUri,
             modelId = modelId,
@@ -247,6 +252,10 @@ class TranscriptionService : Service() {
         val mediaUri = intent.getStringExtra(EXTRA_MEDIA_URI)
         if (mediaUri.isNullOrBlank()) {
             finishWithError("", "", "درخواست زیرنویس خودکار نامعتبر است.")
+            return
+        }
+        if (MediaIdentity.isVault(mediaUri)) {
+            finishWithError(mediaUri, "", "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود.")
             return
         }
         val targetLanguageTag = intent.getStringExtra(EXTRA_TARGET_LANGUAGE_TAG)?.takeIf { it.isNotBlank() }
@@ -359,21 +368,25 @@ class TranscriptionService : Service() {
                     finalMessage = message
                 }
             } catch (failure: PipelineFailure) {
-                val running = _state.value as? TranscriptionUiState.Running
-                _state.value = TranscriptionUiState.Failed(
-                    running?.mediaUri ?: mediaUri,
-                    running?.modelId ?: modelId,
-                    failure.message ?: "رونویسی ناموفق بود."
-                )
-                finalMessage = failure.message
+                if (_state.value !is TranscriptionUiState.Cancelled) {
+                    val running = _state.value as? TranscriptionUiState.Running
+                    _state.value = TranscriptionUiState.Failed(
+                        running?.mediaUri ?: mediaUri,
+                        running?.modelId ?: modelId,
+                        failure.message ?: "رونویسی ناموفق بود."
+                    )
+                    finalMessage = failure.message
+                }
             } catch (failure: Throwable) {
-                val running = _state.value as? TranscriptionUiState.Running
-                _state.value = TranscriptionUiState.Failed(
-                    running?.mediaUri ?: mediaUri,
-                    running?.modelId ?: modelId,
-                    failure.message ?: "رونویسی ناموفق بود."
-                )
-                finalMessage = "رونویسی ناموفق بود."
+                if (_state.value !is TranscriptionUiState.Cancelled) {
+                    val running = _state.value as? TranscriptionUiState.Running
+                    _state.value = TranscriptionUiState.Failed(
+                        running?.mediaUri ?: mediaUri,
+                        running?.modelId ?: modelId,
+                        failure.message ?: "رونویسی ناموفق بود."
+                    )
+                    finalMessage = "رونویسی ناموفق بود."
+                }
             } finally {
                 pauseRequested = false
                 releaseWakeLock()
@@ -399,7 +412,21 @@ class TranscriptionService : Service() {
         detectionWarnings: List<String>,
         detectionEvidence: String?
     ): String {
-        val provider = LocalAiProviders.speechToText(this, LocalModelPackageStore(this), model)
+        val definition = LocalModelCatalog.definition(model.id)
+        val effectiveModel = if (model.languageTag == null && definition?.languageTag != null) {
+            model.copy(languageTag = definition.languageTag)
+        } else {
+            model
+        }
+        val compatibility = AsrLanguagePolicy.checkModel(
+            requestedLanguageTag = effectiveModel.languageTag,
+            model = effectiveModel,
+            definition = definition
+        )
+        if (!compatibility.compatible) {
+            throw PipelineFailure(compatibility.reason ?: "زبان مدل گفتار با فایل هم‌خوان نیست.")
+        }
+        val provider = LocalAiProviders.speechToText(this, LocalModelPackageStore(this), effectiveModel)
             ?: throw PipelineFailure("موتور بومی Vosk روی این دستگاه بارگذاری نشد.")
         val checkpointStore = TranscriptionCheckpointStore(this)
         val checkpoint = if (resume) checkpointStore.load(mediaUri, modelId) else null
@@ -407,10 +434,10 @@ class TranscriptionService : Service() {
 
         val request = TranscriptionRequest(
             mediaUri = mediaUri,
-            languageTag = model.languageTag,
+            languageTag = effectiveModel.languageTag,
             resumeWords = checkpoint?.words ?: emptyList(),
             resumeFromMs = checkpoint?.resumeFromMs ?: 0L,
-            preferredAudioLanguageTag = model.languageTag
+            preferredAudioLanguageTag = effectiveModel.languageTag
         )
         _state.value = TranscriptionUiState.Running(
             mediaUri = mediaUri,
@@ -418,7 +445,7 @@ class TranscriptionService : Service() {
             progress = 0f,
             words = request.resumeWords.size,
             phase = TranscriptionPhase.TRANSCRIBING,
-            detectedLanguageTag = SpokenLanguageDetector.normalizeTag(model.languageTag)
+            detectedLanguageTag = SpokenLanguageDetector.normalizeTag(effectiveModel.languageTag)
         )
         startForegroundCompat("رونویسی گفتار…", 0, cancel = true)
 
@@ -436,7 +463,7 @@ class TranscriptionService : Service() {
                         progress = fraction,
                         words = wordCount,
                         phase = TranscriptionPhase.TRANSCRIBING,
-                        detectedLanguageTag = SpokenLanguageDetector.normalizeTag(model.languageTag)
+                        detectedLanguageTag = SpokenLanguageDetector.normalizeTag(effectiveModel.languageTag)
                     )
                     updateProgressNotification((fraction * 100).toInt(), wordCount, "رونویسی")
                 }
@@ -447,7 +474,7 @@ class TranscriptionService : Service() {
                     TranscriptionCheckpoint(
                         mediaUri = mediaUri,
                         modelId = modelId,
-                        languageTag = model.languageTag,
+                        languageTag = effectiveModel.languageTag,
                         words = words,
                         updatedAtMs = System.currentTimeMillis()
                     )
@@ -460,7 +487,7 @@ class TranscriptionService : Service() {
         checkpointStore.delete(mediaUri, modelId)
 
         val sourceLanguage = SpokenLanguageDetector.normalizeTag(result.languageTag)
-            ?: SpokenLanguageDetector.normalizeTag(model.languageTag)
+            ?: SpokenLanguageDetector.normalizeTag(effectiveModel.languageTag)
             ?: "und"
         val targetBase = SpokenLanguageDetector.normalizeTag(targetLanguageTag)
         val translationRequested = targetBase != null && targetBase != sourceLanguage
@@ -547,6 +574,7 @@ class TranscriptionService : Service() {
                 source = TranscriptSource.LOCAL_ASR,
                 updatedAtMs = System.currentTimeMillis(),
                 rawCues = deliveredCues,
+                cueConfidence = result.cueConfidence,
                 providerId = result.providerId,
                 modelId = modelId,
                 translatedFrom = translatedFrom,
@@ -644,10 +672,14 @@ class TranscriptionService : Service() {
     }
 
     private fun detectionEvidence(detection: LanguageDetectionOutcome?, manualSource: String?): String? {
-        if (manualSource != null) return "manual:${SpokenLanguageDetector.normalizeTag(manualSource)}"
+        if (manualSource != null) {
+            SpokenLanguageDetector.normalizeTag(manualSource)?.let { return "manual:$it" }
+        }
         val detected = detection as? LanguageDetectionOutcome.Detected ?: return null
         val sources = detected.detection.evidenceSources
-            .joinToString("+") { it.name.lowercase(Locale.ROOT) }
+            .map { it.name.lowercase(Locale.ROOT) }
+            .sorted()
+            .joinToString("+")
             .ifBlank { "none" }
         val confidence = detected.detection.mlKitConfidence?.let {
             String.format(Locale.US, "%.2f", it)

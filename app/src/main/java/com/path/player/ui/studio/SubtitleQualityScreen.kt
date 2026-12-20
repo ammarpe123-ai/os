@@ -122,7 +122,11 @@ internal fun SubtitleQualityScreen(
                     source = target.source,
                     updatedAtMs = System.currentTimeMillis(),
                     providerId = target.providerId,
-                    modelId = target.modelId
+                    modelId = target.modelId,
+                    translatedFrom = target.translatedFrom,
+                    translationProviderId = target.translationProviderId,
+                    sourceLanguageTag = target.sourceLanguageTag,
+                    detectionEvidence = target.detectionEvidence
                 )
                 withContext(Dispatchers.IO) { store.saveTranscript(updated) }
                 mergeNotice = "${OsNumbers.count(addition.size)} دیالوگ از فایل دوم ادغام شد؛ " +
@@ -238,7 +242,11 @@ internal fun SubtitleQualityScreen(
                                             source = target.source,
                                             updatedAtMs = System.currentTimeMillis(),
                                             providerId = target.providerId,
-                                            modelId = target.modelId
+                                            modelId = target.modelId,
+                                            translatedFrom = target.translatedFrom,
+                                            translationProviderId = target.translationProviderId,
+                                            sourceLanguageTag = target.sourceLanguageTag,
+                                            detectionEvidence = target.detectionEvidence
                                         )
                                         withContext(Dispatchers.IO) { store.saveTranscript(updated) }
                                         fixNotice = "تعداد ${OsNumbers.count(fixed.removed)} ردیف تکراری حذف شد."
@@ -270,7 +278,11 @@ internal fun SubtitleQualityScreen(
                                             source = target.source,
                                             updatedAtMs = System.currentTimeMillis(),
                                             providerId = target.providerId,
-                                            modelId = target.modelId
+                                            modelId = target.modelId,
+                                            translatedFrom = target.translatedFrom,
+                                            translationProviderId = target.translationProviderId,
+                                            sourceLanguageTag = target.sourceLanguageTag,
+                                            detectionEvidence = target.detectionEvidence
                                         )
                                         withContext(Dispatchers.IO) { store.saveTranscript(updated) }
                                         fixNotice = "تعداد ${OsNumbers.count(fixed.resolved)} همپوشانی اصلاح شد" +

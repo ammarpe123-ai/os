@@ -156,7 +156,6 @@ internal fun PlayerScreen(
     onAddToPlaylist: () -> Unit,
     onSeekGesture: (String) -> Unit,
     onPictureInPicture: () -> Unit,
-    onCreateSubtitles: () -> Unit,
     onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
     onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit,
     modifier: Modifier = Modifier,

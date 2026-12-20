@@ -36,6 +36,14 @@ object LanguageProbePlanner {
         }
         if (durationMs <= 45_000L) {
             val start = (durationMs / 10).coerceAtLeast(0L)
+            if (maxWindows >= 2 && durationMs >= 20_000L) {
+                val available = durationMs - start
+                val length = minOf(windowDurationMs, available / 2).coerceAtLeast(5_000L)
+                val first = ProbeWindow(start, minOf(durationMs, start + length))
+                val secondStart = maxOf(first.endMs, durationMs - length)
+                val second = ProbeWindow(secondStart, minOf(durationMs, secondStart + length))
+                if (second.endMs > second.startMs) return listOf(first, second)
+            }
             val end = minOf(durationMs, start + windowDurationMs)
             return listOf(ProbeWindow(start, end))
         }

@@ -232,15 +232,9 @@ import androidx.compose.runtime.SideEffect
 import com.path.player.studio.BackupRestoreJournal
 import com.path.player.studio.StudioStore
 import com.path.player.studio.WatchTimeAccumulator
-import com.path.player.studio.LocalModelCatalog
-import com.path.player.studio.LocalModelFormat
-import com.path.player.studio.LocalModelPackageStore
-import com.path.player.studio.ModelInstallManager
-import com.path.player.studio.ModelInstallPhase
 import com.path.player.studio.asr.AsrEngineId
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
-import com.path.player.studio.asr.VoskRuntime
 import com.path.player.studio.asr.transcriptionCompletionKey
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -556,8 +550,6 @@ private fun OsPlayerApp(
     var smartTimeline by remember { mutableStateOf(SmartTimelineBuilder.empty()) }
     var timelineRefresh by remember { mutableIntStateOf(0) }
     val subtitleAttachments = remember(context) { SubtitleAttachmentStore.create(context) }
-    val localModelStore = remember(context) { LocalModelPackageStore(context) }
-    val modelInstallManager = remember(context) { ModelInstallManager.get(context) }
     LaunchedEffect(subtitleAttachments, studioStore) {
         withContext(Dispatchers.IO) {
             runCatching {
@@ -569,8 +561,6 @@ private fun OsPlayerApp(
         }
     }
     var pendingSubtitleAutoSelect by remember { mutableStateOf(false) }
-    var pendingTranscriptionAfterInstall by remember { mutableStateOf<String?>(null) }
-    var pendingTranscriptionModelId by remember { mutableStateOf<String?>(null) }
     var handledTranscriptionCompletion by remember { mutableStateOf<String?>(null) }
     val watchAccumulator = remember { WatchTimeAccumulator() }
     LaunchedEffect(playbackUiState.isPlaying, currentMediaUri) {
@@ -2489,68 +2479,6 @@ private fun OsPlayerApp(
         }
     }
 
-    fun createSubtitlesForActiveMedia() {
-        // Bind strictly to the active player item. A library fallback here would
-        // transcribe a different video than the one the user is watching.
-        val mediaUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
-        if (mediaUri.isNullOrBlank()) {
-            playbackError = "ویدیوی فعالی برای ساخت زیرنویس پیدا نشد. ابتدا یک ویدیو را باز کن."
-            return
-        }
-        if (MediaIdentity.isVault(mediaUri)) {
-            playbackError = "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
-            return
-        }
-        playbackError = null
-        // Route through the same detector/routing path as the one-tap flow so an
-        // English-only model is never run on Persian audio (or the reverse).
-        TranscriptionService.startAuto(
-            context = context,
-            mediaUri = mediaUri,
-            targetLanguageTag = com.path.player.studio.SubtitleLanguagePreference.load(context)
-        )
-    }
-
-    LaunchedEffect(modelInstallManager) {
-        modelInstallManager.states.collect { states ->
-            val modelId = pendingTranscriptionModelId ?: return@collect
-            val state = states[modelId] ?: return@collect
-            when (state.phase) {
-                ModelInstallPhase.INSTALLED -> {
-                    val targetMedia = pendingTranscriptionAfterInstall
-                    pendingTranscriptionModelId = null
-                    pendingTranscriptionAfterInstall = null
-                    val model = localModelStore.installed().firstOrNull {
-                        it.id == modelId && localModelStore.modelDirectory(it) != null
-                    }
-                    if (targetMedia == null) return@collect
-                    if (model == null || !VoskRuntime.isAvailable()) {
-                        playbackError = "مدل نصب شد اما موتور بومی Vosk قابل اجرا نیست."
-                    } else {
-                        TranscriptionService.start(
-                            context = context,
-                            mediaUri = targetMedia,
-                            modelId = model.id,
-                            resume = false,
-                            languageTag = model.languageTag
-                        )
-                    }
-                }
-                ModelInstallPhase.FAILED -> {
-                    pendingTranscriptionModelId = null
-                    pendingTranscriptionAfterInstall = null
-                    playbackError = state.error ?: "نصب مدل برای ساخت زیرنویس ناموفق بود."
-                }
-                ModelInstallPhase.CANCELLED -> {
-                    pendingTranscriptionModelId = null
-                    pendingTranscriptionAfterInstall = null
-                    playbackError = "دانلود مدل لغو شد؛ برای ساخت زیرنویس دوباره تلاش کن."
-                }
-                else -> Unit
-            }
-        }
-    }
-
     LaunchedEffect(player, isPlayerOpen, currentMediaUri) {
         TranscriptionService.state.collect { state ->
             if (state is TranscriptionUiState.Completed && isPlayerOpen) {
@@ -2936,7 +2864,6 @@ private fun OsPlayerApp(
                         (context as? Activity)?.let { activity -> PipController.enter(activity, player.videoSize) }
                     }
                 },
-                onCreateSubtitles = ::createSubtitlesForActiveMedia,
                 onSleepTimer = ::selectSleepTimer,
                 onProfile = ::selectPlaybackProfile
             ),

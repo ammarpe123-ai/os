@@ -2,6 +2,7 @@ package com.path.player.studio
 
 import android.content.Context
 import com.path.player.services.TranslationLanguages
+import java.util.Locale
 
 /**
  * Persists the user's preferred subtitle target language. Persian is the product default and
@@ -20,7 +21,7 @@ object SubtitleLanguagePreference {
     }
 
     fun save(context: Context, languageTag: String?) {
-        val value = if (languageTag == null) {
+        val value = if (languageTag == null || languageTag.trim().equals(OFF, ignoreCase = true)) {
             OFF
         } else {
             TranslationLanguages.mlKitCode(languageTag) ?: DEFAULT_TARGET_LANGUAGE
@@ -32,7 +33,7 @@ object SubtitleLanguagePreference {
     }
 
     fun normalize(languageTag: String?): String? {
-        val tag = languageTag?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return DEFAULT_TARGET_LANGUAGE
+        val tag = languageTag?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return DEFAULT_TARGET_LANGUAGE
         if (tag == OFF) return null
         return TranslationLanguages.mlKitCode(tag) ?: DEFAULT_TARGET_LANGUAGE
     }

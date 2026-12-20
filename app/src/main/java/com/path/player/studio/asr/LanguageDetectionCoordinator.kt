@@ -52,6 +52,14 @@ class LanguageDetectionCoordinator(
         allowedLanguages: Set<String> = SpokenLanguageDetector.DEFAULT_ALLOWED_LANGUAGES,
         onProgress: (Float) -> Unit = {}
     ): LanguageDetectionOutcome = withContext(Dispatchers.Default) {
+        val allowed = allowedLanguages
+            .mapNotNull { SpokenLanguageDetector.normalizeTag(it) }
+            .toSet()
+        if (allowed.isEmpty()) {
+            return@withContext LanguageDetectionOutcome.Undecided(
+                "هیچ زبان گفتاری برای تشخیص تنظیم نشده است."
+            )
+        }
         val uri = Uri.parse(mediaUri)
         val layout = runCatching { AudioTrackInspector.inspect(context, uri) }
             .getOrElse { failure ->
@@ -61,13 +69,13 @@ class LanguageDetectionCoordinator(
             }
         val defaultTrack = AudioTrackSelector.select(layout.tracks)
         val declared = SpokenLanguageDetector.normalizeTag(defaultTrack?.languageTag)
-            ?.takeIf { it in allowedLanguages }
+            ?.takeIf { it in allowed }
 
         val runnableModels = installed.filter {
             it.format == LocalModelFormat.VOSK_DIRECTORY &&
                 SpokenLanguageDetector.normalizeTag(
                     LanguageRoutingPolicy.modelLanguageTag(it, catalog)
-                ) in allowedLanguages
+                ) in allowed
         }
         val modelLanguages = runnableModels
             .mapNotNull { SpokenLanguageDetector.normalizeTag(LanguageRoutingPolicy.modelLanguageTag(it, catalog)) }
@@ -85,8 +93,9 @@ class LanguageDetectionCoordinator(
                         recognizedWords = 1
                     )
                 ),
-                allowedLanguages = allowedLanguages,
+                allowedLanguages = allowed,
                 config = SpokenLanguageDetectorConfig(
+                    minSpeechDurationMs = 0L,
                     minConsecutiveWindows = 1,
                     switchConsecutiveWindows = 1
                 )
@@ -129,6 +138,7 @@ class LanguageDetectionCoordinator(
             }
             val session = VoskProbeSession(directory)
             var processed = 0
+            var producedEvidence = false
             try {
                 windows.forEachIndexed { index, window ->
                     val result = session.transcribeWindow(
@@ -155,10 +165,11 @@ class LanguageDetectionCoordinator(
                         textSamples = samples
                     )
                     processed++
+                    producedEvidence = true
                     doneSteps++
                     onProgress(doneSteps.toFloat() / totalSteps)
                 }
-                successfulModels++
+                if (producedEvidence) successfulModels++
             } catch (failure: Throwable) {
                 if (failure is CancellationException) throw failure
                 warnings += "کاوش صوتی با مدل «${model.displayName}» ناموفق بود: " +
@@ -176,7 +187,7 @@ class LanguageDetectionCoordinator(
             )
         }
 
-        val detection = SpokenLanguageDetector.detect(observations, allowedLanguages)
+        val detection = SpokenLanguageDetector.detect(observations, allowed)
         if (!detection.decided) {
             val reason = when (detection.reason) {
                 LanguageDetectionReason.NO_SPEECH ->

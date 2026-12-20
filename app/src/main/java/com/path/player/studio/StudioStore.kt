@@ -535,7 +535,7 @@ class StudioStore internal constructor(
                 } else {
                     null
                 },
-                sourceText = item.optStringOrNull("sourceText")
+                sourceText = item.optStringOrNull("sourceText")?.takeIf { it.isNotBlank() }
             )
         }
         return VideoTranscript(

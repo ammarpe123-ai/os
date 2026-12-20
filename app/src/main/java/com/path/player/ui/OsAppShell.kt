@@ -76,7 +76,6 @@ internal data class PlayerActions(
     val onAddToPlaylist: () -> Unit,
     val onSeekGesture: (String) -> Unit,
     val onPictureInPicture: () -> Unit,
-    val onCreateSubtitles: () -> Unit,
     val onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
     val onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit
 )
@@ -332,7 +331,6 @@ private fun OsDestinationContent(
             onAddToPlaylist = playerActions.onAddToPlaylist,
             onSeekGesture = playerActions.onSeekGesture,
             onPictureInPicture = playerActions.onPictureInPicture,
-            onCreateSubtitles = playerActions.onCreateSubtitles,
             onSleepTimer = playerActions.onSleepTimer,
             onProfile = playerActions.onProfile,
             pipMode = isInPictureInPicture,

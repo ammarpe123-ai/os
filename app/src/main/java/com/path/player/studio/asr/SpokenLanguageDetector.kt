@@ -57,7 +57,7 @@ data class SpokenLanguageDetectorConfig(
     val switchConsecutiveWindows: Int = 2,
     val codeSwitchMinWindows: Int = 2,
     val codeSwitchMinShare: Float = 0.25f,
-    val containerTagWeight: Float = 2.5f,
+    val containerTagWeight: Float = 1.5f,
     val textWeight: Float = 1.0f,
     val scriptWeight: Float = 0.45f,
     val modelFitWeight: Float = 0.35f,
@@ -265,7 +265,7 @@ object SpokenLanguageDetector {
             .filter { it in allowed }
         containerTags.groupingBy { it }.eachCount()
             .maxByOrNull { it.value }
-            ?.takeIf { it.value * 2 >= rows.size }
+            ?.takeIf { it.value * 2 > rows.size }
             ?.let { add(it.key, config.containerTagWeight, LidEvidenceSource.CONTAINER_TAG) }
 
         rows.forEach { row ->

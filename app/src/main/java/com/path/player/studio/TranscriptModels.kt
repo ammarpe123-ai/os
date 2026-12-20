@@ -111,7 +111,7 @@ data class VideoTranscript(
                     text = cue.text,
                     rawText = rawCues[index].text.takeIf { it != cue.text },
                     confidence = cueConfidence.getOrNull(index),
-                    sourceText = sourceCues?.getOrNull(index)?.text?.takeIf { it != cue.text }
+                    sourceText = sourceCues?.getOrNull(index)?.text
                 )
             }.sortedBy { it.startMs }
             return VideoTranscript(
@@ -132,31 +132,28 @@ data class VideoTranscript(
 }
 
 /**
- * Rebuilds edited cues while keeping ASR provenance.
+ * Rebuilds edited cues while keeping ASR and translation provenance.
  *
- * Timing-only edits (offset shift, end trim) keep raw text and confidence.
- * A changed text drops both because they no longer describe the displayed cue.
- * Same-size edits match by position; structural edits (insert/delete/merge/split)
- * fall back to an exact start+text match for the untouched cues.
+ * A timing-only edit keeps raw text and confidence. A text edit drops those because they
+ * describe the old ASR text, but the translated cue's source text is retained. Same-size
+ * timing edits fall back to position. Structural edits match what they can by start time;
+ * unmatched new cues have no provenance.
  */
 object TranscriptProvenance {
     fun merge(previous: List<TranscriptCue>, updated: List<SubtitleCue>): List<TranscriptCue> {
         val sortedUpdated = updated.sortedBy { it.startMs }
         val sortedPrevious = previous.sortedBy { it.startMs }
         val positional = sortedPrevious.size == sortedUpdated.size
-        val exact = previous.associateBy { it.startMs to it.text }
+        val byStart = previous.associateBy { it.startMs }
         return sortedUpdated.mapIndexed { index, cue ->
-            val prior = if (positional) {
-                sortedPrevious[index].takeIf { it.text == cue.text }
-            } else {
-                exact[cue.startMs to cue.text]
-            }
+            val prior = byStart[cue.startMs] ?: if (positional) sortedPrevious[index] else null
+            val textChanged = prior != null && cue.text != prior.text
             TranscriptCue(
                 startMs = cue.startMs,
                 endMs = cue.endMs,
                 text = cue.text,
-                rawText = prior?.rawText,
-                confidence = prior?.confidence,
+                rawText = prior?.rawText?.takeUnless { textChanged },
+                confidence = prior?.confidence?.takeUnless { textChanged },
                 sourceText = prior?.sourceText
             )
         }

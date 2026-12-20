@@ -71,18 +71,27 @@ Android-bound components:
 
 Evidence sources, in order of reliability:
 
-1. **Container audio language tag** (`MediaFormat.KEY_LANGUAGE`) — strong evidence.
+1. **Container audio language tag** (`MediaFormat.KEY_LANGUAGE`) — a strong prior.
 2. **Vosk probe model tag** — the model that produced the probe text.
 3. **ML Kit language-id** on the probe text — only when enough characters were recognized.
+4. **Script/model-fit checks** — weak supporting evidence.
+
+A container tag is metadata and can be wrong. Strong, agreeing acoustic windows can override it;
+weak or contradictory text cannot.
 
 Rules:
 
-- Probe windows are bounded (20 s each, at most 3, at most 60 s total) and start after the
-  first 10% of the file to avoid intros.
-- Silence, music, and very short speech are ignored (`minSpeechDurationMs = 3000`,
-  `modelFitMinWords = 5`).
-- A decision needs at least two agreeing windows by default. Container metadata alone is
-  accepted with one window because it is authored metadata, not a model guess.
+- Probe windows are bounded (20 s each, at most 3, at most 60 s total). For long media they
+  start after the first 10% to avoid intros; medium media get two non-overlapping windows;
+  very short media use their available duration.
+- Acoustic detection ignores silence, music, and very short speech
+  (`minSpeechDurationMs = 3000`, `modelFitMinWords = 5`) and needs at least two agreeing
+  windows by default.
+- A declared container language tag is accepted on its own because it is authored metadata,
+  not a model guess. That path uses a one-observation configuration; it is not used for
+  acoustic evidence.
+- Very short media may yield only one acoustic window. Without a container tag the detector
+  stays undecided and asks for a manual language instead of guessing.
 - Hysteresis: a different language must win two consecutive windows before the primary
   language changes. A single contradictory window does not flip it.
 - Balanced evidence stays `Undecided`. The UI asks the user to pick English or Persian
@@ -128,7 +137,8 @@ unavailable and `AsrEngineRegistry` reports that truthfully.
 ## Translation
 
 - Provider: ML Kit on-device translation (`17.0.3`). Language ID is bundled.
-- Pairs: only pairs supported by ML Kit; Persian is included.
+- Pairs: only pairs supported by ML Kit; the code lists all 59 base codes exposed by the
+  bundled `translate:17.0.3` runtime, including Persian (`fa`).
 - Download: the first use of a pair downloads the model from Google. The UI shows an explicit
   consent dialog that names the source/target, states that network may use data, that only the model request goes to
   Google, and that translation then runs on-device and subtitle text is not sent to project
@@ -142,9 +152,9 @@ unavailable and `AsrEngineRegistry` reports that truthfully.
 - Context: adjacent cues inside the same bounded group are translated together, which gives
   the model local context while preserving one-to-one cue order.
 - Provenance: the transcript stores `translatedFrom`, `translationProviderId`,
-  `sourceLanguageTag`, `detectionEvidence`, and each cue keeps `sourceText`. The source
-  transcript is saved before translation starts, so a translation failure does not destroy
-  the recognized text.
+  `sourceLanguageTag`, `detectionEvidence`, and each cue keeps `sourceText` (the normalized
+  source cue) and the ASR confidence. The source transcript is saved before translation
+  starts, so a translation failure does not destroy the recognized text.
 
 ## Persian quality
 
@@ -184,7 +194,9 @@ readable message; it is not silently accepted.
 ## Privacy and the backend boundary
 
 - ASR, language detection, and translation run on the device.
-- The only network operation is the explicit ML Kit translation-model download after consent.
+- Vosk speech models are installed only through a separate, explicit download action.
+- After the required speech models are installed, the only network operation in the one-tap
+  flow is the explicit ML Kit translation-model download after consent.
 - No audio, subtitle text, or transcript is uploaded by this flow.
 - The vault rule is unchanged: `osvault://` media cannot be transcribed or written outside
   the vault.
@@ -234,9 +246,13 @@ New deterministic tests:
 - `SubtitleEvaluationHarnessTest` — synthetic English and Persian WER/CER fixtures and cue
   metrics. Fixtures are explicitly synthetic, not production corpora.
 - `SubtitleLanguagePreferenceTest` — Persian default, off, normalization.
+- `SubtitleTranslationConsentTest` — no consent when translation is off or source equals target;
+  consent when the source is automatic or differs.
+- `TranscriptionStatePolicyTest` — service destruction keeps a paused job resumable but cancels
+  a running one; user cancel clears a paused job.
 - `TranslationQualityGuardTest` — duplicate, Latin-dominant, replacement character, overlong.
-- `TranslatedTranscriptProvenanceTest` / `StudioStoreTest` — source text, source language,
-  detection evidence survive persistence.
+- `TranslatedTranscriptProvenanceTest` / `StudioStoreTest` — source text, ASR confidence,
+  source language, and detection evidence survive translation, editing, and persistence.
 
 ## Honest limits
 
@@ -279,7 +295,22 @@ To add a translation provider:
 3. Keep the consent and provenance path. Cloud providers require per-job explicit consent and
    must disclose provider, data, and cost.
 
-## APK
+## Verification results (2026-12-20)
 
-Built debug APK metadata and SHA-256 are recorded in the delivery message for this task. The
-APK is debug-signed; no signing configuration was changed.
+The final local run of the commands above produced:
+
+- `:app:testDebugUnitTest`: 1119 tests, 0 failures, 0 errors, 0 skipped (166 suites).
+- `backend`: `npm test` → 20 tests, 0 failures (not changed by this task; tested because it
+  contains the optional gateway).
+- `:app:lintDebug`: BUILD SUCCESSFUL, report at `app/build/reports/lint-results-debug.html`.
+- `:app:compileDebugAndroidTestSources`: BUILD SUCCESSFUL (the exact task name
+  `compileDebugAndroidTest` is ambiguous in Gradle 8.13; Kotlin and Java sources compile).
+- `:app:assembleDebug`: BUILD SUCCESSFUL.
+- `git diff --check`: clean.
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`, package `com.path.player`, versionCode `9`,
+versionName `4.1.0`, minSdk `26`, targetSdk `36`, ABIs `arm64-v8a` and `armeabi-v7a`,
+180,686,243 bytes, SHA-256 `f96f2c18d897adc31f9e065f5e9b309604e8eaa471f97b5d3ca05553113e8039`,
+debug-signed with `CN=Android Debug` (certificate SHA-256
+`6bc74dd6359b624d3db77f16d5d6210971f91a42e6ff75f118be2f895b07cf8b`). No signing
+configuration was changed.

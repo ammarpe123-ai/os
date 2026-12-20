@@ -53,7 +53,9 @@ data class BackupTranscript(
     val providerId: String? = null,
     val modelId: String? = null,
     val translatedFrom: String? = null,
-    val translationProviderId: String? = null
+    val translationProviderId: String? = null,
+    val sourceLanguageTag: String? = null,
+    val detectionEvidence: String? = null
 ) {
     fun toTranscript(): VideoTranscript = VideoTranscript(
         mediaUri = mediaUri,
@@ -64,7 +66,9 @@ data class BackupTranscript(
         providerId = providerId,
         modelId = modelId,
         translatedFrom = translatedFrom,
-        translationProviderId = translationProviderId
+        translationProviderId = translationProviderId,
+        sourceLanguageTag = sourceLanguageTag,
+        detectionEvidence = detectionEvidence
     )
 
     companion object {
@@ -77,7 +81,9 @@ data class BackupTranscript(
             providerId = transcript.providerId,
             modelId = transcript.modelId,
             translatedFrom = transcript.translatedFrom,
-            translationProviderId = transcript.translationProviderId
+            translationProviderId = transcript.translationProviderId,
+            sourceLanguageTag = transcript.sourceLanguageTag,
+            detectionEvidence = transcript.detectionEvidence
         )
     }
 }
@@ -170,6 +176,8 @@ object BackupCodec {
                     transcript.modelId?.let { put("modelId", it) }
                     transcript.translatedFrom?.let { put("translatedFrom", it) }
                     transcript.translationProviderId?.let { put("translationProviderId", it) }
+                    transcript.sourceLanguageTag?.let { put("sourceLanguageTag", it) }
+                    transcript.detectionEvidence?.let { put("detectionEvidence", it) }
                     put("cues", JSONArray().apply {
                         transcript.cues.forEach { cue ->
                             put(JSONObject().apply {
@@ -178,6 +186,7 @@ object BackupCodec {
                                 put("text", cue.text)
                                 cue.rawText?.let { put("rawText", it) }
                                 cue.confidence?.let { put("confidence", it.toDouble()) }
+                                cue.sourceText?.let { put("sourceText", it) }
                             })
                         }
                     })
@@ -267,7 +276,8 @@ object BackupCodec {
                         cue.optDouble("confidence").toFloat().coerceIn(0f, 1f)
                     } else {
                         null
-                    }
+                    },
+                    sourceText = cue.optStringOrNull("sourceText")
                 )
             }
             BackupTranscript(
@@ -280,7 +290,9 @@ object BackupCodec {
                 providerId = item.optStringOrNull("providerId"),
                 modelId = item.optStringOrNull("modelId"),
                 translatedFrom = item.optStringOrNull("translatedFrom"),
-                translationProviderId = item.optStringOrNull("translationProviderId")
+                translationProviderId = item.optStringOrNull("translationProviderId"),
+                sourceLanguageTag = item.optStringOrNull("sourceLanguageTag"),
+                detectionEvidence = item.optStringOrNull("detectionEvidence")
             )
         }
         val collections = root.optJSONArray("collections").toObjectList(100) { item ->
@@ -339,7 +351,8 @@ object BackupCodec {
                 "تعداد دیالوگ‌های یک زیرنویس بیش از حد مجاز است."
             }
             estimate += transcript.cues.sumOf {
-                escapedLength(it.text) + escapedLength(it.rawText.orEmpty()) + 48L
+                escapedLength(it.text) + escapedLength(it.rawText.orEmpty()) +
+                    escapedLength(it.sourceText.orEmpty()) + 48L
             }
         }
         estimate += backup.settings.entries.sumOf { escapedLength(it.key) + escapedLength(it.value) + 8L }

@@ -2,6 +2,7 @@ package com.path.player.services
 
 import com.path.player.subtitles.SubtitleCue
 import java.io.IOException
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -91,7 +92,10 @@ object TranslationQualityGuard {
         sourceCues: List<SubtitleCue>? = null
     ): List<String> {
         val issues = ArrayList<String>()
-        val persian = targetLanguageTag.substringBefore('-').lowercase() == "fa"
+        if (sourceCues != null && sourceCues.size != cues.size) {
+            issues += "تعداد دیالوگ‌های ترجمه با متن اصلی یکی نیست."
+        }
+        val persian = targetLanguageTag.substringBefore('-').lowercase(Locale.ROOT) == "fa"
         cues.forEachIndexed { index, cue ->
             val text = cue.text.trim()
             if (text.isEmpty()) {

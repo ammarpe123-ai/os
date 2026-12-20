@@ -77,6 +77,14 @@ class LanguageRoutingPolicyTest {
     }
 
     @Test
+    fun `regional source tags route to the base language model`() {
+        val routing = LanguageRoutingPolicy.route("en-US", "fa-IR", installed, catalog, supports)
+        routing as LanguageRouting.Ready
+        assertEquals("vosk-en", routing.modelId)
+        assertEquals("fa", routing.targetLanguageTag)
+    }
+
+    @Test
     fun `unsupported source language is rejected`() {
         val routing = LanguageRoutingPolicy.route("de", "fa", installed, catalog, supports)
         assertTrue(routing is LanguageRouting.Unsupported)

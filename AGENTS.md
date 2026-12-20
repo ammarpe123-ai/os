@@ -250,7 +250,8 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   (`os_subtitle_language`) and is independent of the source. UI: `ui/studio/AutoSubtitlePanel.kt`
   (source override, target chips, Persian style, real stages, pause/cancel, consent dialog).
 - Translation model downloads are never silent. Cloud translation is not used automatically.
-  ASR/translation run on-device; the only network step is the consented ML Kit model download.
+  ASR/translation run on-device; after speech models are installed, the only network step is
+  the consented ML Kit model download.
 - Provenance persists in `VideoTranscript.sourceLanguageTag`, `detectionEvidence`, and
   per-cue `TranscriptCue.sourceText`; the source transcript is saved before translation.
 - Pause is checkpointed during ASR; after ASR the checkpoint is removed and the source
@@ -259,5 +260,6 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Tests: `SpokenLanguageDetectorTest`, `LanguageProbePlannerTest`, `LanguageRoutingPolicyTest`,
   `TranslatedCueAlignerTest`, `PersianSubtitleFormatterTest`, `SubtitleEvaluationHarnessTest`
   (synthetic fixtures in `app/src/test/resources/subtitle-eval/`),
-  `SubtitleLanguagePreferenceTest`, plus provenance/quality-guard tests.
+  `SubtitleLanguagePreferenceTest`, `SubtitleTranslationConsentTest`,
+  `TranscriptionStatePolicyTest`, plus provenance/quality-guard tests.
 - Doc: `docs/OS4.3-AURORA-SUBTITLE-INTELLIGENCE.md`. Device audio/playback QA still pending.

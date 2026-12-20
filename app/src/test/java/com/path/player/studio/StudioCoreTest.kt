@@ -206,11 +206,13 @@ class StudioCoreTest {
             transcripts = listOf(
                 BackupTranscript(
                     "u1", "fa", TranscriptSource.IMPORTED, 6L,
-                    listOf(TranscriptCue(0, 1_000, "x")),
+                    listOf(TranscriptCue(0, 1_000, "x", sourceText = "hello")),
                     providerId = "vosk",
                     modelId = "vosk-fa",
                     translatedFrom = "en",
-                    translationProviderId = "mlkit"
+                    translationProviderId = "mlkit",
+                    sourceLanguageTag = "en",
+                    detectionEvidence = "auto:container_tag"
                 )
             ),
             settings = mapOf("theme" to "amoled")
@@ -223,6 +225,9 @@ class StudioCoreTest {
         assertEquals("en", decoded.transcripts.first().translatedFrom)
         assertEquals("mlkit", decoded.transcripts.first().translationProviderId)
         assertEquals("vosk", decoded.transcripts.first().providerId)
+        assertEquals("en", decoded.transcripts.first().sourceLanguageTag)
+        assertEquals("auto:container_tag", decoded.transcripts.first().detectionEvidence)
+        assertEquals("hello", decoded.transcripts.first().cues.single().sourceText)
 
         val merged = BackupMerger.mergeHistory(
             listOf(MediaLibraryEntry("u1", "Old", 0, 0, 10L)),

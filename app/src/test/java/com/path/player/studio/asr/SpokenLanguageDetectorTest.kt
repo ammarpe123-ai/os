@@ -63,6 +63,21 @@ class SpokenLanguageDetectorTest {
     }
 
     @Test
+    fun `declared container metadata works even when duration is unknown`() {
+        val detection = SpokenLanguageDetector.detect(
+            listOf(observation(0, "", container = "eng", speechMs = 0L, words = 1)),
+            config = SpokenLanguageDetectorConfig(
+                minSpeechDurationMs = 0L,
+                minConsecutiveWindows = 1,
+                switchConsecutiveWindows = 1
+            )
+        )
+        assertTrue(detection.decided)
+        assertEquals("en", detection.primaryLanguageTag)
+        assertTrue(detection.evidenceSources.contains(LidEvidenceSource.CONTAINER_TAG))
+    }
+
+    @Test
     fun `silence and music produce no language`() {
         val detection = SpokenLanguageDetector.detect(
             listOf(
@@ -168,6 +183,18 @@ class SpokenLanguageDetectorTest {
         )
         assertTrue(detection.decided)
         assertEquals("en", detection.primaryLanguageTag)
+    }
+
+    @Test
+    fun `strong acoustic evidence overrides a wrong container tag`() {
+        val detection = SpokenLanguageDetector.detect(
+            listOf(
+                observation(0, "این یک متن فارسی روشن است ".repeat(5), listOf(fa(0.95f)), container = "eng", probeModel = "fa", confidence = 0.9f),
+                observation(1, "و این هم خط دوم فارسی است ".repeat(5), listOf(fa(0.95f)), container = "eng", probeModel = "fa", confidence = 0.9f)
+            )
+        )
+        assertTrue(detection.decided)
+        assertEquals("fa", detection.primaryLanguageTag)
     }
 
     @Test

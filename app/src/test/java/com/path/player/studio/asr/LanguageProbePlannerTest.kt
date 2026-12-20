@@ -18,10 +18,18 @@ class LanguageProbePlannerTest {
     }
 
     @Test
-    fun `short media uses one window`() {
+    fun `medium media gets two non overlapping windows`() {
         val windows = LanguageProbePlanner.plan(durationMs = 30_000L)
+        assertEquals(2, windows.size)
+        assertTrue(windows.all { it.endMs <= 30_000L })
+        assertTrue(windows[1].startMs >= windows[0].endMs)
+    }
+
+    @Test
+    fun `short media uses one window`() {
+        val windows = LanguageProbePlanner.plan(durationMs = 10_000L)
         assertEquals(1, windows.size)
-        assertTrue(windows.single().endMs <= 30_000L)
+        assertTrue(windows.single().endMs <= 10_000L)
     }
 
     @Test
