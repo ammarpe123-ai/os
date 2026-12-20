@@ -237,3 +237,27 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Settings has Persian section search; navigation switches to a rail at the shared
   breakpoint and lists history in “more” only when history exists.
 - Report: `docs/OS4.2-AURORA-UI-2.0-2026-12-18.md`. Device/emulator QA still pending.
+
+## OS 4.3 AURORA subtitle intelligence (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- One-tap flow: `TranscriptionService.startAuto` → `LanguageDetectionCoordinator` (container
+  tag + bounded Vosk probe + ML Kit language-id) → `SpokenLanguageDetector` (evidence,
+  hysteresis, code-switch evidence, unknown stays unknown) → `LanguageRoutingPolicy` (never
+  runs an English model on Persian audio or the reverse) → Vosk ASR → optional ML Kit
+  translation with per-job consent → `TranslatedCueAligner` → `PersianSubtitleFormatter` →
+  `TranslationQualityGuard` → SRT attachment.
+- Target language defaults to Persian via `studio/SubtitleLanguagePreference.kt`
+  (`os_subtitle_language`) and is independent of the source. UI: `ui/studio/AutoSubtitlePanel.kt`
+  (source override, target chips, Persian style, real stages, pause/cancel, consent dialog).
+- Translation model downloads are never silent. Cloud translation is not used automatically.
+  ASR/translation run on-device; the only network step is the consented ML Kit model download.
+- Provenance persists in `VideoTranscript.sourceLanguageTag`, `detectionEvidence`, and
+  per-cue `TranscriptCue.sourceText`; the source transcript is saved before translation.
+- Pause is checkpointed during ASR; after ASR the checkpoint is removed and the source
+  transcript is durable, so pause during translation re-runs ASR on resume.
+- Whisper.cpp remains unavailable and is not routed to. No dependency versions changed.
+- Tests: `SpokenLanguageDetectorTest`, `LanguageProbePlannerTest`, `LanguageRoutingPolicyTest`,
+  `TranslatedCueAlignerTest`, `PersianSubtitleFormatterTest`, `SubtitleEvaluationHarnessTest`
+  (synthetic fixtures in `app/src/test/resources/subtitle-eval/`),
+  `SubtitleLanguagePreferenceTest`, plus provenance/quality-guard tests.
+- Doc: `docs/OS4.3-AURORA-SUBTITLE-INTELLIGENCE.md`. Device audio/playback QA still pending.

@@ -1,0 +1,4 @@
+# Synthetic Persian fixture for the deterministic harness. Not a production corpus.
+# Columns: id<TAB>reference<TAB>hypothesis
+fa-01	سلام دنیا	سلام دنیا
+fa-02	می‌روم خانه	می روم خانه

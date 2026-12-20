@@ -21,7 +21,8 @@ class SubtitleTranslationEngine(
     suspend fun translate(
         sourceLanguageTag: String,
         targetLanguageTag: String,
-        cues: List<SubtitleCue>
+        cues: List<SubtitleCue>,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): List<TranslatedCue> {
         val source = normalizeLanguageTag(sourceLanguageTag)
         val target = normalizeLanguageTag(targetLanguageTag)
@@ -64,6 +65,7 @@ class SubtitleTranslationEngine(
                 output += cue
             }
             start = end
+            onProgress(start, cues.size)
         }
         return output
     }

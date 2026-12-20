@@ -18,13 +18,16 @@ data class TranscriptCue(
     /** Engine output before Persian normalization; null when it was identical or absent. */
     val rawText: String? = null,
     /** Engine confidence for this cue; null when the engine reports none. */
-    val confidence: Float? = null
+    val confidence: Float? = null,
+    /** Source-language text this cue was translated from; null when not translated. */
+    val sourceText: String? = null
 ) {
     init {
         require(startMs >= 0L) { "Transcript cue start cannot be negative." }
         require(endMs > startMs) { "Transcript cue end must follow its start." }
         require(text.isNotBlank()) { "Transcript cue text cannot be blank." }
         require(confidence == null || confidence in 0f..1f) { "Confidence must be within 0..1." }
+        require(sourceText == null || sourceText.isNotBlank()) { "Source text cannot be blank." }
     }
 
     val isLowConfidence: Boolean get() = confidence != null && confidence < LOW_CONFIDENCE_THRESHOLD
@@ -47,7 +50,11 @@ data class VideoTranscript(
     /** Source language this transcript was machine-translated from, when it was translated. */
     val translatedFrom: String? = null,
     /** Translation provider that produced the displayed text, when it was translated. */
-    val translationProviderId: String? = null
+    val translationProviderId: String? = null,
+    /** Detected spoken language (base tag) that ASR ran on, when known. */
+    val sourceLanguageTag: String? = null,
+    /** Short, real provenance string for how the source language was chosen. */
+    val detectionEvidence: String? = null
 ) {
     init {
         require(mediaUri.isNotBlank()) { "Transcript media URI cannot be blank." }
@@ -70,6 +77,9 @@ data class VideoTranscript(
     fun toRawSubtitleCues(): List<SubtitleCue> =
         cues.map { SubtitleCue(it.startMs, it.endMs, it.rawText ?: it.text) }
 
+    fun toSourceSubtitleCues(): List<SubtitleCue> =
+        cues.map { SubtitleCue(it.startMs, it.endMs, it.sourceText ?: it.rawText ?: it.text) }
+
     companion object {
         fun fromDocument(
             mediaUri: String,
@@ -82,9 +92,15 @@ data class VideoTranscript(
             providerId: String? = null,
             modelId: String? = null,
             translatedFrom: String? = null,
-            translationProviderId: String? = null
+            translationProviderId: String? = null,
+            sourceCues: List<SubtitleCue>? = null,
+            sourceLanguageTag: String? = null,
+            detectionEvidence: String? = null
         ): VideoTranscript {
             require(rawCues.size == cues.size) { "Raw and normalized cues must align." }
+            require(sourceCues == null || sourceCues.size == cues.size) {
+                "Source and translated cue lists must align."
+            }
             require(cueConfidence.isEmpty() || cueConfidence.size == cues.size) {
                 "Cue confidence must align with the cue list."
             }
@@ -94,7 +110,8 @@ data class VideoTranscript(
                     endMs = cue.endMs,
                     text = cue.text,
                     rawText = rawCues[index].text.takeIf { it != cue.text },
-                    confidence = cueConfidence.getOrNull(index)
+                    confidence = cueConfidence.getOrNull(index),
+                    sourceText = sourceCues?.getOrNull(index)?.text?.takeIf { it != cue.text }
                 )
             }.sortedBy { it.startMs }
             return VideoTranscript(
@@ -106,7 +123,9 @@ data class VideoTranscript(
                 providerId = providerId,
                 modelId = modelId,
                 translatedFrom = translatedFrom,
-                translationProviderId = translationProviderId
+                translationProviderId = translationProviderId,
+                sourceLanguageTag = sourceLanguageTag,
+                detectionEvidence = detectionEvidence
             )
         }
     }
@@ -137,7 +156,8 @@ object TranscriptProvenance {
                 endMs = cue.endMs,
                 text = cue.text,
                 rawText = prior?.rawText,
-                confidence = prior?.confidence
+                confidence = prior?.confidence,
+                sourceText = prior?.sourceText
             )
         }
     }

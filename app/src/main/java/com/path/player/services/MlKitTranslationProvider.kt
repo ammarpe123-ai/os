@@ -62,7 +62,7 @@ class MlKitTranslationProvider(
                 for (group in groups) {
                     if (group.size == 1) {
                         val index = group.single()
-                        output += translator.translateCueRecovering(request.cues[index], texts[index])
+                        output += translator.translateCueRecovering(request.cues[index], texts[index], request.targetLanguageTag)
                         continue
                     }
                     val joined = group.joinToString(" ") { texts[it] }
@@ -71,7 +71,11 @@ class MlKitTranslationProvider(
                         if (translated.isBlank()) {
                             null
                         } else {
-                            BoundedSentenceBatcher.split(translated, group.map { texts[it].length })
+                            TranslatedCueAligner.align(translated, group.map { texts[it] })?.takeIf { aligned ->
+                                aligned.indices.all { offset ->
+                                    qualityIssue(request.cues[group[offset]], aligned[offset], request.targetLanguageTag) == null
+                                }
+                            }
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -81,7 +85,7 @@ class MlKitTranslationProvider(
                     if (parts == null) {
                         // One group-level failure must not discard the other valid groups.
                         group.forEach { index ->
-                            output += translator.translateCueRecovering(request.cues[index], texts[index])
+                            output += translator.translateCueRecovering(request.cues[index], texts[index], request.targetLanguageTag)
                         }
                     } else {
                         group.forEachIndexed { offset, index ->
@@ -90,7 +94,7 @@ class MlKitTranslationProvider(
                         }
                     }
                 }
-                TranslationQualityGuard.requireValid(output, request.targetLanguageTag)
+                TranslationQualityGuard.requireValid(output, request.targetLanguageTag, request.cues)
                 output
             } finally {
                 translator.close()
@@ -99,14 +103,33 @@ class MlKitTranslationProvider(
 
     private suspend fun Translator.translateCueRecovering(
         cue: com.path.player.subtitles.SubtitleCue,
-        text: String
+        text: String,
+        targetTag: String
     ): TranslatedCue {
         val chunks = TranslationChunker.chunks(text, MAX_CHARACTERS_PER_CUE)
         val translated = ArrayList<String>(chunks.size)
         chunks.forEach { chunk ->
             translated += translateChunkRecovering(cue, chunk, depth = 0)
         }
-        return TranslatedCue(cue.startMs, cue.endMs, translated.joinToString(" ").trim())
+        val joined = translated.joinToString(" ").trim()
+        val issue = qualityIssue(cue, joined, targetTag)
+        if (issue != null) {
+            throw IOException("ترجمهٔ دیالوگ ${cue.startMs / 1000} ثانیه معتبر نیست: $issue")
+        }
+        return TranslatedCue(cue.startMs, cue.endMs, joined)
+    }
+
+    private fun qualityIssue(
+        cue: com.path.player.subtitles.SubtitleCue,
+        text: String,
+        targetTag: String?
+    ): String? {
+        val tag = targetTag ?: return null
+        return TranslationQualityGuard.issues(
+            listOf(TranslatedCue(cue.startMs, cue.endMs, text)),
+            tag,
+            listOf(cue)
+        ).firstOrNull()
     }
 
     /**

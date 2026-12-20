@@ -34,6 +34,7 @@ internal object AudioPcmDecoder {
         context: Context,
         uri: Uri,
         startPositionMs: Long = 0L,
+        maxDurationMs: Long? = null,
         preferredAudioTrackIndex: Int? = null,
         preferredAudioLanguageTag: String? = null,
         shouldContinue: () -> Boolean = { true },
@@ -41,6 +42,7 @@ internal object AudioPcmDecoder {
         onPcm16Mono: (samples: ShortArray, count: Int, presentationTimeUs: Long) -> Unit
     ): Result {
         require(startPositionMs >= 0L) { "Start position cannot be negative." }
+        require(maxDurationMs == null || maxDurationMs > 0L) { "Maximum duration must be positive." }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -170,6 +172,13 @@ internal object AudioPcmDecoder {
                                         onPcm16Mono(pcm, pcm.size, info.presentationTimeUs)
                                         fedSamples += pcm.size
                                     }
+                                }
+                                if (maxDurationMs != null && firstOutputPtsUs >= 0L &&
+                                    info.presentationTimeUs - firstOutputPtsUs >= maxDurationMs * 1000L
+                                ) {
+                                    // Bounded probe: stop after the requested window instead of
+                                    // decoding the whole file.
+                                    outputDone = true
                                 }
                             }
                             if (durationUs > 0L && firstOutputPtsUs >= 0L) {

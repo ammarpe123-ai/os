@@ -1,5 +1,6 @@
 package com.path.player.services
 
+import com.path.player.subtitles.SubtitleCue
 import java.io.IOException
 import kotlin.math.roundToInt
 
@@ -79,9 +80,16 @@ object TranslationQualityGuard {
     const val MAX_CHARACTERS_PER_SECOND = 80.0
     const val MAX_LINE_CHARACTERS = 120
     const val MAX_LINES = 4
+    const val MAX_CUE_CHARACTERS = 320
     private val PERSIAN_LETTER = Regex("[\\u0600-\\u06FF]")
+    private val LATIN_LETTER = Regex("[A-Za-z]")
+    private val REPLACEMENT_CHARACTER = '\uFFFD'
 
-    fun issues(cues: List<TranslatedCue>, targetLanguageTag: String): List<String> {
+    fun issues(
+        cues: List<TranslatedCue>,
+        targetLanguageTag: String,
+        sourceCues: List<SubtitleCue>? = null
+    ): List<String> {
         val issues = ArrayList<String>()
         val persian = targetLanguageTag.substringBefore('-').lowercase() == "fa"
         cues.forEachIndexed { index, cue ->
@@ -90,8 +98,22 @@ object TranslationQualityGuard {
                 issues += "دیالوگ ${index + 1}: ترجمه خالی است."
                 return@forEachIndexed
             }
-            if (persian && !PERSIAN_LETTER.containsMatchIn(text)) {
-                issues += "دیالوگ ${index + 1}: خروجی ترجمه حروف فارسی ندارد."
+            if (text.length > MAX_CUE_CHARACTERS) {
+                issues += "دیالوگ ${index + 1}: ترجمه بیش از حد بلند است."
+            }
+            if (text.indexOf(REPLACEMENT_CHARACTER) >= 0) {
+                issues += "دیالوگ ${index + 1}: ترجمه نویسهٔ خراب دارد."
+            }
+            if (persian) {
+                val persianLetters = PERSIAN_LETTER.findAll(text).count()
+                val latinLetters = LATIN_LETTER.findAll(text).count()
+                if (persianLetters == 0 && latinLetters > 0) {
+                    issues += "دیالوگ ${index + 1}: خروجی ترجمه به فارسی نیست."
+                } else if (persianLetters == 0) {
+                    issues += "دیالوگ ${index + 1}: خروجی ترجمه حروف فارسی ندارد."
+                } else if (latinLetters > persianLetters * 2) {
+                    issues += "دیالوگ ${index + 1}: خروجی ترجمه به فارسی نیست."
+                }
             }
             val durationMs = (cue.endMs - cue.startMs).coerceAtLeast(1L)
             val cps = text.length * 1_000.0 / durationMs
@@ -102,12 +124,24 @@ object TranslationQualityGuard {
             if (lines.size > MAX_LINES || lines.any { it.length > MAX_LINE_CHARACTERS }) {
                 issues += "دیالوگ ${index + 1}: چیدمان ترجمه برای نمایش خوانا نیست."
             }
+            val previous = cues.getOrNull(index - 1)
+            val previousSource = sourceCues?.getOrNull(index - 1)
+            val source = sourceCues?.getOrNull(index)
+            if (previous != null && source != null && previousSource != null &&
+                previous.text.trim() == text && previousSource.text.trim() != source.text.trim()
+            ) {
+                issues += "دیالوگ ${index + 1}: ترجمه تکراری برای متن متفاوت است."
+            }
         }
         return issues
     }
 
-    fun requireValid(cues: List<TranslatedCue>, targetLanguageTag: String) {
-        val issues = issues(cues, targetLanguageTag)
+    fun requireValid(
+        cues: List<TranslatedCue>,
+        targetLanguageTag: String,
+        sourceCues: List<SubtitleCue>? = null
+    ) {
+        val issues = issues(cues, targetLanguageTag, sourceCues)
         if (issues.isNotEmpty()) throw IOException(issues.first())
     }
 }

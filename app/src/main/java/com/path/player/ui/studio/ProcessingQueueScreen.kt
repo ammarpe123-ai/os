@@ -80,10 +80,12 @@ internal fun ProcessingQueueScreen(
                             is TranscriptionUiState.Completed -> "پایان‌یافته"
                             is TranscriptionUiState.Failed -> "ناموفق"
                             is TranscriptionUiState.Cancelled -> "لغو‌شده"
+                            is TranscriptionUiState.Paused -> "متوقف"
                             TranscriptionUiState.Idle -> "بی‌کار"
                         },
                         positive = state is TranscriptionUiState.Running ||
-                            state is TranscriptionUiState.Completed
+                            state is TranscriptionUiState.Completed ||
+                            state is TranscriptionUiState.Paused
                     )
                 }
                 when (val value = state) {
@@ -103,6 +105,16 @@ internal fun ProcessingQueueScreen(
                         Text(
                             "زیرنویس برای ویدیوی انتخاب‌شده ذخیره شد: ${value.cueCount} دیالوگ.",
                             color = OsPalette.success,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(onClick = { TranscriptionService.resetState() }) {
+                            Text("پاک‌کردن وضعیت")
+                        }
+                    }
+                    is TranscriptionUiState.Paused -> {
+                        Text(
+                            "کار متوقف شد؛ پیشرفت برای ادامه ذخیره شده است.",
+                            color = OsPalette.warning,
                             style = MaterialTheme.typography.bodySmall
                         )
                         OutlinedButton(onClick = { TranscriptionService.resetState() }) {

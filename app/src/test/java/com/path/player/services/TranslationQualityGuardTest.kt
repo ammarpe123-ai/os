@@ -1,5 +1,6 @@
 package com.path.player.services
 
+import com.path.player.subtitles.SubtitleCue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -60,6 +61,44 @@ class TranslationQualityGuardTest {
             "fa"
         )
         assertTrue(persian.isEmpty())
+    }
+
+    @Test
+    fun `guard rejects duplicated output for different source cues`() {
+        val issues = TranslationQualityGuard.issues(
+            cues = listOf(
+                TranslatedCue(0L, 1_000L, "سلام"),
+                TranslatedCue(1_000L, 2_000L, "سلام")
+            ),
+            targetLanguageTag = "fa",
+            sourceCues = listOf(
+                SubtitleCue(0L, 1_000L, "hello"),
+                SubtitleCue(1_000L, 2_000L, "goodbye")
+            )
+        )
+        assertTrue(issues.any { it.contains("تکراری") })
+    }
+
+    @Test
+    fun `guard rejects latin dominant output for persian target`() {
+        val issues = TranslationQualityGuard.issues(
+            listOf(TranslatedCue(0L, 1_000L, "hello world this is english")),
+            "fa"
+        )
+        assertTrue(issues.any { it.contains("فارسی نیست") })
+    }
+
+    @Test
+    fun `guard rejects replacement characters and overlong output`() {
+        val issues = TranslationQualityGuard.issues(
+            listOf(
+                TranslatedCue(0L, 4_000L, "س\uFFFDلام"),
+                TranslatedCue(4_000L, 8_000L, "س".repeat(321))
+            ),
+            "fa"
+        )
+        assertTrue(issues.any { it.contains("خراب") })
+        assertTrue(issues.any { it.contains("بلند") })
     }
 
     @Test

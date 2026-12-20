@@ -504,6 +504,8 @@ class StudioStore internal constructor(
         transcript.modelId?.let { put("modelId", it) }
         transcript.translatedFrom?.let { put("translatedFrom", it) }
         transcript.translationProviderId?.let { put("translationProviderId", it) }
+        transcript.sourceLanguageTag?.let { put("sourceLanguageTag", it) }
+        transcript.detectionEvidence?.let { put("detectionEvidence", it) }
         put("cues", JSONArray().apply {
             transcript.cues.forEach { cue ->
                 put(JSONObject().apply {
@@ -512,6 +514,7 @@ class StudioStore internal constructor(
                     put("text", cue.text)
                     cue.rawText?.let { put("rawText", it) }
                     cue.confidence?.let { put("confidence", it.toDouble()) }
+                    cue.sourceText?.let { put("sourceText", it) }
                 })
             }
         })
@@ -531,7 +534,8 @@ class StudioStore internal constructor(
                     item.optDouble("confidence").toFloat().coerceIn(0f, 1f)
                 } else {
                     null
-                }
+                },
+                sourceText = item.optStringOrNull("sourceText")
             )
         }
         return VideoTranscript(
@@ -544,7 +548,9 @@ class StudioStore internal constructor(
             providerId = root.optStringOrNull("providerId"),
             modelId = root.optStringOrNull("modelId"),
             translatedFrom = root.optStringOrNull("translatedFrom"),
-            translationProviderId = root.optStringOrNull("translationProviderId")
+            translationProviderId = root.optStringOrNull("translationProviderId"),
+            sourceLanguageTag = root.optStringOrNull("sourceLanguageTag"),
+            detectionEvidence = root.optStringOrNull("detectionEvidence")
         )
     }
 

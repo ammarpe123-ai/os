@@ -2502,35 +2502,13 @@ private fun OsPlayerApp(
             return
         }
         playbackError = null
-        val installedModel = localModelStore.installed().firstOrNull { model ->
-            model.format == LocalModelFormat.VOSK_DIRECTORY &&
-                localModelStore.modelDirectory(model) != null
-        }
-        if (installedModel != null) {
-            if (!VoskRuntime.isAvailable()) {
-                playbackError = "مدل نصب شده اما موتور بومی Vosk روی این دستگاه بارگذاری نشد."
-                return
-            }
-            pendingTranscriptionAfterInstall = null
-            pendingTranscriptionModelId = null
-            TranscriptionService.start(
-                context = context,
-                mediaUri = mediaUri,
-                modelId = installedModel.id,
-                resume = false,
-                languageTag = installedModel.languageTag
-            )
-            return
-        }
-        val definition = LocalModelCatalog.downloadable.firstOrNull()
-        if (definition == null) {
-            playbackError = "مدل گفتار به متن برای دانلود در دسترس نیست."
-            return
-        }
-        pendingTranscriptionAfterInstall = mediaUri
-        pendingTranscriptionModelId = definition.id
-        sourceDescription = "دانلود مدل گفتار به متن برای ساخت زیرنویس…"
-        modelInstallManager.install(definition)
+        // Route through the same detector/routing path as the one-tap flow so an
+        // English-only model is never run on Persian audio (or the reverse).
+        TranscriptionService.startAuto(
+            context = context,
+            mediaUri = mediaUri,
+            targetLanguageTag = com.path.player.studio.SubtitleLanguagePreference.load(context)
+        )
     }
 
     LaunchedEffect(modelInstallManager) {

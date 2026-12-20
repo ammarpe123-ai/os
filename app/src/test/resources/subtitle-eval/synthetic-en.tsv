@@ -1,0 +1,4 @@
+# Synthetic English fixture for the deterministic harness. Not a production corpus.
+# Columns: id<TAB>reference<TAB>hypothesis
+en-01	the quick brown fox jumps over the lazy dog	the quick brown fox jumps over the lazy dog
+en-02	hello world	hello word

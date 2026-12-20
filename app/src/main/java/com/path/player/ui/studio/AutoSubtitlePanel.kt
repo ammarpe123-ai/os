@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,12 +50,15 @@ import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.ModelInstallManager
 import com.path.player.studio.ModelInstallPhase
 import com.path.player.studio.ModelInstaller
+import com.path.player.studio.SubtitleLanguagePreference
 import com.path.player.services.MlKitTranslationProvider
 import com.path.player.services.TranslationLanguages
 import com.path.player.studio.asr.AsrEnginePreference
 import com.path.player.studio.asr.AsrEngineRegistry
 import com.path.player.studio.asr.AsrLanguagePolicy
+import com.path.player.studio.asr.PersianSubtitleStyle
 import com.path.player.studio.asr.TranscriptionCheckpointStore
+import com.path.player.studio.asr.TranscriptionPhase
 import com.path.player.studio.asr.TranscriptionPresentationPolicy
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
@@ -65,8 +70,40 @@ import com.path.player.ui.components.formatFileSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Target languages offered in the player sheet; the source must be an English ASR model. */
-private val TARGET_LANGUAGE_TAGS = listOf("fa", "ar", "tr", "de", "fr", "es", "ru", "zh", "hi", "ur")
+/** Target languages offered in Subtitle Studio. Persian is the product default. */
+private val TARGET_LANGUAGE_TAGS = SubtitleLanguagePreference.options()
+
+private enum class SourceLanguageMode { AUTO, ENGLISH, PERSIAN }
+
+private fun sourceModeTag(mode: SourceLanguageMode): String? = when (mode) {
+    SourceLanguageMode.AUTO -> null
+    SourceLanguageMode.ENGLISH -> "en"
+    SourceLanguageMode.PERSIAN -> "fa"
+}
+
+private fun sourceModeLabel(mode: SourceLanguageMode): String = when (mode) {
+    SourceLanguageMode.AUTO -> "تشخیص خودکار"
+    SourceLanguageMode.ENGLISH -> "انگلیسی"
+    SourceLanguageMode.PERSIAN -> "فارسی"
+}
+
+private fun phaseLabel(phase: TranscriptionPhase): String = when (phase) {
+    TranscriptionPhase.DETECTING_LANGUAGE -> "تشخیص زبان"
+    TranscriptionPhase.TRANSCRIBING -> "گفتار به متن"
+    TranscriptionPhase.TRANSLATING -> "ترجمه"
+    TranscriptionPhase.SAVING -> "همگام‌سازی و ذخیره"
+}
+
+private data class PendingStart(
+    val mediaUri: String,
+    val targetLanguageTag: String?,
+    val manualSourceTag: String?,
+    val auto: Boolean,
+    val resume: Boolean,
+    val modelId: String? = null,
+    val modelLanguageTag: String? = null,
+    val style: PersianSubtitleStyle
+)
 
 /**
  * One-tap offline subtitle creation. The user picks a source model and an optional target
@@ -119,14 +156,21 @@ internal fun AutoSubtitlePanel(
     val selectableEngines = remember { AsrEnginePreference.selectable() }
     val allEngines = remember { AsrEngineRegistry.engines() }
     var selectedEngine by remember { mutableStateOf(AsrEnginePreference.load(context)) }
-    var targetLanguageTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var targetLanguageTag by rememberSaveable {
+        mutableStateOf<String?>(SubtitleLanguagePreference.load(context))
+    }
+    var sourceMode by rememberSaveable { mutableStateOf(SourceLanguageMode.AUTO) }
+    var persianStyle by rememberSaveable { mutableStateOf(PersianSubtitleStyle.FORMAL) }
+    var consentPending by remember { mutableStateOf<PendingStart?>(null) }
     val targetLanguageName = targetLanguageTag?.let(TranslationLanguages::displayName)
     val sourceLanguageTag = installed?.languageTag ?: definition?.languageTag
-    val requestedTargetTag = targetLanguageTag
-    val translationSupported = sourceLanguageTag != null && requestedTargetTag != null &&
-        MlKitTranslationProvider.isSupported(sourceLanguageTag, requestedTargetTag)
-    val sourceIsEnglish = TranslationLanguages.baseCode(sourceLanguageTag.orEmpty()) == "en"
-    val translationReady = targetLanguageTag == null || (sourceIsEnglish && translationSupported)
+    val sourceBase = TranslationLanguages.baseCode(sourceLanguageTag.orEmpty())
+    val requestedTarget = targetLanguageTag
+    val translationSupported = sourceLanguageTag != null && requestedTarget != null &&
+        MlKitTranslationProvider.isSupported(sourceLanguageTag, requestedTarget)
+    val translationReady = targetLanguageTag == null ||
+        targetLanguageTag == sourceBase ||
+        translationSupported
     val languageCompatibility = installed?.let {
         AsrLanguagePolicy.checkModel(definition?.languageTag, it, definition)
     }
@@ -137,10 +181,16 @@ internal fun AutoSubtitlePanel(
         modelCompatible
     val busyInstalling = installState?.isBusy == true || installManager.isRunning(selectedModelId)
     val hasPartial = definition != null && installer.hasPartialDownload(definition.id)
+    val paused = transcriptionState as? TranscriptionUiState.Paused
+    val pausedForThisVideo = paused != null && paused.mediaUri == selectedVideo?.uri
     val checkpointExists = remember(selectedVideo?.uri, installed?.id, transcriptionState, models) {
         val video = selectedVideo
         val model = installed
         video != null && model != null && !isTranscribing && checkpointStore.exists(video.uri, model.id)
+    }
+    val anyCheckpointExists = remember(selectedVideo?.uri, models, transcriptionState) {
+        val video = selectedVideo
+        video != null && models.any { checkpointStore.exists(video.uri, it.id) }
     }
 
     LaunchedEffect(installStates, selectedModelId) {
@@ -159,6 +209,9 @@ internal fun AutoSubtitlePanel(
                         notice = null
                     } else {
                         val extras = buildList {
+                            if (value.translationApplied) {
+                                add("ترجمه از ${TranslationLanguages.displayName(value.sourceLanguageTag)}")
+                            }
                             if (value.lowConfidenceCues > 0) add("${value.lowConfidenceCues} دیالوگ کم‌اطمینان")
                             if (value.normalizationApplied) add("نویسه‌های فارسی یکسان‌سازی شد")
                         }
@@ -184,7 +237,75 @@ internal fun AutoSubtitlePanel(
                 onChanged()
                 TranscriptionService.resetState()
             }
+            is TranscriptionUiState.Paused -> {
+                notice = "کار متوقف شد؛ اگر پیشرفت ذخیره شده باشد، «ادامه» آن را از همان‌جا پی می‌گیرد."
+                onChanged()
+            }
             else -> Unit
+        }
+    }
+
+    fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    fun launch(pending: PendingStart, consent: Boolean) {
+        requestNotificationPermission()
+        error = null
+        notice = null
+        warning = null
+        if (pending.auto) {
+            TranscriptionService.startAuto(
+                context = context,
+                mediaUri = pending.mediaUri,
+                targetLanguageTag = pending.targetLanguageTag,
+                manualSourceLanguageTag = pending.manualSourceTag,
+                translationConsent = consent,
+                persianStyle = pending.style,
+                resume = pending.resume
+            )
+        } else {
+            val modelId = pending.modelId ?: return
+            TranscriptionService.start(
+                context = context,
+                mediaUri = pending.mediaUri,
+                modelId = modelId,
+                resume = pending.resume,
+                languageTag = pending.modelLanguageTag,
+                targetLanguageTag = pending.targetLanguageTag,
+                translationConsent = consent,
+                persianStyle = pending.style
+            )
+        }
+    }
+
+    fun needsTranslationConsent(target: String?, sourceBase: String?): Boolean =
+        target != null && target != sourceBase
+
+    fun requestOneTap(resume: Boolean, manualOverride: String? = null) {
+        val video = selectedVideo
+        when {
+            video == null -> error = "ابتدا یک ویدیو انتخاب کن."
+            MediaIdentity.isVault(video.uri) -> error =
+                "زیرنویس رسانهٔ گنجینه نباید بیرون از گنجینه ذخیره شود."
+            else -> {
+                val manual = manualOverride ?: sourceModeTag(sourceMode)
+                val pending = PendingStart(
+                    mediaUri = video.uri,
+                    targetLanguageTag = targetLanguageTag,
+                    manualSourceTag = manual,
+                    auto = true,
+                    resume = resume,
+                    style = persianStyle
+                )
+                if (needsTranslationConsent(targetLanguageTag, manual)) {
+                    consentPending = pending
+                } else {
+                    launch(pending, consent = false)
+                }
+            }
         }
     }
 
@@ -200,24 +321,25 @@ internal fun AutoSubtitlePanel(
                 ?: "زبان مدل با زبان انتخاب‌شده هم‌خوان نیست."
             !providerReady -> error = "موتور بومی Vosk روی این دستگاه بارگذاری نشد."
             selectedEngine == null -> error = "هیچ موتور گفتار به متن قابل اجرایی روی این دستگاه پیدا نشد."
-            targetLanguageTag != null && !translationSupported -> error =
-                "برای ساخت زیرنویس ${targetLanguageName.orEmpty()}، ابتدا مدل گفتار انگلیسی را نصب و انتخاب کن؛ " +
-                    "سپس مدل ترجمهٔ انگلیسی→${targetLanguageName.orEmpty()} در اولین استفاده با رضایت دانلود می‌شود."
+            targetLanguageTag != null && targetLanguageTag != sourceBase && !translationSupported -> error =
+                "ترجمه از «${TranslationLanguages.displayName(sourceLanguageTag.orEmpty())}» به " +
+                    "«${targetLanguageName.orEmpty()}» با موتور روی‌دستگاه پشتیبانی نمی‌شود."
             else -> {
-                error = null
-                notice = null
-                warning = null
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                TranscriptionService.start(
-                    context = context,
+                val pending = PendingStart(
                     mediaUri = video.uri,
-                    modelId = model.id,
+                    targetLanguageTag = targetLanguageTag,
+                    manualSourceTag = sourceBase,
+                    auto = false,
                     resume = resume,
-                    languageTag = definition?.languageTag ?: model.languageTag,
-                    targetLanguageTag = targetLanguageTag
+                    modelId = model.id,
+                    modelLanguageTag = definition?.languageTag ?: model.languageTag,
+                    style = persianStyle
                 )
+                if (needsTranslationConsent(targetLanguageTag, sourceBase)) {
+                    consentPending = pending
+                } else {
+                    launch(pending, consent = false)
+                }
             }
         }
     }
@@ -239,40 +361,11 @@ internal fun AutoSubtitlePanel(
                 val installedModel = installManager.installAndAwait(target)
                 models = modelStore.installed()
                 selectedModelId = target.id
-                val video = selectedVideo
                 val runnable = VoskRuntime.isAvailable() &&
                     modelStore.modelDirectory(installedModel) != null
-                val targetTag = targetLanguageTag
-                val translationOk = targetTag == null ||
-                    MlKitTranslationProvider.isSupported(
-                        installedModel.languageTag.orEmpty(),
-                        targetTag
-                    )
-                when {
-                    video == null -> notice = "مدل «${target.displayName}» نصب شد. برای شروع، یک ویدیو انتخاب کن."
-                    !runnable -> notice = "مدل نصب شد، اما موتور بومی Vosk روی این دستگاه بارگذاری نشد."
-                    !translationOk -> error =
-                        "مدل نصب شد، اما ترجمهٔ «${installedModel.languageTag}» به " +
-                            "«${targetLanguageName.orEmpty()}» پشتیبانی نمی‌شود. مدل گفتار انگلیسی را انتخاب کن."
-                    else -> {
-                        notice = if (targetLanguageTag != null) {
-                            "مدل «${target.displayName}» نصب شد. رونویسی و ترجمهٔ " +
-                                "«${targetLanguageName.orEmpty()}» برای همان ویدیو شروع می‌شود."
-                        } else {
-                            "مدل «${target.displayName}» نصب شد. رونویسی برای همان ویدیو شروع می‌شود."
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        TranscriptionService.start(
-                            context = context,
-                            mediaUri = video.uri,
-                            modelId = target.id,
-                            resume = false,
-                            languageTag = target.languageTag,
-                            targetLanguageTag = targetLanguageTag
-                        )
-                    }
+                notice = when {
+                    !runnable -> "مدل نصب شد، اما موتور بومی Vosk روی این دستگاه بارگذاری نشد."
+                    else -> "مدل «${target.displayName}» نصب شد. حالا دکمهٔ «زیرنویس … خودکار» را بزن."
                 }
             } catch (cancelled: CancellationException) {
                 notice = if (installManager.state(target.id)?.phase == ModelInstallPhase.CANCELLED) {
@@ -284,6 +377,32 @@ internal fun AutoSubtitlePanel(
                 error = failure.message ?: "نصب مدل ناموفق بود."
             }
         }
+    }
+
+    consentPending?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { consentPending = null },
+            title = { Text("دانلود مدل ترجمهٔ روی‌دستگاه") },
+            text = {
+                Text(
+                    "اگر زبان صدا با ${pending.targetLanguageTag?.let(TranslationLanguages::displayName).orEmpty()} متفاوت باشد، " +
+                        "مدل ترجمهٔ ML Kit یک‌بار از سرویس گوگل دانلود می‌شود؛ این دانلود به Wi‑Fi نیاز دارد و ممکن است داده مصرف کند. " +
+                        "در این مرحله فقط درخواست مدل به گوگل می‌رود، نه متن زیرنویس. " +
+                        "پس از دانلود، ترجمه روی همین گوشی و آفلاین اجرا می‌شود و متن زیرنویس به سرورهای پروژه ارسال نمی‌شود. " +
+                        "ادامه می‌دهی؟"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val start = pending
+                    consentPending = null
+                    launch(start, consent = true)
+                }) { Text("موافقم و ادامه") }
+            },
+            dismissButton = {
+                TextButton(onClick = { consentPending = null }) { Text("لغو") }
+            }
+        )
     }
 
     StudioCard {
@@ -360,7 +479,70 @@ internal fun AutoSubtitlePanel(
             style = MaterialTheme.typography.labelSmall
         )
 
-        Text("زبان مقصد زیرنویس:", color = OsPalette.textMuted, style = MaterialTheme.typography.labelMedium)
+        Text(
+            "زیرنویس خودکار (یک ضربه)",
+            color = OsPalette.textPrimary,
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(
+            "تشخیص زبان صدا ← گفتار به متن ← ترجمه ← همگام‌سازی. پردازش روی همین گوشی است؛ " +
+                "مدل‌ها فقط با تأیید تو دانلود می‌شوند.",
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.bodySmall
+        )
+        Button(
+            onClick = { requestOneTap(false) },
+            enabled = selectedVideo != null && !vaultMedia && !isTranscribing && !otherVideoTranscribing,
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = OsPalette.accent,
+                contentColor = OsPalette.onAccent
+            )
+        ) {
+            Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (targetLanguageTag != null) {
+                    "زیرنویس ${targetLanguageName.orEmpty()} خودکار"
+                } else {
+                    "زیرنویس خودکار (بدون ترجمه)"
+                }
+            )
+        }
+
+        Text("زبان صدا:", color = OsPalette.textMuted, style = MaterialTheme.typography.labelMedium)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(SourceLanguageMode.entries, key = { it.name }) { mode ->
+                OsFilterChip(
+                    text = sourceModeLabel(mode),
+                    selected = sourceMode == mode,
+                    onClick = {
+                        if (!isTranscribing) {
+                            sourceMode = mode
+                            error = null
+                            warning = null
+                        }
+                    }
+                )
+            }
+        }
+        Text(
+            if (sourceMode == SourceLanguageMode.AUTO) {
+                "برای تشخیص خودکار، هر دو مدل فارسی و انگلیسی را نصب کن یا فایل باید برچسب زبان صدا داشته باشد. " +
+                    "اگر شواهد کافی نباشد، برنامه حدس نمی‌زند و زبان را از تو می‌پرسد."
+            } else {
+                "زبان صدا دستی انتخاب شده است؛ رونویسی با مدل همان زبان انجام می‌شود و مدل ناهم‌زبان اجرا نمی‌شود."
+            },
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
+
+        Text(
+            "زبان مقصد زیرنویس (مستقل از زبان صدا):",
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.labelMedium
+        )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             item {
                 OsFilterChip(
@@ -369,6 +551,7 @@ internal fun AutoSubtitlePanel(
                     onClick = {
                         if (!isTranscribing) {
                             targetLanguageTag = null
+                            SubtitleLanguagePreference.save(context, null)
                             error = null
                             warning = null
                         }
@@ -382,44 +565,100 @@ internal fun AutoSubtitlePanel(
                     onClick = {
                         if (!isTranscribing) {
                             targetLanguageTag = tag
+                            SubtitleLanguagePreference.save(context, tag)
                             error = null
                             warning = null
-                            val english = catalog.firstOrNull {
-                                TranslationLanguages.baseCode(it.languageTag.orEmpty()) == "en"
-                            }
-                            if (english != null && selectedModelId != english.id) {
-                                selectedModelId = english.id
-                            }
                         }
                     }
                 )
             }
         }
-        if (targetLanguageTag != null) {
+
+        Text("سبک نگارش فارسی:", color = OsPalette.textMuted, style = MaterialTheme.typography.labelMedium)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(PersianSubtitleStyle.entries, key = { it.name }) { style ->
+                OsFilterChip(
+                    text = if (style == PersianSubtitleStyle.FORMAL) "رسمی" else "محاوره‌ای",
+                    selected = persianStyle == style,
+                    onClick = { if (!isTranscribing) persianStyle = style }
+                )
+            }
+        }
+        Text(
+            "سبک فقط نشانه‌گذاری و فاصله را تنظیم می‌کند؛ موتور روی‌دستگاه واژه‌ها را بازنویسی نمی‌کند.",
+            color = OsPalette.textMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
+
+        if (runningForThisVideo) {
             Text(
-                "منبع: گفتار انگلیسی ← مقصد: ${targetLanguageName.orEmpty()}. رونویسی با مدل انگلیسی Vosk انجام می‌شود " +
-                    "و سپس متن با مدل ترجمهٔ روی‌دستگاه ML Kit برگردانده می‌شود. زمان‌بندی دیالوگ‌ها حفظ می‌شود.",
-                color = OsPalette.textSecondary,
+                "مرحله: ${phaseLabel(running?.phase ?: TranscriptionPhase.TRANSCRIBING)}",
+                color = OsPalette.accent,
                 style = MaterialTheme.typography.bodySmall
             )
+            when (running?.phase) {
+                TranscriptionPhase.DETECTING_LANGUAGE -> Text(
+                    "در حال بررسی نمونه‌های صوتی برای تشخیص زبان…",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                TranscriptionPhase.TRANSCRIBING -> Text(
+                    "${((running.progress) * 100f).toInt().coerceIn(0, 100)}٪ • ${running.words} کلمه",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                TranscriptionPhase.TRANSLATING -> Text(
+                    "${running?.translationDone ?: 0} از ${running?.translationTotal ?: 0} دیالوگ ترجمه شد",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                TranscriptionPhase.SAVING -> Text(
+                    "ذخیرهٔ فایل زیرنویس…",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                null -> Unit
+            }
+            OsProgressBar(fraction = running?.progress ?: 0f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { TranscriptionService.pause(context) },
+                    enabled = running?.phase == TranscriptionPhase.TRANSCRIBING
+                ) { Text("توقف") }
+                OutlinedButton(onClick = { TranscriptionService.cancel(context) }) {
+                    Text("لغو", color = OsPalette.error)
+                }
+            }
+        } else if (otherVideoTranscribing) {
             Text(
-                "مدل ترجمهٔ انگلیسی→${targetLanguageName.orEmpty()} در اولین استفاده با رضایت تو دانلود می‌شود و " +
-                    "سپس آفلاین اجرا می‌شود؛ متن زیرنویس به سرورهای پروژه ارسال نمی‌شود.",
-                color = OsPalette.textMuted,
-                style = MaterialTheme.typography.labelSmall
+                "یک رونویسی برای ویدیوی دیگری در حال اجراست و پیشرفت آن به این ویدیو مربوط نیست.",
+                color = OsPalette.warning,
+                style = MaterialTheme.typography.bodySmall
             )
-            if (!sourceIsEnglish) {
-                Text(
-                    "مدل انتخاب‌شده انگلیسی نیست. برای این حالت مدل «English (US)» را انتخاب یا نصب کن.",
-                    color = OsPalette.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else if (!translationSupported) {
-                Text(
-                    "ترجمهٔ این زبان به «${targetLanguageName.orEmpty()}» با موتور روی‌دستگاه پشتیبانی نمی‌شود.",
-                    color = OsPalette.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
+            OutlinedButton(onClick = { TranscriptionService.cancel(context) }) {
+                Text("لغو رونویسی ویدیوی دیگر", color = OsPalette.error)
+            }
+        } else if (pausedForThisVideo && paused != null) {
+            val canResume = paused.phase == TranscriptionPhase.TRANSCRIBING && anyCheckpointExists
+            Text(
+                if (canResume) {
+                    "کار متوقف شده و پیشرفت ذخیره شده است."
+                } else {
+                    "کار متوقف شده است؛ برای این مرحله پیشرفت ذخیره نشده و از ابتدا اجرا می‌شود."
+                },
+                color = OsPalette.warning,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { requestOneTap(canResume, paused.detectedLanguageTag) },
+                    enabled = selectedVideo != null && !vaultMedia,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OsPalette.accent,
+                        contentColor = OsPalette.onAccent
+                    )
+                ) { Text(if (canResume) "ادامه" else "شروع دوباره") }
+                OutlinedButton(onClick = { TranscriptionService.resetState() }) { Text("پاک‌کردن وضعیت") }
             }
         }
 

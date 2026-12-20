@@ -1,5 +1,6 @@
 package com.path.player.studio
 
+import com.path.player.subtitles.SubtitleCue
 import com.path.player.testutil.FakeSharedPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +15,30 @@ class StudioStoreTest {
         preferences: FakeSharedPreferences = FakeSharedPreferences(),
         directory: java.io.File = Files.createTempDirectory("studio-store-test").toFile()
     ) = StudioStore(preferences, directory)
+
+    @Test
+    fun transcriptRoundTripKeepsSourceTextAndDetectionEvidence() {
+        val store = newStore()
+        val transcript = VideoTranscript.fromDocument(
+            mediaUri = "content://video/round-trip",
+            languageTag = "fa",
+            cues = listOf(SubtitleCue(0L, 1_000L, "سلام")),
+            source = TranscriptSource.LOCAL_ASR,
+            updatedAtMs = 7L,
+            translatedFrom = "en",
+            translationProviderId = "mlkit-translate",
+            sourceCues = listOf(SubtitleCue(0L, 1_000L, "hello")),
+            sourceLanguageTag = "en",
+            detectionEvidence = "auto:container_tag:0.90"
+        )
+        store.saveTranscript(transcript)
+
+        val loaded = store.transcripts().getValue("content://video/round-trip")
+        assertEquals("hello", loaded.cues.single().sourceText)
+        assertEquals("en", loaded.sourceLanguageTag)
+        assertEquals("auto:container_tag:0.90", loaded.detectionEvidence)
+        assertEquals("fa", loaded.languageTag)
+    }
 
     @Test
     fun durableReplacementsFailWhenTheCommitFails() {

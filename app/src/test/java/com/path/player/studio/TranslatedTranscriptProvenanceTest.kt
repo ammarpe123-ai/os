@@ -27,6 +27,26 @@ class TranslatedTranscriptProvenanceTest {
     }
 
     @Test
+    fun `translated cues keep their source text and language provenance`() {
+        val transcript = VideoTranscript.fromDocument(
+            mediaUri = "content://video/3",
+            languageTag = "fa",
+            cues = listOf(SubtitleCue(0L, 1_000L, "سلام")),
+            source = TranscriptSource.LOCAL_ASR,
+            updatedAtMs = 3L,
+            translatedFrom = "en",
+            translationProviderId = "mlkit-translate",
+            sourceCues = listOf(SubtitleCue(0L, 1_000L, "hello")),
+            sourceLanguageTag = "en",
+            detectionEvidence = "auto:container_tag+text_identification:0.91"
+        )
+        assertEquals("hello", transcript.cues.single().sourceText)
+        assertEquals("en", transcript.sourceLanguageTag)
+        assertEquals("auto:container_tag+text_identification:0.91", transcript.detectionEvidence)
+        assertEquals("hello", transcript.toSourceSubtitleCues().single().text)
+    }
+
+    @Test
     fun `an untranslated transcript leaves translation fields empty`() {
         val transcript = VideoTranscript.fromDocument(
             mediaUri = "content://video/2",
