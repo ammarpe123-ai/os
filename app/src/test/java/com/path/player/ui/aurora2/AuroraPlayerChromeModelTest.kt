@@ -142,4 +142,24 @@ class AuroraPlayerChromeModelTest {
         assertFalse(AuroraPlayerChromeModel.pipEnabled(pipAvailable = false, hasMedia = true, isFullscreen = true))
         assertFalse(AuroraPlayerChromeModel.pipEnabled(pipAvailable = true, hasMedia = true, isFullscreen = false))
     }
+
+    @Test
+    fun `subtitle tool signposts the offline persian flow only when a subtitle is missing`() {
+        val noTracks = AuroraPlayerChromeModel.tools(
+            AuroraPlayerCapabilities(
+                hasMedia = true,
+                hasAudioTracks = true,
+                hasSubtitleTracks = false,
+                hasVideoFormat = true,
+                hasSmartTimeline = false,
+                queueSize = 1,
+                audioStudioAvailable = false,
+                sleepTimerAvailable = true,
+                pipAvailable = true
+            )
+        ).first { it.id == AuroraPlayerToolId.SUBTITLE }
+
+        assertTrue(noTracks.hint.contains("فارسی"))
+        assertTrue(noTracks.hint.contains("مدل"))
+    }
 }

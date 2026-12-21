@@ -92,7 +92,7 @@ internal object AuroraPlayerChromeModel {
             hint = if (capabilities.hasSubtitleTracks) {
                 "انتخاب، هم‌زمان‌سازی و ظاهر زیرنویس"
             } else {
-                "می‌توانی زیرنویس اضافه کنی یا بسازی"
+                "افزودن زیرنویس، یا ساخت خودکار فارسی پس از نصب مدل"
             }
         ),
         AuroraPlayerTool(

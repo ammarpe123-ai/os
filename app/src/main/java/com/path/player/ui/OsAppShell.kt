@@ -351,11 +351,11 @@ private fun OsDestinationContent(
             OsMainDestination.HOME -> HomeScreen(
                 state = state,
                 player = playerUi,
+                experienceMode = experienceMode,
                 onOpenDestination = onSelectDestination,
                 onChooseVideo = libraryActions.onChooseVideo,
                 onOpenPlayer = libraryActions.onOpenPlayer,
                 onOpenHistory = libraryActions.onOpenHistory,
-                onTogglePlay = playerActions.onTogglePlay,
                 onResume = libraryActions.onResume,
                 onPlay = libraryActions.onPlay,
                 onScanDevice = libraryActions.onScanDevice,
@@ -363,7 +363,6 @@ private fun OsDestinationContent(
                 onToggleFavorite = libraryActions.onToggleFavorite,
                 onAddToPlaylist = libraryActions.onAddToPlaylist,
                 onRemoveHistory = libraryActions.onRemoveHistory,
-                onClearHistory = libraryActions.onClearHistory,
                 onboardingVisible = !personalization.onboardingCompleted,
                 onDismissOnboarding = personalizationActions.onDismissOnboarding
             )
@@ -407,6 +406,7 @@ private fun OsDestinationContent(
                 state = state,
                 appearance = appearance,
                 onAppearanceChange = onAppearanceChange,
+                onChooseVideo = libraryActions.onChooseVideo,
                 onPlay = libraryActions.onPlay,
                 onToggleFavorite = libraryActions.onToggleFavorite,
                 onSetFavorite = libraryActions.onSetFavorite,

@@ -1,5 +1,8 @@
 package com.path.player.ui.aurora2
 
+import com.path.player.os4.OsExperienceMode
+import com.path.player.os4.OsExperiencePolicy
+
 /** Stable section identity for the Settings screen and its search. */
 internal enum class AuroraSettingsSection(
     val title: String,
@@ -16,6 +19,13 @@ internal enum class AuroraSettingsSection(
     SECURITY("امنیت و قفل", "امنیت", listOf("قفل", "امنیت", "حریم", "گنجینه", "رمز")),
     ABOUT("دربارهٔ OS", "درباره", listOf("درباره", "نسخه", "بسته", "آفلاین", "تبلیغ"))
 }
+
+/** How the advanced group is presented for the current mode and search query. */
+internal data class SettingsDisclosure(
+    val showAdvancedGroup: Boolean,
+    val advancedExpanded: Boolean,
+    val showSimpleRemedy: Boolean
+)
 
 internal object AuroraSettingsModel {
 
@@ -38,4 +48,24 @@ internal object AuroraSettingsModel {
 
     /** True when at least one section remains; drives the "no result" notice. */
     fun hasResults(query: String): Boolean = visibleSections(query).isNotEmpty()
+
+    /**
+     * Advanced rows stay available but collapsed. A search that matches advanced content
+     * opens the group instead of silently hiding the result; Simple mode explains the remedy.
+     */
+    fun disclosure(
+        mode: OsExperienceMode,
+        query: String,
+        advancedExpanded: Boolean
+    ): SettingsDisclosure {
+        val searching = normalize(query).isNotEmpty()
+        val advancedMatches = matches(query, AuroraSettingsSection.ONLINE) ||
+            matches(query, AuroraSettingsSection.DIAGNOSTICS)
+        val showGroup = OsExperiencePolicy.showsAdvancedSettings(mode)
+        return SettingsDisclosure(
+            showAdvancedGroup = showGroup,
+            advancedExpanded = showGroup && (advancedExpanded || (searching && advancedMatches)),
+            showSimpleRemedy = !showGroup && (!searching || advancedMatches)
+        )
+    }
 }

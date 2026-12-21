@@ -17,7 +17,10 @@ import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsDimens
 import com.path.player.library.LibraryVideo
 import com.path.player.designsystem.OsNumbers
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Movie
 import com.path.player.ui.components.AuroraPageHeader
+import com.path.player.ui.components.OsIconAction
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsSegmentedControl
 
@@ -35,6 +38,7 @@ internal fun LibraryHubScreen(
     state: LibraryUiState,
     appearance: OsAppearance,
     onAppearanceChange: (OsAppearance) -> Unit,
+    onChooseVideo: () -> Unit,
     onPlay: (LibraryVideo) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onSetFavorite: (Set<String>, Boolean) -> Unit,
@@ -55,6 +59,13 @@ internal fun LibraryHubScreen(
             AuroraPageHeader(
                 eyebrow = "AURORA LIBRARY",
                 title = "کتابخانه",
+                actions = {
+                    OsIconAction(
+                        icon = Icons.Outlined.Movie,
+                        contentDescription = "باز کردن فایل ویدیو از گوشی",
+                        onClick = onChooseVideo
+                    )
+                },
                 subtitle = if (state.videos.isNotEmpty()) {
                     "${OsNumbers.count(state.videos.size)} ویدیو • ${OsNumbers.count(folderCount)} پوشه • ${OsNumbers.count(state.favorites.size)} علاقه‌مندی"
                 } else {

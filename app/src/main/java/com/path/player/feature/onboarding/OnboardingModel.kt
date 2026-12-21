@@ -9,12 +9,30 @@ data class OnboardingStep(
     val body: String
 )
 
+/** Compact first-run card. Every action maps to a real SAF or MediaStore flow. */
+data class OnboardingHomePlan(
+    val title: String,
+    val body: String,
+    val primaryLabel: String,
+    val secondaryLabel: String,
+    val privacyNote: String
+)
+
 /**
  * First-run guidance shown once on Home and reopenable from Settings. The version lets a
  * future release re-introduce guidance without losing the fact that older tips were read.
  */
 object OnboardingModel {
     const val VERSION = 1
+
+    /** The card is short on purpose: one sentence and two real actions. */
+    val homePlan: OnboardingHomePlan = OnboardingHomePlan(
+        title = "شروع سریع",
+        body = "یک ویدیو باز کن یا پوشه‌ات را انتخاب کن؛ کتابخانه خودش ساخته می‌شود.",
+        primaryLabel = "باز کردن ویدیو",
+        secondaryLabel = "انتخاب پوشه",
+        privacyNote = "بدون آپلود؛ فایل‌ها روی همین گوشی می‌مانند."
+    )
 
     val steps: List<OnboardingStep> = listOf(
         OnboardingStep(

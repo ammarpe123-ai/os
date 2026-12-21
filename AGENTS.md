@@ -263,3 +263,23 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `SubtitleLanguagePreferenceTest`, `SubtitleTranslationConsentTest`,
   `TranscriptionStatePolicyTest`, plus provenance/quality-guard tests.
 - Doc: `docs/OS4.3-AURORA-SUBTITLE-INTELLIGENCE.md`. Device audio/playback QA still pending.
+
+## OS — Effortless Experience 2.0 (2026-12-21)
+
+- Presentation/IA increment on the OS 4.1 branch. No version, schema, permission, dependency or
+  engine change.
+- `ui/aurora2/EffortlessHomeModel.kt` is the single Home plan: hero mode (reuses
+  `AuroraHomeModel.hero`), exactly one primary action (open player / resume / open video),
+  quiet secondary actions, empty-library next steps, and the two real shelves. Tool visibility
+  comes from `OsNavigationModel.overflowFor`.
+- `ui/HomeScreen.kt` is now a player home: no statistics, folders, favourites or playlists
+  shelves. "Open video" (SAF) is always reachable, and the continue shelf excludes the hero
+  item. `ui/LibraryHubScreen.kt` also exposes an open-video action in its header.
+- Settings: `AuroraSettingsModel.disclosure(mode, query, expanded)` drives one collapsed
+  "پیشرفته" group (online tools + diagnostics); a matching search auto-expands it, Simple mode
+  shows a truthful notice with a one-tap switch to Advanced.
+- Onboarding card is `OnboardingModel.homePlan` (one sentence, open video, choose folder,
+  skip). Step list and `os_onboarding` persistence are unchanged; replay stays in Settings.
+- Tests: `EffortlessHomeModelTest`, `AuroraSettingsModelTest` (disclosure),
+  `OnboardingModelTest` (home plan), `AuroraPlayerChromeModelTest` (subtitle hint).
+- Doc: `docs/OS4.4-EFFORTLESS-EXPERIENCE-2.0.md`. Device/emulator QA still pending.
