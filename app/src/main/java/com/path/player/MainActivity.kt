@@ -539,7 +539,11 @@ private fun OsPlayerApp(
     }
     // While the activity is stopped, a media notification must not resume decrypted audio
     // before the return-timeout decision runs.
-    var vaultPlaybackSuspended by remember { mutableStateOf(appLock.gatesVault) }
+    // Derived from the restored lock state so a rotation of an unlocked vault session does
+    // not arm the gate again; a restored process starts from the persisted (locked) state.
+    var vaultPlaybackSuspended by remember {
+        mutableStateOf(appLock.gatesVault && vaultPlaybackLocked)
+    }
     var appBackgroundedAtMs by remember { mutableLongStateOf(0L) }
     var lockScreenShownAtStop by remember { mutableStateOf(false) }
     fun updateAppLock(next: AppLockSettings) {
@@ -608,7 +612,11 @@ private fun OsPlayerApp(
                     Lifecycle.Event.ON_STOP -> {
                         appBackgroundedAtMs = SystemClock.elapsedRealtime()
                         lockScreenShownAtStop = appLocked
-                        if (appLock.gatesVault && isVaultMedia) {
+                        // A rotation or theme change is not the user leaving the app; arming
+                        // here would pause an authorized vault item on every rotation.
+                        val changingConfigurations =
+                            (context as? android.app.Activity)?.isChangingConfigurations == true
+                        if (!changingConfigurations && appLock.gatesVault && isVaultMedia) {
                             // A vault item must not resume after any background interval;
                             // unlike the whole-app timeout, this gate re-arms immediately.
                             vaultPlaybackSuspended = true
@@ -1209,9 +1217,10 @@ private fun OsPlayerApp(
             val now = System.currentTimeMillis()
             sleepTimerClockMs = now
             if (SleepTimerPolicy.shouldPause(sleepTimer, now)) {
-                // The service pauses at the deadline; this pause is a belt-and-braces
-                // fallback for a session that never received the arm command.
-                dispatchPlaybackCommand(PlaybackCommand.Pause)
+                // The service pauses at the deadline; this is a belt-and-braces fallback
+                // for a session that never received the arm command. It goes through the
+                // service so an armed playback gate cannot reject the pause.
+                SleepTimerScheduler.pauseNow(context)
                 SleepTimerScheduler.cancel(context)
                 sleepTimer = SleepTimerState.INACTIVE
                 seekFeedback = "تایمر خواب: پخش متوقف شد"

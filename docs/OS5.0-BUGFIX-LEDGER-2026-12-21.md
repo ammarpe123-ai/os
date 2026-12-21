@@ -235,3 +235,63 @@ pauses through the same posted `pause()` path.
 - `C.WAKE_MODE_LOCAL` is device-verifiable only: confirm that screen-off audio keeps playing
   and that the sleep timer pauses at the deadline.
 - The transition/isPlaying gate is device-only for the same reason as round 1.
+
+---
+
+## Round 3
+
+Round 3 audited the gate/offset/sleep-timer code from rounds 1–2, the app-lock lifecycle, and
+the vault boundary call sites.
+
+### Confirmed defects and fixes
+
+**P. A lost subtitle origin silently made later offsets relative instead of absolute.**
+Root cause: when the origin file was gone, `applyTimingOffset` used the already-shifted current
+file as the base but still recorded only the new request, so the slider showed a smaller shift
+than the file carried and the next apply drifted further.
+Fix: the store tracks the shift already baked into the chosen base (`baseOffsetMs`) and records
+the true total. Regression test `a lost origin keeps the recorded offset truthful` deletes the
+origin, applies +3 s on a file already shifted by +2 s and asserts the cues land at +5 s and
+`appliedOffsetMs == 5000` both in the result and after reload.
+
+**Q. Rotating the device paused an authorized vault item and re-armed the vault gate.**
+Root cause: `ON_STOP` armed `vaultPlaybackSuspended`/`vaultPlaybackLocked` unconditionally. A
+configuration change also delivers `ON_STOP` to the outgoing Activity, whose published gate
+paused the service player; the new Activity then restored an unlocked state around a paused
+video. `vaultPlaybackSuspended` also started as `true` on every composition, so the first
+publish of a rotated Activity could arm the gate again.
+Fix: `ON_STOP` ignores a stop caused by a configuration change
+(`Activity.isChangingConfigurations`), and the suspended flag is derived from the restored
+lock state, so only a restored (locked) process starts suspended. Real backgrounding and the
+keyguard round trip behave exactly as before.
+
+**R. The playback gate contradicted its own contract, and the sleep-timer fallback pause was
+rejected while a gate was armed.**
+Root cause: `PlaybackAccessPolicy` documents that a gate must never trap a playing video, but
+`COMMAND_PLAY_PAUSE` is (deliberately) blocked, and the Activity fallback paused through the
+controller, so a `MediaController` pause was denied. The service listener already pauses a
+gated item the moment the gate arms, so the code was right and the documentation was wrong.
+Fix: the KDoc now states the real contract (play/pause blocked on purpose because a controller
+cannot say which half it wants; `COMMAND_STOP` stays available; the service pauses on arm).
+The Activity fallback now pauses through a new trusted service action
+`SleepTimerScheduler.pauseNow` (`ACTION_PAUSE`) that calls `player.pause()` inside the service,
+so an armed gate cannot keep audio running.
+
+### Verification (round 3)
+
+- `:app:compileDebugKotlin` — BUILD SUCCESSFUL.
+- `:app:testDebugUnitTest` — BUILD SUCCESSFUL, 1194 tests, 0 failures, 0 errors, 0 skipped.
+- `:app:lintDebug` — BUILD SUCCESSFUL, 0 errors, 93 warnings, 14 hints.
+- `:app:assembleDebug` — BUILD SUCCESSFUL; `app-debug.apk` rebuilt after the round-3 edits
+  (SHA-256 `15a35f5e3d8d570bfc578ca9e4c9bb1ee284f43c2dda6bd5980c5e3d63dc3ae6`).
+- `:app:compileDebugAndroidTestKotlin` — BUILD SUCCESSFUL.
+- `git diff --check` — clean.
+
+### Residual risk (round 3)
+
+- The rotation behaviour is device-verifiable only: rotate during an authorized vault item and
+  confirm playback continues.
+- `isChangingConfigurations` covers rotation, theme, density and locale changes. A stop caused
+  by another activity covering the app is still treated as backgrounding, which is correct.
+- The `ACTION_PAUSE` path is exercised by the service on a device; only compilation is verified
+  here.

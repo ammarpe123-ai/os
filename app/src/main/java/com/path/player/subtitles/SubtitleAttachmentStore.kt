@@ -385,6 +385,9 @@ class SubtitleAttachmentStore(
         // A new external source replaces the previous origin. Reusing it would silently
         // rewrite the new file with the old file's text.
         val keepStoredOrigin: Boolean
+        // Offset already baked into the base that is used below. Only a lost origin leaves a
+        // non-zero value: the current file then carries the previous shift.
+        var baseOffsetMs = 0
         when {
             fallbackBytes != null -> {
                 originBytes = fallbackBytes
@@ -398,13 +401,14 @@ class SubtitleAttachmentStore(
                 format = record.format ?: fallbackFormat
                 keepStoredOrigin = true
             }
-            // No origin yet (older index, or the origin file vanished): the current file is
-            // the best available base. Any offset already baked into it becomes part of it.
+            // The origin vanished, so the current file is the only base left. Report the
+            // shift it already carries, otherwise the slider and later applies drift.
             currentFile != null && currentFile.isFile && currentFile.length() > 0L -> {
                 originBytes = currentFile.readBytes()
                 originExtension = currentFile.extension
                 format = record.format ?: fallbackFormat
                 keepStoredOrigin = false
+                baseOffsetMs = record.appliedOffsetMs
             }
             else -> {
                 originBytes = fallbackBytes
@@ -448,7 +452,9 @@ class SubtitleAttachmentStore(
                 displayName = displayName,
                 languageTag = record?.languageTag ?: languageTag,
                 originFileName = originFileName,
-                appliedOffsetMs = offsetMs.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+                appliedOffsetMs = (offsetMs + baseOffsetMs)
+                    .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+                    .toInt()
             )
         } catch (failure: Throwable) {
             createdOrigin?.delete()

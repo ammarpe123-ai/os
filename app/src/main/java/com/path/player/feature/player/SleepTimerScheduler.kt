@@ -18,6 +18,11 @@ object SleepTimerScheduler {
     const val ACTION_ARM = "com.path.player.action.SLEEP_TIMER_ARM"
     const val ACTION_CANCEL = "com.path.player.action.SLEEP_TIMER_CANCEL"
     const val ACTION_EXPIRED = "com.path.player.action.SLEEP_TIMER_EXPIRED"
+    /**
+     * Trusted pause used by the Activity fallback. It runs inside the service, so an armed
+     * playback gate (which rejects controller `play/pause`) can never keep the audio going.
+     */
+    const val ACTION_PAUSE = "com.path.player.action.SLEEP_TIMER_PAUSE"
     const val EXTRA_DEADLINE_EPOCH_MS = "deadlineEpochMs"
     private const val REQUEST_CODE = 4711
 
@@ -35,6 +40,10 @@ object SleepTimerScheduler {
                 alarmIntent(context, ACTION_EXPIRED, 0L)
             )
         }
+    }
+
+    fun pauseNow(context: Context) {
+        sendToService(context, ACTION_PAUSE, 0L)
     }
 
     fun cancel(context: Context) {

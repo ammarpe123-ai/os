@@ -265,6 +265,25 @@ class SubtitleAttachmentStoreTest {
     }
 
     @Test
+    fun `a lost origin keeps the recorded offset truthful`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        store.applyTimingOffset(offsetMedia, 2_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        val originName = index.records.getValue(offsetMedia).originFileName!!
+        assertTrue(attachmentFile(originName).delete())
+
+        // Without the origin the current file (already shifted by 2 s) is the only base, so
+        // the stored offset must report the total shift, not just the new request.
+        val shifted = store.applyTimingOffset(offsetMedia, 3_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        assertEquals(
+            listOf(15_000L to 17_000L, 25_000L to 27_000L),
+            parseSrtTimes(shifted.file.readText())
+        )
+        assertEquals(5_000, shifted.appliedOffsetMs)
+        assertEquals(5_000, store.load(offsetMedia)!!.appliedOffsetMs)
+    }
+
+    @Test
     fun `clear removes the origin file`() {
         val index = MemoryIndex()
         val store = seedOffsetSource(index)

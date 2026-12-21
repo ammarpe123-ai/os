@@ -115,6 +115,7 @@ class OsPlaybackService : MediaSessionService() {
             )
             SleepTimerScheduler.ACTION_CANCEL -> cancelSleepTimer()
             SleepTimerScheduler.ACTION_EXPIRED -> fireSleepTimer()
+            SleepTimerScheduler.ACTION_PAUSE -> playbackEngine?.player?.pause()
         }
         return result
     }

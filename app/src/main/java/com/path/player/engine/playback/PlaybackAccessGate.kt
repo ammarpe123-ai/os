@@ -31,7 +31,10 @@ data class PlaybackAccessState(
 /**
  * Pure rules shared by the session callback and the player listener.
  *
- * Pausing and stopping always stay available: a gate must never trap a playing video.
+ * `COMMAND_PLAY_PAUSE` is blocked on purpose: a controller cannot say whether it is asking
+ * to play or to pause, and letting it through would start decrypted vault audio. A gated item
+ * is therefore never left running — [OsPlaybackService] pauses it the moment the gate arms —
+ * and [Player.COMMAND_STOP] stays allowed so system UI can always end the session.
  */
 object PlaybackAccessPolicy {
 
