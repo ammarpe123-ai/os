@@ -96,6 +96,26 @@ Tap counts are counted from the shipped composables; "tab" means a bottom-bar de
 - No subtitle engine, model catalogue, translation or provenance change.
 - No dependency upgrade, version bump, permission or storage-schema change.
 
+## Verification (2026-12-21)
+
+```bash
+export JAVA_HOME=/workspace/tools/jdk17
+export ANDROID_HOME=/workspace/tools/android-sdk
+export GRADLE_USER_HOME=/workspace/tools/gradle-home
+./gradlew --no-daemon test testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+- BUILD SUCCESSFUL. Unit tests: 2,280 executed, 0 failures, 0 errors, 0 skipped.
+- `:app:lintDebug`: 0 errors, 93 warnings (all pre-existing categories: UseKtx,
+  GradleDependency, InlinedApi, SdCardPath, …). No lint issue in any file touched here.
+- `:app:assembleDebug`: `app/build/outputs/apk/debug/app-debug.apk`, 179,155,986 bytes,
+  SHA-256 `ed8ee374c6bd8f41e7217202ed88862c2e34a6b4d54dc7e31e0ecab7c7ebaaa1`,
+  debug-signed (`CN=Android Debug`), `com.path.player` versionCode 9 / 4.1.0, minSdk 26,
+  targetSdk 36 — identity unchanged.
+- `:app:assembleDebugAndroidTest`: `app-debug-androidTest.apk` compiles (not executed; no
+  device or emulator in this environment).
+- `git diff --check`: clean.
+
 ## Known limitations
 
 - No emulator or device is available in this environment. Verification is compilation, JVM
