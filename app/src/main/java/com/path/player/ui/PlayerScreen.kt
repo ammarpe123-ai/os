@@ -1491,11 +1491,11 @@ private fun SubtitleTimingCard(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
-                    onClick = { onChange(offsetMs - 250) },
+                    onClick = { onChange(SubtitleDelayPolicy.step(offsetMs, -250)) },
                     enabled = offsetMs > SubtitleDelayPolicy.MIN_OFFSET_MS
                 ) { Text("− ۲۵۰") }
                 OutlinedButton(
-                    onClick = { onChange(offsetMs + 250) },
+                    onClick = { onChange(SubtitleDelayPolicy.step(offsetMs, 250)) },
                     enabled = offsetMs < SubtitleDelayPolicy.MAX_OFFSET_MS
                 ) { Text("+ ۲۵۰") }
                 Spacer(Modifier.weight(1f))

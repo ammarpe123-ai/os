@@ -270,10 +270,6 @@ private val AppLockedStateSaver = listSaver<Boolean, Any>(
 )
 
 /**
- * Vault playback lock survives rotation but not process death: a restored process must
- * re-authenticate before a vault item can be reopened or resumed.
- */
-/**
  * A sleep timer is wall-clock state, so it must survive rotation and a restored process.
  * The service keeps its own deadline; this saver keeps the label and the option in sync.
  */
@@ -288,6 +284,10 @@ private val SleepTimerStateSaver = listSaver<SleepTimerState, Any>(
     }
 )
 
+/**
+ * Vault playback lock survives rotation but not process death: a restored process must
+ * re-authenticate before a vault item can be reopened or resumed.
+ */
 private val VaultLockedStateSaver = listSaver<Boolean, Any>(
     save = { listOf(it, ProcessSession.id) },
     restore = { saved ->
@@ -1135,14 +1135,16 @@ private fun OsPlayerApp(
         }
         // The attachment store is authoritative for an offset it baked into its own file;
         // the per-pair preference only covers externally configured subtitle tracks.
-        subtitleOffsetMs = when {
-            attached != null -> attached.appliedOffsetMs
-            selectedSubtitleUri != null -> subtitleDelayPreferences.getInt(
-                SubtitleDelayPreferenceKey.forPair(uriString, selectedSubtitleUri.toString()),
-                0
-            )
-            else -> 0
-        }
+        subtitleOffsetMs = SubtitleDelayPolicy.normalize(
+            when {
+                attached != null -> attached.appliedOffsetMs
+                selectedSubtitleUri != null -> subtitleDelayPreferences.getInt(
+                    SubtitleDelayPreferenceKey.forPair(uriString, selectedSubtitleUri.toString()),
+                    0
+                )
+                else -> 0
+            }
+        )
         pendingSubtitleAutoSelect = SubtitleVisibilityPolicy.shouldAutoSelect(
             hasSubtitle = selectedSubtitleUri != null,
             userDisabledSubtitles = trackPreferences.getBoolean(
@@ -1384,14 +1386,16 @@ private fun OsPlayerApp(
                 val attached = storedSubtitleFor(uri.toString())
                 selectedSubtitleUri = attached?.toUri()
                 selectedSubtitleSource = attached?.descriptor()
-                subtitleOffsetMs = when {
-                    attached != null -> attached.appliedOffsetMs
-                    selectedSubtitleUri != null -> subtitleDelayPreferences.getInt(
-                        SubtitleDelayPreferenceKey.forPair(uri.toString(), selectedSubtitleUri.toString()),
-                        0
-                    )
-                    else -> 0
-                }
+                subtitleOffsetMs = SubtitleDelayPolicy.normalize(
+                    when {
+                        attached != null -> attached.appliedOffsetMs
+                        selectedSubtitleUri != null -> subtitleDelayPreferences.getInt(
+                            SubtitleDelayPreferenceKey.forPair(uri.toString(), selectedSubtitleUri.toString()),
+                            0
+                        )
+                        else -> 0
+                    }
+                )
                 val subtitleOffPreference =
                     trackPreferences.getBoolean(trackPreferenceDisabledKey(uri.toString()), false)
                 pendingSubtitleAutoSelect = SubtitleVisibilityPolicy.shouldAutoSelect(
@@ -2897,7 +2901,8 @@ private fun OsPlayerApp(
                     )
                 },
                 onApplySubtitleOffset = ::applySubtitleOffset,
-                onSubtitleOffsetChange = { subtitleOffsetMs = it },
+                // The ±250 buttons can step past the slider range; the policy owns the limit.
+                onSubtitleOffsetChange = { subtitleOffsetMs = SubtitleDelayPolicy.normalize(it) },
                 onSubtitleAppearance = ::updateSubtitleAppearance,
                 onAudioStudio = { audioStudioSettings = it },
                 onToggleFullscreen = { isFullscreen = !isFullscreen },

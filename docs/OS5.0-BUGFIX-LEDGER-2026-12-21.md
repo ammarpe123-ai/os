@@ -353,3 +353,67 @@ with the expected text) and `webVttWriterAlsoDropsBlankLinesInsideCueText`.
   content is removed, but a user who deliberately exported blank lines will no longer get them.
 - The remote translation server path is still a user-supplied endpoint; it stays bounded to
   512 KiB per response and 256 KiB per request.
+
+---
+
+## Round 5
+
+Round 5 closed the loop: fresh audit of the round 1–4 changes, then the remaining lifecycle and
+input-range defects.
+
+### Confirmed defects and fixes
+
+**U. The vault screen re-locked on every rotation.**
+Root cause: `vaultUnlocked` was `remember` state, so any Activity recreation reset it to locked
+and the user had to confirm the device credential again after each orientation change. The
+`ON_STOP` observer also treated a configuration change as leaving the app.
+Fix: `vaultUnlocked` now uses a `rememberSaveable` saver that carries a per-process id, so
+rotation keeps an unlocked vault while a restored process starts locked. `ON_STOP` is ignored
+while `isChangingConfigurations`. The scope-change effect no longer overwrites a restored value
+on first composition (a self-inflicted regression caught by the same round's audit).
+Files: `ui/studio/VaultScreen.kt`.
+
+**V. Subtitle offset could be nudged outside the supported range.**
+Root cause: the ±250 ms buttons were enabled one step inside the limit, so
+`MIN_OFFSET_MS + 100 - 250` produced `-10150`. `onSubtitleOffsetChange` stored the raw value and
+both restore sites read it back unclamped, so an out-of-policy offset reached
+`SubtitleAttachmentStore` and the delay preference.
+Fix: new `SubtitleDelayPolicy.step(offset, delta)` clamps, the buttons use it, the change handler
+normalises, and both restore sites normalise values read from storage.
+Tests: `nudgingAtTheEdgeNeverLeavesTheRange` (edge and one-step-inside-edge cases).
+
+**W. Misplaced KDoc in `MainActivity`.**
+The vault-playback-lock documentation sat above the sleep-timer saver. Moved to
+`VaultLockedStateSaver`. Documentation-only change.
+
+### Adversarial audit of rounds 1–4 (no further defects found)
+
+- `SubtitleAttachmentStore` origin rebasing: `recordedOffsetMs` stays absolute; a lost origin
+  rebases on the current shifted file and accumulates the offset instead of double-counting.
+- `PlaybackAccessGate` / `OsPlaybackService` command policy: blocked commands throw
+  `SecurityException` for the session, Media3 is told which commands are available, and the
+  trusted sleep-timer pause path stays allowed.
+- `TranslationQualityGuard`: blocking vs advisory split; Latin-dominance and
+  minimum-untranslated-length rules keep names, numbers and acronyms valid.
+- `SrtWriter`/`WebVttWriter` sanitisation does not alter timing, ordering or readable text.
+
+### Verification (round 5, from a clean build)
+
+- `clean :app:testDebugUnitTest` — BUILD SUCCESSFUL, **1199 tests, 0 failures, 0 errors, 0 skipped**.
+- `:app:lintDebug` — BUILD SUCCESSFUL, **0 errors**, 93 warnings, 14 hints.
+- `:app:compileDebugAndroidTestKotlin` — BUILD SUCCESSFUL (instrumentation tests compile).
+- `:app:assembleDebug` — BUILD SUCCESSFUL; `app-debug.apk` SHA-256
+  `da9bc6f6dfc492f369c0fbce933e436d29c46b189b325e406134d4a440ba9591`.
+- `git diff --check` — clean.
+
+### Residual risk (round 5, and overall)
+
+- **No device or emulator QA.** `/dev/kvm` is unavailable in this environment. Rotation
+  behaviour of the vault gate, keyguard return, PiP, MediaSession gating, HDR, transcoding,
+  LAN sync, diarization and vision Q&A remain device-verifiable only.
+- Instrumentation tests (`OsPlaybackSessionGateInstrumentedTest`, vault tests) compile but were
+  not executed.
+- `SubtitleTranslationOutcome` and `SubtitleDelayPolicy.step` are internal API additions; all
+  callers were updated in the same round.
+- This document does **not** claim the app is bug-free. It records what was found, fixed and
+  verified within five rounds, and what remains unverified.

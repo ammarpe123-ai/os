@@ -348,3 +348,28 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   icons while the player is composed. History and the expanded rail use `safeDrawing`.
 - Device QA still pending for the session gate, sleep-timer alarm, insets and status-bar
   polarity; `OsPlaybackSessionGateInstrumentedTest` compiles and must run on a device.
+
+## OS 5.0 — five-round bug-fix audit (2026-12-21)
+
+- Ledger: `docs/OS5.0-BUGFIX-LEDGER-2026-12-21.md` (rounds 1–5, IDs, root cause, fix, tests).
+- No version, package, schema, permission, dependency, signing or release-setting change.
+- Player: overflow menu is closed by any chrome hide; Back is handled below the PiP early
+  return; portrait player and the navigation rail consume real system insets; the status bar
+  uses light icons over the black player.
+- Vault/app lock: playback gating lives in `engine/playback/PlaybackAccessGate` and is enforced
+  inside `OsPlaybackService` command policy, not only in the Activity. `vaultPlaybackSuspended`
+  is derived from the restored lock state, so rotation never re-arms it. The vault screen keeps
+  an unlocked session across rotation (per-process saver) and re-gates on background.
+- Sleep timer: `feature/player/SleepTimerScheduler` is a service-side wall-clock alarm, so it
+  fires with the screen off; expiry pauses through a trusted service action.
+- Subtitles: the displayed offset is absolute to the original source
+  (`SubtitleAttachmentStore` rebases on a lost origin instead of double-applying), export
+  sanitises blank lines/CRLF (`SubtitleCueTextExport`), and `SubtitleDelayPolicy.step` keeps the
+  ±250 ms buttons inside the supported range.
+- Translation: one bad cue no longer discards a file. `SubtitleTranslationPipeline` returns
+  `SubtitleTranslationOutcome(text, untranslatedCues)` and keeps the source line for rejected
+  cues; only a fully failed translation is refused.
+- Media identity: `MediaIdentity.parseVaultUri` is the single canonical `osvault://` parser used
+  by `isVault` and `VaultDataSource`.
+- Tests: 1199 JVM tests green, lint 0 errors. Device QA still pending for vault, app lock, PiP,
+  MediaSession gating and rotation.

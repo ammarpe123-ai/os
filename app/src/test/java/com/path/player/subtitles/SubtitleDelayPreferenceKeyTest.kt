@@ -29,6 +29,15 @@ class SubtitleDelayPreferenceKeyTest {
         assertTrue(key.startsWith("subtitle.delay."))
     }
 
+    @Test fun nudgingAtTheEdgeNeverLeavesTheRange() {
+        assertEquals(SubtitleDelayPolicy.MIN_OFFSET_MS, SubtitleDelayPolicy.step(SubtitleDelayPolicy.MIN_OFFSET_MS, -250))
+        assertEquals(SubtitleDelayPolicy.MAX_OFFSET_MS, SubtitleDelayPolicy.step(SubtitleDelayPolicy.MAX_OFFSET_MS, 250))
+        // The buttons stay enabled one step inside the edge, so this is the reachable case.
+        assertEquals(SubtitleDelayPolicy.MIN_OFFSET_MS, SubtitleDelayPolicy.step(SubtitleDelayPolicy.MIN_OFFSET_MS + 100, -250))
+        assertEquals(SubtitleDelayPolicy.MAX_OFFSET_MS, SubtitleDelayPolicy.step(SubtitleDelayPolicy.MAX_OFFSET_MS - 100, 250))
+        assertEquals(-250, SubtitleDelayPolicy.step(0, -250))
+    }
+
     @Test fun delayIsClampedToSupportedRange() {
         assertEquals(SubtitleDelayPolicy.MIN_OFFSET_MS, SubtitleDelayPolicy.normalize(Int.MIN_VALUE))
         assertEquals(SubtitleDelayPolicy.MAX_OFFSET_MS, SubtitleDelayPolicy.normalize(Int.MAX_VALUE))

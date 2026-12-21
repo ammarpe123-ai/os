@@ -46,6 +46,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.LifecycleEventObserver
 import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsBidiText
@@ -71,6 +73,18 @@ import kotlinx.coroutines.withContext
  * Real encrypted vault. Import copies the selected file into an AES-256-GCM container;
  * playback goes through `osvault://` and never writes plaintext to disk.
  */
+/** Rotation keeps an unlocked vault screen; a restored process must re-authenticate. */
+private object VaultSession {
+    val id: String = java.util.UUID.randomUUID().toString()
+}
+
+private val VaultUnlockedSaver = listSaver<Boolean, Any>(
+    save = { listOf(it, VaultSession.id) },
+    restore = { saved ->
+        if (saved.getOrNull(1) == VaultSession.id) saved[0] as? Boolean else null
+    }
+)
+
 @Composable
 internal fun VaultScreen(
     onPlayVault: (VaultItem) -> Unit,
@@ -78,10 +92,17 @@ internal fun VaultScreen(
     vaultLock: AppLockSettings = AppLockSettings.DEFAULT
 ) {
     val context = LocalContext.current
-    var vaultUnlocked by remember { mutableStateOf(vaultLock.scope != AppLockScope.VAULT_ONLY) }
+    var vaultUnlocked by rememberSaveable(stateSaver = VaultUnlockedSaver) {
+        mutableStateOf(vaultLock.scope != AppLockScope.VAULT_ONLY)
+    }
+    // Enabling vault locking while this screen is already open must gate it immediately, but
+    // the initial launch must not overwrite a value restored across a rotation.
+    var lastScope by remember { mutableStateOf(vaultLock.scope) }
     LaunchedEffect(vaultLock.scope) {
-        // Enabling vault locking while this screen is already open must gate it immediately.
-        vaultUnlocked = vaultLock.scope != AppLockScope.VAULT_ONLY
+        if (vaultLock.scope != lastScope) {
+            lastScope = vaultLock.scope
+            vaultUnlocked = vaultLock.scope != AppLockScope.VAULT_ONLY
+        }
     }
     val activity = context as? ComponentActivity
     DisposableEffect(activity, vaultLock.scope) {
@@ -89,7 +110,11 @@ internal fun VaultScreen(
             onDispose { }
         } else {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) vaultUnlocked = false
+                // A rotation is not the user leaving; re-locking there would demand the device
+                // credential again on every orientation change.
+                if (event == Lifecycle.Event.ON_STOP && !activity.isChangingConfigurations) {
+                    vaultUnlocked = false
+                }
             }
             activity.lifecycle.addObserver(observer)
             onDispose { activity.lifecycle.removeObserver(observer) }
