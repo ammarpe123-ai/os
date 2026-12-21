@@ -56,6 +56,18 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun `an unindexed ciphertext orphan is reclaimed without touching indexed items`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(256)), "keep.mp4", null)
+        val orphan = File(root, "orphan.osv").apply { writeBytes(ByteArray(32)) }
+
+        assertEquals(1, repository.list().size)
+        assertTrue(repository.fileFor(item.id).isFile)
+        assertFalse(orphan.exists())
+    }
+
+    @Test
     fun `deleting removes the blob and the index entry`() {
         val repository = repository()
         val item = repository.import(ByteArrayInputStream(ByteArray(4096)), "a.mp4", null)
@@ -63,6 +75,19 @@ class VaultRepositoryTest {
         assertTrue(repository.delete(item.id))
         assertFalse(repository.fileFor(item.id).exists())
         assertTrue(repository.list().isEmpty())
+    }
+
+    @Test
+    fun `a failed marker rename keeps the item indexed`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(128)), "keep.mp4", null)
+        val blocker = File(root, "${item.id}.osv.deleting").apply { mkdirs() }
+        File(blocker, "occupied").writeText("x")
+
+        assertFalse(repository.delete(item.id))
+        assertEquals(listOf(item.id), repository.list().map { it.id })
+        assertTrue(repository.fileFor(item.id).isFile)
     }
 
     @Test
@@ -117,11 +142,80 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun `a corrupt index is reported and never overwritten`() {
+        val root = temporaryFolder.newFolder()
+        val index = File(root, VaultRepository.INDEX_FILE)
+        index.writeText("{not json")
+        val repository = repository(root = root)
+        assertThrows(VaultUnavailableException::class.java) { repository.list() }
+        assertThrows(VaultUnavailableException::class.java) {
+            repository.import(ByteArrayInputStream(ByteArray(10)), "x.mp4", null)
+        }
+        assertEquals("{not json", index.readText())
+        assertTrue(root.listFiles().orEmpty().none { it.extension == "osv" })
+    }
+
+    @Test
+    fun `an interrupted delete is restored when the index still lists the item`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(512)), "keep.mp4", null)
+        val blob = repository.fileFor(item.id)
+        val marker = File(root, "${item.id}.osv.deleting")
+        assertTrue(blob.renameTo(marker))
+
+        assertEquals(1, repository.list().size)
+        assertTrue(blob.isFile)
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun `a committed delete marker is cleaned without touching indexed items`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(512)), "gone.mp4", null)
+        val marker = File(root, "${item.id}.osv.deleting")
+        assertTrue(repository.fileFor(item.id).renameTo(marker))
+        File(root, VaultRepository.INDEX_FILE).writeText("""{"version":1,"items":[]}""")
+
+        assertTrue(repository.list().isEmpty())
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun `partial index corruption never deletes ciphertext during reconciliation`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(512)), "keep.mp4", null)
+        val victim = File(root, "victim.osv").apply { writeBytes(ByteArray(64)) }
+        File(root, VaultRepository.INDEX_FILE).writeText(
+            """{"version":1,"items":[{"id":"${item.id}","name":"keep.mp4","size":512,"created":1},{"name":"broken"}]}"""
+        )
+
+        assertThrows(VaultUnavailableException::class.java) { repository.list() }
+        assertTrue(repository.fileFor(item.id).isFile)
+        assertTrue(victim.isFile)
+    }
+
+    @Test
     fun `open reader exposes the plaintext length`() {
         val repository = repository()
         val item = repository.import(ByteArrayInputStream(ByteArray(5000)), "c.mp4", null)
         val reader = repository.openReader(item.id)
         assertNotNull(reader)
         reader!!.use { assertEquals(5000L, it.plaintextLength) }
+    }
+
+    @Test
+    fun `unsupported index version is rejected before orphan cleanup`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(128)), "keep.mp4", null)
+        File(root, VaultRepository.INDEX_FILE).writeText(
+            """{"version":99,"items":[{"id":"${item.id}","name":"keep.mp4","size":128,"created":1}]}"""
+        )
+
+        assertThrows(VaultUnavailableException::class.java) { repository.list() }
+        assertTrue(repository.fileFor(item.id).isFile)
     }
 }

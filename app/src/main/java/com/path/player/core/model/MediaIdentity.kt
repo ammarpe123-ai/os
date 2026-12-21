@@ -25,4 +25,45 @@ object MediaIdentity {
     }
 
     fun isUsable(rawUri: String): Boolean = normalize(rawUri).isNotEmpty()
+
+    /** Canonical scheme for private-vault media. */
+    const val VAULT_SCHEME = "osvault"
+
+    /** Longest vault item id accepted from a URI; real ids are UUID-sized. */
+    const val MAX_VAULT_ID_LENGTH = 128
+
+    /**
+     * True for every `osvault:` URI, well-formed or not. Storage boundaries use this so a
+     * malformed vault URI can never be treated as ordinary media and leak into plaintext
+     * history, favorites, playlists, transcripts or subtitle attachments.
+     */
+    fun isVault(rawUri: String): Boolean = vaultSchemeRemainder(rawUri) != null
+
+    /**
+     * Canonical vault item id, or null when [rawUri] is not a well-formed vault URI.
+     *
+     * Accepts `osvault://<id>`, `osvault:///<id>` and the platform's opaque `osvault:<id>`
+     * form, case-insensitively. Blank ids and ids with extra path segments are rejected so
+     * the data source and the identity checks cannot disagree about the same URI.
+     */
+    fun vaultItemId(rawUri: String): String? {
+        val remainder = vaultSchemeRemainder(rawUri) ?: return null
+        val segments = remainder.removePrefix("//").split('/').filter { it.isNotBlank() }
+        if (segments.size != 1) return null
+        val id = segments.single()
+        if (id.length > MAX_VAULT_ID_LENGTH) return null
+        if (!id.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' }) return null
+        return id
+    }
+
+    /** Builds the canonical playable URI for a vault item id. */
+    fun vaultUri(id: String): String = "$VAULT_SCHEME://$id"
+
+    private fun vaultSchemeRemainder(rawUri: String): String? {
+        val trimmed = rawUri.trim()
+        val schemeEnd = trimmed.indexOf(':')
+        if (schemeEnd <= 0) return null
+        if (!trimmed.substring(0, schemeEnd).equals(VAULT_SCHEME, ignoreCase = true)) return null
+        return trimmed.substring(schemeEnd + 1).substringBefore('#')
+    }
 }

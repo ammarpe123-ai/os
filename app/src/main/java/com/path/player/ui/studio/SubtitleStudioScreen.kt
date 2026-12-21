@@ -43,6 +43,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -91,17 +93,24 @@ internal fun SubtitleStudioScreen(
     store: StudioStore,
     onChanged: () -> Unit,
     onJumpTo: (LibraryVideo, Long) -> Unit,
-    onAttachSubtitle: (mediaUri: String, fileName: String, bytes: ByteArray) -> Unit,
+    onAttachSubtitle: suspend (mediaUri: String, fileName: String, bytes: ByteArray) -> Result<Unit>,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val videoKey = selectedVideo?.uri
-    var cues by remember(videoKey) {
-        mutableStateOf(selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList())
-    }
-    val currentTranscript = remember(videoKey, cues) {
-        selectedVideo?.let { store.transcript(it.uri) }
+    val activeVideoKey = rememberUpdatedState(videoKey)
+    var cues by remember(videoKey) { mutableStateOf(emptyList<SubtitleCue>()) }
+    var currentTranscript by remember(videoKey) { mutableStateOf<VideoTranscript?>(null) }
+    LaunchedEffect(videoKey, store) {
+        val video = selectedVideo
+        val loaded = if (video == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { store.transcript(video.uri) }
+        }
+        cues = loaded?.toSubtitleCues().orEmpty()
+        currentTranscript = loaded
     }
     var offsetMs by remember { mutableIntStateOf(0) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
@@ -121,28 +130,54 @@ internal fun SubtitleStudioScreen(
 
     fun persist(updated: List<SubtitleCue>, message: String? = null) {
         val video = selectedVideo ?: return
-        if (updated.isEmpty()) {
-            store.deleteTranscript(video.uri)
-            cues = emptyList()
-            onChanged()
-            notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
-            return
+        error = null
+        notice = null
+        scope.launch {
+            if (activeVideoKey.value != video.uri) return@launch
+            if (updated.isEmpty()) {
+                val deleted = withContext(Dispatchers.IO) { store.deleteTranscript(video.uri) }
+                if (!deleted) {
+                    error = "حذف نسخهٔ قبلی ناموفق بود؛ زیرنویس همچنان ذخیره‌شده است."
+                    return@launch
+                }
+                if (activeVideoKey.value != video.uri) return@launch
+                cues = emptyList()
+                currentTranscript = null
+                onChanged()
+                notice = message ?: "زیرنویس خالی ذخیره نشد؛ نسخهٔ قبلی حذف شد."
+                return@launch
+            }
+            val saved = withContext(Dispatchers.IO) {
+                val existing = store.transcript(video.uri)
+                val entries = TranscriptProvenance.merge(existing?.cues.orEmpty(), updated)
+                val transcript = VideoTranscript(
+                    mediaUri = video.uri,
+                    languageTag = existing?.languageTag ?: "und",
+                    cues = entries,
+                    source = existing?.source ?: TranscriptSource.MANUAL,
+                    updatedAtMs = System.currentTimeMillis(),
+                    providerId = existing?.providerId,
+                    modelId = existing?.modelId,
+                    translatedFrom = existing?.translatedFrom,
+                    translationProviderId = existing?.translationProviderId,
+                    sourceLanguageTag = existing?.sourceLanguageTag,
+                    detectionEvidence = existing?.detectionEvidence
+                )
+                runCatching {
+                    store.saveTranscript(transcript)
+                    transcript
+                }
+            }
+            if (activeVideoKey.value != video.uri) return@launch
+            saved.onFailure { failure ->
+                error = failure.message ?: "ذخیرهٔ تغییرات ناموفق بود."
+            }.onSuccess { transcript ->
+                cues = updated
+                currentTranscript = transcript
+                onChanged()
+                notice = message ?: "تغییرات در متن ذخیره‌شده ثبت شد."
+            }
         }
-        val existing = store.transcript(video.uri)
-        val entries = TranscriptProvenance.merge(existing?.cues.orEmpty(), updated)
-        val transcript = VideoTranscript(
-            mediaUri = video.uri,
-            languageTag = existing?.languageTag ?: "und",
-            cues = entries,
-            source = existing?.source ?: TranscriptSource.MANUAL,
-            updatedAtMs = System.currentTimeMillis(),
-            providerId = existing?.providerId,
-            modelId = existing?.modelId
-        )
-        store.saveTranscript(transcript)
-        cues = updated
-        onChanged()
-        notice = message ?: "تغییرات ذخیره شد."
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -334,19 +369,28 @@ internal fun SubtitleStudioScreen(
                             TextButton(
                                 onClick = {
                                     val video = selectedVideo ?: return@TextButton
-                                    val restored = attachmentStore.restoreVersion(video.uri, version.id)
+                                    val attempt = runCatching {
+                                        attachmentStore.restoreVersion(video.uri, version.id)
+                                    }
+                                    val restored = attempt.getOrNull()
                                     if (restored == null) {
-                                        error = "این نسخه در حافظه پیدا نشد."
+                                        error = attempt.exceptionOrNull()?.message
+                                            ?: "این نسخه در حافظه پیدا نشد."
                                     } else {
                                         runCatching { restored.file.readBytes() }
                                             .onSuccess { bytes ->
-                                                onAttachSubtitle(
-                                                    video.uri,
-                                                    "${restored.displayName}.${restored.extension}",
-                                                    bytes
-                                                )
-                                                versionRevision++
-                                                notice = "نسخهٔ قبلی بازیابی و به پخش‌کننده متصل شد."
+                                                scope.launch {
+                                                    onAttachSubtitle(
+                                                        video.uri,
+                                                        "${restored.displayName}.${restored.extension}",
+                                                        bytes
+                                                    ).onSuccess {
+                                                        versionRevision++
+                                                        notice = "نسخهٔ قبلی بازیابی و به پخش‌کننده متصل شد."
+                                                    }.onFailure {
+                                                        error = it.message ?: "اتصال نسخهٔ بازیابی‌شده ناموفق بود."
+                                                    }
+                                                }
                                             }
                                             .onFailure {
                                                 error = it.message ?: "خواندن نسخه ناموفق بود."
@@ -376,7 +420,16 @@ internal fun SubtitleStudioScreen(
         }
         item {
             StudioCard {
-                VideoSelector(videos, selectedVideo, onSelectVideo)
+                VideoSelector(videos, selectedVideo, onSelect = { video ->
+                    editorIndex = null
+                    offsetMs = 0
+                    error = null
+                    notice = null
+                    textDraft = ""
+                    startDraft = ""
+                    endDraft = ""
+                    onSelectVideo(video)
+                })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OsStatusPill(
                         text = "${OsNumbers.count(cues.size)} دیالوگ",
@@ -408,13 +461,11 @@ internal fun SubtitleStudioScreen(
                             val video = selectedVideo
                             if (video != null) {
                                 val lastEnd = cues.lastOrNull()?.endMs ?: 0L
-                                persist(
-                                    SubtitleStudioEditor.insertCue(
-                                        cues, cues.lastIndex, lastEnd + 500, lastEnd + 3_000, "دیالوگ جدید"
-                                    ),
-                                    "دیالوگ جدید اضافه شد؛ متن و زمان را ویرایش کن."
+                                val updated = SubtitleStudioEditor.insertCue(
+                                    cues, cues.lastIndex, lastEnd + 500, lastEnd + 3_000, "دیالوگ جدید"
                                 )
-                                editorIndex = cues.lastIndex
+                                persist(updated, "دیالوگ جدید اضافه شد؛ متن و زمان را ویرایش کن.")
+                                editorIndex = updated.lastIndex
                             }
                         },
                         enabled = selectedVideo != null,
@@ -432,7 +483,19 @@ internal fun SubtitleStudioScreen(
                 selectedVideo = selectedVideo,
                 onChanged = onChanged,
                 onTranscriptGenerated = {
-                    cues = selectedVideo?.let { store.transcript(it.uri)?.toSubtitleCues() } ?: emptyList()
+                    val uri = selectedVideo?.uri
+                    if (uri == null) {
+                        cues = emptyList()
+                        currentTranscript = null
+                    } else {
+                        scope.launch {
+                            val transcript = withContext(Dispatchers.IO) { store.transcript(uri) }
+                            if (activeVideoKey.value == uri) {
+                                cues = transcript?.toSubtitleCues().orEmpty()
+                                currentTranscript = transcript
+                            }
+                        }
+                    }
                 }
             )
         }
@@ -463,7 +526,7 @@ internal fun SubtitleStudioScreen(
                                 if (shifted.isEmpty()) {
                                     error = "با این جابه‌جایی هیچ دیالوگ معتبری باقی نمی‌ماند."
                                 } else {
-                                    persist(shifted, "زمان‌بندی به اندازهٔ $offsetMs میلی‌ثانیه جابه‌جا شد.")
+                                    persist(shifted, "زمان‌بندی متن ذخیره‌شده به اندازهٔ $offsetMs میلی‌ثانیه جابه‌جا شد؛ برای اعمال در پخش، «ذخیره و اتصال» را بزن.")
                                     offsetMs = 0
                                 }
                             },
@@ -814,12 +877,17 @@ internal fun SubtitleStudioScreen(
                         onClick = {
                             runCatching { SubtitleStudioEditor.exportSrt(cues) }
                                 .onSuccess { text ->
-                                    onAttachSubtitle(
-                                        selectedVideo.uri,
-                                        "os-studio-subtitle.srt",
-                                        text.toByteArray(Charsets.UTF_8)
-                                    )
-                                    notice = "زیرنویس برای همین ویدیو ذخیره شد و هنگام پخش خودکار نمایش داده می‌شود."
+                                    scope.launch {
+                                        onAttachSubtitle(
+                                            selectedVideo.uri,
+                                            "os-studio-subtitle.srt",
+                                            text.toByteArray(Charsets.UTF_8)
+                                        ).onSuccess {
+                                            notice = "زیرنویس برای همین ویدیو ذخیره شد و هنگام پخش خودکار نمایش داده می‌شود."
+                                        }.onFailure {
+                                            error = it.message ?: "ذخیرهٔ زیرنویس ناموفق بود."
+                                        }
+                                    }
                                 }
                                 .onFailure { error = it.message }
                         },
@@ -831,7 +899,9 @@ internal fun SubtitleStudioScreen(
                         Text("ذخیره و اتصال به همین ویدیو", color = OsPalette.textPrimary)
                     }
                     Text(
-                        "زیرنویس در حافظهٔ خصوصی برنامه ذخیره می‌شود و به همان هویت رسانه (URI) گره می‌خورد؛ پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
+                        "ویرایش‌های بالا فقط متن ذخیره‌شده در استودیو را تغییر می‌دهند و روی پخش جاری اثر ندارند. " +
+                            "با «ذخیره و اتصال»، فایل در حافظهٔ خصوصی برنامه ذخیره و به همین هویت رسانه (URI) گره می‌خورد؛ " +
+                            "پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )

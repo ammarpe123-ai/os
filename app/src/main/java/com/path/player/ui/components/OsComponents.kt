@@ -53,7 +53,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -204,7 +203,7 @@ internal fun OsSettingRow(
         horizontalArrangement = Arrangement.spacedBy(11.dp)
     ) {
         Box(
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(OsPalette.surfaceRaised),
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(OsPalette.accentContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(19.dp))
@@ -243,16 +242,16 @@ internal fun <T> OsSegmentedControl(
             Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 42.dp)
+                    .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                     .clip(MaterialTheme.shapes.small)
                     .selectable(
                         selected = isSelected,
                         onClick = { onSelect(option) },
                         role = Role.RadioButton
                     ),
-                color = if (isSelected) OsPalette.surfaceElevated else Color.Transparent,
+                color = if (isSelected) OsPalette.accentContainer else Color.Transparent,
                 shape = MaterialTheme.shapes.small,
-                border = if (isSelected) BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.55f)) else null
+                border = if (isSelected) BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.70f)) else null
             ) {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
@@ -260,7 +259,7 @@ internal fun <T> OsSegmentedControl(
                 ) {
                     Text(
                         label(option),
-                        color = if (isSelected) OsPalette.accent else OsPalette.textSecondary,
+                        color = if (isSelected) OsPalette.textPrimary else OsPalette.textSecondary,
                         style = MaterialTheme.typography.labelLarge,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
@@ -281,7 +280,7 @@ internal fun OsFilterChip(
 ) {
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 38.dp)
+            .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
             .clip(CircleShape)
             .selectable(
                 selected = selected,
@@ -289,16 +288,21 @@ internal fun OsFilterChip(
                 role = Role.Tab
             ),
         shape = CircleShape,
-        color = if (selected) OsPalette.accent else OsPalette.surfaceRaised,
+        color = if (selected) Color.Transparent else OsPalette.surfaceElevated,
         border = BorderStroke(1.dp, if (selected) OsPalette.accent else OsPalette.border)
     ) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-            color = if (selected) OsPalette.onAccent else OsPalette.textSecondary,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1
-        )
+        Box(
+            modifier = Modifier
+                .background(if (selected) osAccentBrush() else androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        ) {
+            Text(
+                text,
+                color = if (selected) OsPalette.onAccent else OsPalette.textSecondary,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -512,12 +516,21 @@ internal fun OsProgressBar(
     height: Int = 3
 ) {
     if (fraction <= 0f) return
-    LinearProgressIndicator(
-        progress = { fraction.coerceIn(0f, 1f) },
-        modifier = modifier.fillMaxWidth().height(height.dp).clip(CircleShape),
-        color = OsPalette.accent,
-        trackColor = OsPalette.accent.copy(alpha = 0.16f)
-    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height.dp)
+            .clip(CircleShape)
+            .background(OsPalette.surfaceSunken)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(height.dp)
+                .clip(CircleShape)
+                .background(com.path.player.designsystem.auroraIceVioletBrush())
+        )
+    }
 }
 
 @Composable

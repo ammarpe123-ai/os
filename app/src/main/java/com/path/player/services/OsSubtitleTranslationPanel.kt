@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -42,6 +43,12 @@ import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsSpatialSurface
 
 
+private data class TranslatedFile(
+    val name: String,
+    val bytes: ByteArray,
+    val untranslatedCues: Int
+)
+
 @Composable
 fun OsSubtitleTranslationPanel(
     sourceUri: Uri?,
@@ -50,11 +57,12 @@ fun OsSubtitleTranslationPanel(
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("os_translation", android.content.Context.MODE_PRIVATE) }
     var serverUrl by remember { mutableStateOf(preferences.getString("base_url", "") ?: "") }
+    var useOnDevice by remember { mutableStateOf(preferences.getBoolean("on_device", true)) }
     var sourceLanguage by remember { mutableStateOf("en") }
     var targetLanguage by remember { mutableStateOf("fa") }
     var isTranslating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var translated by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var translated by remember { mutableStateOf<TranslatedFile?>(null) }
     val scope = rememberCoroutineScope()
 
     OsSpatialSurface(
@@ -69,10 +77,22 @@ fun OsSubtitleTranslationPanel(
         ) {
             Text("ترجمهٔ هوشمند زیرنویس", color = OsPalette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Text(
-                "ترجمه از طریق سرور OS انجام می‌شود؛ کلید سرویس ترجمه داخل برنامه قرار نمی‌گیرد.",
+                if (useOnDevice) {
+                    "ترجمهٔ عصبی روی دستگاه با ML Kit؛ مدل هر جفت‌زبان یک‌بار با اجازهٔ تو دانلود می‌شود و سپس آفلاین اجرا می‌شود. متن زیرنویس به سرور OS فرستاده نمی‌شود."
+                } else {
+                    "ترجمه از طریق سرور شخصی OS انجام می‌شود؛ کلید سرویس داخل برنامه قرار نمی‌گیرد."
+                },
                 color = OsPalette.textMuted, fontSize = 10.sp
             )
-            OutlinedTextField(
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { useOnDevice = true; translated = null }) {
+                    Text("روی دستگاه (آفلاین)", color = OsPalette.textPrimary, fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { useOnDevice = false; translated = null }) {
+                    Text("سرور شخصی", color = OsPalette.textPrimary, fontSize = 11.sp)
+                }
+            }
+            if (!useOnDevice) OutlinedTextField(
                 value = serverUrl,
                 onValueChange = { serverUrl = it; translated = null },
                 modifier = Modifier.fillMaxWidth(),
@@ -117,7 +137,7 @@ fun OsSubtitleTranslationPanel(
                     isTranslating = true
                     error = null
                     translated = null
-                    preferences.edit().putString("base_url", serverUrl.trim()).apply()
+                    preferences.edit().putString("base_url", serverUrl.trim()).putBoolean("on_device", useOnDevice).apply()
                     scope.launch {
                         try {
                             val result = withContext(Dispatchers.IO) {
@@ -143,12 +163,16 @@ fun OsSubtitleTranslationPanel(
                                     output.toByteArray()
                                 }
                                 val sourceText = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
-                                val provider = OsTranslationProvider(serverUrl)
+                                val provider: SubtitleTranslationProvider = if (useOnDevice) MlKitTranslationProvider(context) else OsTranslationProvider(serverUrl)
                                 val pipeline = SubtitleTranslationPipeline(provider)
                                 val output = pipeline.translate(sourceText, format, sourceLanguage, targetLanguage)
                                 val suffix = if (format == SubtitleFormat.WEBVTT) "vtt" else "srt"
                                 val stem = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(80) ?: "subtitle"
-                                "${stem}-${targetLanguage.trim()}.$suffix" to output.toByteArray(Charsets.UTF_8)
+                                TranslatedFile(
+                                    name = "${stem}-${targetLanguage.trim()}.$suffix",
+                                    bytes = output.text.toByteArray(Charsets.UTF_8),
+                                    untranslatedCues = output.untranslatedCues
+                                )
                             }
                             translated = result
                         } catch (cancelled: CancellationException) {
@@ -160,7 +184,7 @@ fun OsSubtitleTranslationPanel(
                         }
                     }
                 },
-                enabled = !isTranslating && sourceUri != null && serverUrl.isNotBlank(),
+                enabled = !isTranslating && sourceUri != null && (useOnDevice || serverUrl.isNotBlank()),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(13.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
@@ -173,8 +197,15 @@ fun OsSubtitleTranslationPanel(
             error?.let { Text(it, color = OsPalette.error, fontSize = 11.sp) }
             translated?.let { result ->
                 Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = OsPalette.success, fontSize = 11.sp)
+                if (result.untranslatedCues > 0) {
+                    Text(
+                        "ترجمهٔ ${result.untranslatedCues} دیالوگ معتبر نبود؛ متن اصلی برای آن‌ها نگه داشته شد.",
+                        color = OsPalette.warning,
+                        fontSize = 11.sp
+                    )
+                }
                 Button(
-                    onClick = { onSave(result.first, result.second) },
+                    onClick = { onSave(result.name, result.bytes) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = OsPalette.surfaceRaised)
                 ) { Text("ذخیرهٔ زیرنویس ترجمه‌شده", color = OsPalette.textPrimary) }

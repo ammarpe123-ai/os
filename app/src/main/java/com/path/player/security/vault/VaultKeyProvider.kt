@@ -3,9 +3,9 @@ package com.path.player.security.vault
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -44,18 +44,19 @@ class AndroidKeystoreVaultKeyProvider(context: Context) : VaultKeyProvider {
             throw VaultUnavailableException("Android Keystore is not available for the vault.", error)
         }
         val stored = preferences.getString(KEY_WRAPPED_DATA_KEY, null)
-        val dataKeyBytes = if (stored.isNullOrBlank()) {
-            createAndStoreDataKey(wrappingKey)
-        } else {
-            unwrapDataKey(stored, wrappingKey)
+        val dataKeyBytes = when {
+            stored == null -> createAndStoreDataKey(wrappingKey)
+            stored.isBlank() -> throw VaultUnavailableException("Stored vault key is malformed.")
+            else -> unwrapDataKey(stored, wrappingKey)
         }
         return SecretKeySpec(dataKeyBytes, "AES").also { cached = it }
     }
 
     /** Removes the wrapped data key. Ciphertexts become unrecoverable, which is intended. */
-    fun clearWrappedKey() {
-        preferences.edit().remove(KEY_WRAPPED_DATA_KEY).commit()
+    @Synchronized
+    fun clearWrappedKey(): Boolean {
         cached = null
+        return preferences.edit().remove(KEY_WRAPPED_DATA_KEY).commit()
     }
 
     private fun getOrCreateWrappingKey(): SecretKey {
@@ -83,24 +84,20 @@ class AndroidKeystoreVaultKeyProvider(context: Context) : VaultKeyProvider {
         val cipher = Cipher.getInstance(WRAP_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, wrappingKey)
         val cipherText = cipher.doFinal(dataKey)
-        val encoded = "v1:" +
-            Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
-            Base64.encodeToString(cipherText, Base64.NO_WRAP)
-        preferences.edit().putString(KEY_WRAPPED_DATA_KEY, encoded).commit()
+        val encoded = VaultKeyEnvelope.encode(cipher.iv, cipherText)
+        if (!preferences.edit().putString(KEY_WRAPPED_DATA_KEY, encoded).commit()) {
+            dataKey.fill(0)
+            throw VaultUnavailableException("Could not persist the vault data key.")
+        }
         return dataKey
     }
 
     private fun unwrapDataKey(stored: String, wrappingKey: SecretKey): ByteArray {
-        val parts = stored.split(':')
-        if (parts.size != 3 || parts[0] != "v1") {
-            throw VaultUnavailableException("Stored vault key is malformed.")
-        }
+        val envelope = VaultKeyEnvelope.parse(stored)
         return try {
-            val iv = Base64.decode(parts[1], Base64.NO_WRAP)
-            val cipherText = Base64.decode(parts[2], Base64.NO_WRAP)
             val cipher = Cipher.getInstance(WRAP_TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, wrappingKey, GCMParameterSpec(128, iv))
-            cipher.doFinal(cipherText)
+            cipher.init(Cipher.DECRYPT_MODE, wrappingKey, GCMParameterSpec(128, envelope.iv))
+            cipher.doFinal(envelope.cipherText)
         } catch (error: Throwable) {
             throw VaultUnavailableException("Stored vault key cannot be unwrapped on this device.", error)
         }
@@ -112,6 +109,34 @@ class AndroidKeystoreVaultKeyProvider(context: Context) : VaultKeyProvider {
         const val PREFERENCES_NAME = "os_vault_keys"
         const val KEY_WRAPPED_DATA_KEY = "wrapped_data_key"
         private const val WRAP_TRANSFORMATION = "AES/GCM/NoPadding"
+    }
+}
+
+/** Versioned text envelope for the Keystore-wrapped data key. */
+internal object VaultKeyEnvelope {
+    data class Parsed(val iv: ByteArray, val cipherText: ByteArray)
+
+    fun encode(iv: ByteArray, cipherText: ByteArray): String =
+        "v1:" + Base64.getEncoder().encodeToString(iv) + ":" +
+            Base64.getEncoder().encodeToString(cipherText)
+
+    fun parse(stored: String): Parsed {
+        val parts = stored.split(':')
+        if (parts.size != 3 || parts[0] != "v1") {
+            throw VaultUnavailableException("Stored vault key is malformed.")
+        }
+        return try {
+            val iv = Base64.getDecoder().decode(parts[1])
+            val cipherText = Base64.getDecoder().decode(parts[2])
+            if (iv.isEmpty() || cipherText.isEmpty()) {
+                throw VaultUnavailableException("Stored vault key is malformed.")
+            }
+            Parsed(iv, cipherText)
+        } catch (error: VaultUnavailableException) {
+            throw error
+        } catch (error: Throwable) {
+            throw VaultUnavailableException("Stored vault key is malformed.", error)
+        }
     }
 }
 

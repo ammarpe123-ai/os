@@ -4,11 +4,13 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.path.player.core.io.AtomicFileWriter
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.asr.VoskModelArchive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.io.FileInputStream
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
@@ -82,34 +84,233 @@ object MediaIntegrityChecker {
     }
 }
 
-class LocalModelPackageStore(context: Context) : ModelInstallSink {
-    private val directory = File(context.applicationContext.filesDir, "studio/models")
+class LocalModelPackageStore internal constructor(
+    private val directory: File
+) : ModelInstallSink {
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, "studio/models"))
+
     private val manifestFile = File(directory, "manifest.json")
 
+    /**
+     * Read-only view for UI callers. A corrupt registry is quarantined and shown as empty
+     * instead of crashing the screen; mutations use [installedStrict] and fail closed.
+     */
     @Synchronized
-    fun installed(): List<InstalledLocalModel> {
-        if (!manifestFile.isFile) return emptyList()
-        return runCatching {
-            val array = JSONArray(manifestFile.readText(Charsets.UTF_8))
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                runCatching {
-                    InstalledLocalModel(
-                        id = item.getString("id"),
-                        kind = LocalModelKind.valueOf(item.getString("kind")),
-                        displayName = item.getString("displayName"),
-                        fileName = item.getString("fileName"),
-                        sizeBytes = item.getLong("sizeBytes"),
-                        sha256 = item.getString("sha256"),
-                        importedAtMs = item.getLong("importedAtMs"),
-                        format = runCatching {
-                            LocalModelFormat.valueOf(item.optString("format", LocalModelFormat.SINGLE_FILE.name))
-                        }.getOrDefault(LocalModelFormat.SINGLE_FILE),
-                        languageTag = item.optString("languageTag").takeIf { it.isNotBlank() }
-                    )
-                }.getOrNull()
+    fun installed(): List<InstalledLocalModel> =
+        try {
+            installedStrict()
+        } catch (failure: Exception) {
+            emptyList()
+        }
+
+    @Synchronized
+    internal fun installedStrict(): List<InstalledLocalModel> {
+        if (!manifestFile.isFile) {
+            val recovered = recoverInstalledPackages()
+            if (recovered.isNotEmpty()) persist(recovered)
+            return recovered
+        }
+        if (manifestFile.length() > MAX_MANIFEST_BYTES) {
+            val preserved = quarantineManifest()
+            return rewriteFromRecovery(emptyList(), persist = preserved)
+        }
+        val raw = runCatching { manifestFile.readText(Charsets.UTF_8) }
+            .getOrElse { failure ->
+                throw IOException("خواندن فهرست مدل‌های نصب‌شده ناموفق بود.", failure)
             }
-        }.getOrDefault(emptyList())
+        val parsed = ArrayList<InstalledLocalModel>()
+        var corrupt = false
+        try {
+            val array = JSONArray(raw)
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index)
+                if (item == null) {
+                    corrupt = true
+                    continue
+                }
+                try {
+                    parsed += parseModel(item)
+                } catch (_: Exception) {
+                    // Keep every valid row; the bad row is recovered from disk if its package
+                    // is still valid, and its files are never deleted.
+                    corrupt = true
+                }
+            }
+        } catch (_: Exception) {
+            corrupt = true
+        }
+        if (!corrupt) return parsed
+        val preserved = quarantineManifest()
+        return rewriteFromRecovery(parsed, persist = preserved)
+    }
+
+    private fun parseModel(item: JSONObject): InstalledLocalModel {
+        val id = item.getString("id").trim()
+        val displayName = item.getString("displayName").trim()
+        val fileName = item.getString("fileName").trim()
+        val sha256 = item.getString("sha256").trim()
+        val sizeBytes = item.getLong("sizeBytes")
+        val importedAtMs = item.getLong("importedAtMs")
+        require(id.isNotBlank() && displayName.isNotBlank() && fileName.isNotBlank()) {
+            "فهرست مدل‌ها فیلد اجباری خالی دارد."
+        }
+        require(sizeBytes > 0L && importedAtMs >= 0L && sha256.length == 64) {
+            "فهرست مدل‌ها مقدار نامعتبر دارد."
+        }
+        require(safeModelFile(fileName) != null) {
+            "مسیر فایل مدل از پوشهٔ مدل‌ها خارج است."
+        }
+        return InstalledLocalModel(
+            id = id,
+            kind = LocalModelKind.valueOf(item.getString("kind")),
+            displayName = displayName,
+            fileName = fileName,
+            sizeBytes = sizeBytes,
+            sha256 = sha256,
+            importedAtMs = importedAtMs,
+            format = if (item.has("format")) {
+                LocalModelFormat.valueOf(item.getString("format"))
+            } else {
+                LocalModelFormat.SINGLE_FILE
+            },
+            languageTag = item.optString("languageTag").takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun rewriteFromRecovery(
+        validRows: List<InstalledLocalModel>,
+        persist: Boolean = true
+    ): List<InstalledLocalModel> {
+        val merged = LinkedHashMap<String, InstalledLocalModel>()
+        validRows.forEach { merged[it.id] = it }
+        recoverInstalledPackages().forEach { recovered ->
+            merged.putIfAbsent(recovered.id, recovered)
+        }
+        val result = merged.values.toList()
+        if (persist) this.persist(result)
+        return result
+    }
+
+    /**
+     * Rebuilds registry rows only from packages that still validate on disk. Unknown or partial
+     * files are ignored, never deleted, so a future manual repair can still find them.
+     */
+    private fun recoverInstalledPackages(): List<InstalledLocalModel> {
+        val candidates = directory.listFiles() ?: return emptyList()
+        return candidates.mapNotNull { candidate ->
+            when {
+                candidate.name.startsWith(".") -> null
+                candidate.name.startsWith("manifest.json") -> null
+                candidate.isDirectory -> recoverVoskDirectory(candidate)
+                candidate.isFile -> recoverSingleFile(candidate)
+                else -> null
+            }
+        }
+    }
+
+    private fun recoverSingleFile(file: File): InstalledLocalModel? {
+        if (!file.isFile || file.length() <= 0L) return null
+        val match = SINGLE_FILE_NAME.matchEntire(file.name) ?: return null
+        val id = match.groupValues[1].ifBlank { return null }
+        val stamp = match.groupValues[2].toLongOrNull() ?: return null
+        val definition = LocalModelCatalog.definition(id)
+        return InstalledLocalModel(
+            id = id,
+            kind = definition?.kind ?: LocalModelKind.SPEECH_TO_TEXT,
+            displayName = definition?.displayName ?: match.groupValues[3],
+            fileName = file.name,
+            sizeBytes = file.length(),
+            sha256 = fileSha256(file) ?: return null,
+            importedAtMs = stamp,
+            format = LocalModelFormat.SINGLE_FILE,
+            languageTag = definition?.languageTag
+        )
+    }
+
+    private fun recoverVoskDirectory(container: File): InstalledLocalModel? {
+        val match = VOSK_DIRECTORY_NAME.matchEntire(container.name) ?: return null
+        val id = match.groupValues[1].ifBlank { return null }
+        val stamp = match.groupValues[2].toLongOrNull() ?: return null
+        val root = findVoskRoot(container) ?: return null
+        val definition = LocalModelCatalog.definition(id)
+        val (size, hash) = treeFingerprint(root) ?: return null
+        return InstalledLocalModel(
+            id = id,
+            kind = definition?.kind ?: LocalModelKind.SPEECH_TO_TEXT,
+            displayName = definition?.displayName ?: id,
+            fileName = root.relativeTo(directory).invariantSeparatorsPath,
+            sizeBytes = size,
+            sha256 = hash,
+            importedAtMs = stamp,
+            format = LocalModelFormat.VOSK_DIRECTORY,
+            languageTag = definition?.languageTag
+        )
+    }
+
+    private fun findVoskRoot(container: File): File? {
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue += container to 0
+        while (queue.isNotEmpty()) {
+            val (current, depth) = queue.removeFirst()
+            if (File(current, "am/final.mdl").isFile) return current
+            if (depth >= 4) continue
+            current.listFiles()?.filter { it.isDirectory }?.forEach { queue += it to depth + 1 }
+        }
+        return null
+    }
+
+    private fun treeFingerprint(root: File): Pair<Long, String>? {
+        val files = root.walkTopDown()
+            .filter { it.isFile }
+            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+            .toList()
+        if (files.isEmpty()) return null
+        var total = 0L
+        val digest = MessageDigest.getInstance("SHA-256")
+        files.forEach { file ->
+            val relative = file.relativeTo(root).invariantSeparatorsPath
+            total += file.length()
+            if (total > MAX_MODEL_BYTES) return null
+            digest.update(relative.toByteArray(Charsets.UTF_8))
+            digest.update(0)
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+        }
+        return total to digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun fileSha256(file: File): String? = runCatching {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    /** Keeps a timestamped copy of every corrupt manifest; the original is never overwritten before that copy succeeds. */
+    private fun quarantineManifest(): Boolean {
+        if (!manifestFile.isFile) return false
+        val raw = runCatching { manifestFile.readText(Charsets.UTF_8) }.getOrNull() ?: return false
+        directory.mkdirs()
+        val stamp = System.currentTimeMillis()
+        var target = File(directory, "${manifestFile.name}.corrupt-$stamp")
+        var suffix = 1
+        while (target.exists()) {
+            target = File(directory, "${manifestFile.name}.corrupt-$stamp-$suffix")
+            suffix++
+        }
+        return runCatching { AtomicFileWriter.writeText(target, raw) }.isSuccess
     }
 
     @Synchronized
@@ -159,8 +360,8 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
                 format = LocalModelFormat.SINGLE_FILE,
                 languageTag = definition.languageTag
             )
-            val previous = installed().filter { it.id == definition.id }
-            persist(installed().filterNot { it.id == definition.id } + installed)
+            val previous = installedStrict().filter { it.id == definition.id }
+            persist(installedStrict().filterNot { it.id == definition.id } + installed)
             previous.forEach { deleteModelFiles(it) }
             return installed
         } catch (failure: Throwable) {
@@ -258,8 +459,8 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
                 format = LocalModelFormat.VOSK_DIRECTORY,
                 languageTag = definition.languageTag
             )
-            val previous = installed().filter { it.id == definition.id }
-            persist(installed().filterNot { it.id == definition.id } + installed)
+            val previous = installedStrict().filter { it.id == definition.id }
+            persist(installedStrict().filterNot { it.id == definition.id } + installed)
             previous.forEach { deleteModelFiles(it) }
             return installed
         } catch (failure: Throwable) {
@@ -271,7 +472,7 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
 
     @Synchronized
     fun delete(model: InstalledLocalModel): Boolean {
-        val updated = installed().filterNot { it.id == model.id }
+        val updated = installedStrict().filterNot { it.id == model.id }
         persist(updated)
         deleteModelFiles(model)
         return true
@@ -280,8 +481,22 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
     /** Resolves an installed Vosk model directory, validating its required files. */
     fun modelDirectory(model: InstalledLocalModel): File? {
         if (model.format != LocalModelFormat.VOSK_DIRECTORY) return null
-        val directory = File(this.directory, model.fileName)
-        return if (directory.isDirectory && File(directory, "am/final.mdl").isFile) directory else null
+        val modelDir = safeModelFile(model.fileName) ?: return null
+        return if (modelDir.isDirectory && File(modelDir, "am/final.mdl").isFile) modelDir else null
+    }
+
+    /**
+     * A persisted fileName is app-private state, but a corrupted or tampered manifest must never
+     * resolve outside the model root (e.g. `../../databases`).
+     */
+    private fun safeModelFile(fileName: String): File? {
+        if (fileName.isBlank()) return null
+        val root = runCatching { directory.canonicalFile }.getOrNull() ?: return null
+        val candidate = runCatching { File(directory, fileName).canonicalFile }.getOrNull() ?: return null
+        val rootPath = root.path.trimEnd(File.separatorChar)
+        return candidate.takeIf {
+            it.path != rootPath && it.path.startsWith(rootPath + File.separator)
+        }
     }
 
     fun totalBytes(): Long = installed().sumOf { it.sizeBytes }
@@ -305,11 +520,12 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
     ): InstalledLocalModel = importVoskModelArchive(archiveFile, definition, onProgress, shouldCancel)
 
     private fun deleteModelFiles(model: InstalledLocalModel) {
-        val file = File(directory, model.fileName)
+        val file = safeModelFile(model.fileName) ?: return
         if (model.format == LocalModelFormat.VOSK_DIRECTORY) {
             // Remove the whole imported container directory, not just the model root.
             val container = file.parentFile
-            if (container != null && container != directory && container.name.startsWith("${model.id}-")) {
+            val root = runCatching { directory.canonicalFile }.getOrNull()
+            if (container != null && container != root && container.name.startsWith("${model.id}-")) {
                 container.deleteRecursively()
             } else {
                 file.deleteRecursively()
@@ -335,12 +551,7 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
                 put("languageTag", model.languageTag.orEmpty())
             })
         }
-        val temporary = File(directory, "manifest.json.tmp")
-        temporary.writeText(array.toString(), Charsets.UTF_8)
-        if (!temporary.renameTo(manifestFile)) {
-            temporary.delete()
-            throw IllegalStateException("ذخیرهٔ فهرست مدل‌ها ناموفق بود.")
-        }
+        AtomicFileWriter.writeText(manifestFile, array.toString())
     }
 
     private fun displayName(context: Context, uri: Uri): String? =
@@ -366,6 +577,9 @@ class LocalModelPackageStore(context: Context) : ModelInstallSink {
             .ifBlank { "model.bin" }
 
     private companion object {
+        const val MAX_MANIFEST_BYTES = 4L * 1024L * 1024L
+        val SINGLE_FILE_NAME = Regex("^(.*)-(\\d{13})-(.+)$")
+        val VOSK_DIRECTORY_NAME = Regex("^(.*)-(\\d{13})$")
         const val MAX_MODEL_BYTES = 2L * 1024L * 1024L * 1024L
         const val PROGRESS_STEP_BYTES = 512L * 1024L
         const val STORAGE_MARGIN_BYTES = 16L * 1024L * 1024L

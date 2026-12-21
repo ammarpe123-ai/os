@@ -2,6 +2,7 @@ package com.path.player
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaIntentResolverTest {
@@ -49,6 +50,70 @@ class MediaIntentResolverTest {
                     streamUri = "content://provider/video/first"
                 )
             )
+        )
+    }
+
+    @Test
+    fun `SEND_MULTIPLE resolves every URI in sender order`() {
+        val resolved = MediaIntentResolver.resolveAll(
+            MediaIntentPayload(
+                action = MediaIntentResolver.ACTION_SEND_MULTIPLE,
+                streamUris = listOf(
+                    "content://provider/video/first",
+                    "https://cdn.example.com/second.mp4",
+                    "file:///storage/emulated/0/Movies/third.mp4"
+                )
+            )
+        )
+        assertEquals(
+            listOf(
+                "content://provider/video/first",
+                "https://cdn.example.com/second.mp4",
+                "file:///storage/emulated/0/Movies/third.mp4"
+            ),
+            resolved
+        )
+    }
+
+    @Test
+    fun `SEND_MULTIPLE skips malformed and duplicate entries without losing valid ones`() {
+        val resolved = MediaIntentResolver.resolveAll(
+            MediaIntentPayload(
+                action = MediaIntentResolver.ACTION_SEND_MULTIPLE,
+                streamUris = listOf(
+                    "content://provider/video/first",
+                    "",
+                    "javascript:alert(1)",
+                    "content://provider/video/first",
+                    "not a uri",
+                    "content://provider/video/second"
+                )
+            )
+        )
+        assertEquals(
+            listOf("content://provider/video/first", "content://provider/video/second"),
+            resolved
+        )
+    }
+
+    @Test
+    fun `SEND_MULTIPLE with no streams falls back to text and is empty when nothing is valid`() {
+        assertTrue(
+            MediaIntentResolver.resolveAll(
+                MediaIntentPayload(
+                    action = MediaIntentResolver.ACTION_SEND_MULTIPLE,
+                    streamUris = emptyList(),
+                    text = "https://cdn.example.com/only.mp4"
+                )
+            ) == listOf("https://cdn.example.com/only.mp4")
+        )
+        assertTrue(
+            MediaIntentResolver.resolveAll(
+                MediaIntentPayload(
+                    action = MediaIntentResolver.ACTION_SEND_MULTIPLE,
+                    streamUris = listOf("", "mailto:a@b.c")
+                )
+            ).isEmpty()
         )
     }
 

@@ -29,6 +29,7 @@ import com.path.player.designsystem.OsNumbers
 import com.path.player.studio.LocalModelCatalog
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelPackageStore
+import com.path.player.studio.asr.TranscriptionPhase
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
@@ -47,7 +48,9 @@ internal fun ProcessingQueueScreen(
 ) {
     val context = LocalContext.current
     val modelStore = remember(context) { LocalModelPackageStore(context) }
-    val models = remember { modelStore.installed() }
+    // Re-read on recomposition so an install completed while this screen was
+    // alive is not shown as missing.
+    val models = modelStore.installed()
     val state by TranscriptionService.state.collectAsState()
 
     LazyColumn(
@@ -78,10 +81,12 @@ internal fun ProcessingQueueScreen(
                             is TranscriptionUiState.Completed -> "پایان‌یافته"
                             is TranscriptionUiState.Failed -> "ناموفق"
                             is TranscriptionUiState.Cancelled -> "لغو‌شده"
+                            is TranscriptionUiState.Paused -> "متوقف"
                             TranscriptionUiState.Idle -> "بی‌کار"
                         },
                         positive = state is TranscriptionUiState.Running ||
-                            state is TranscriptionUiState.Completed
+                            state is TranscriptionUiState.Completed ||
+                            state is TranscriptionUiState.Paused
                     )
                 }
                 when (val value = state) {
@@ -107,6 +112,20 @@ internal fun ProcessingQueueScreen(
                             Text("پاک‌کردن وضعیت")
                         }
                     }
+                    is TranscriptionUiState.Paused -> {
+                        Text(
+                            if (value.phase == TranscriptionPhase.TRANSCRIBING) {
+                                "کار متوقف شد؛ اگر پیشرفت ذخیره شده باشد، ادامه از همان‌جا پی گرفته می‌شود."
+                            } else {
+                                "کار متوقف شد؛ برای این مرحله پیشرفت ذخیره نشده و ادامه از ابتدا اجرا می‌شود."
+                            },
+                            color = OsPalette.warning,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(onClick = { TranscriptionService.resetState() }) {
+                            Text("پاک‌کردن وضعیت")
+                        }
+                    }
                     is TranscriptionUiState.Failed -> {
                         Text(value.message, color = OsPalette.error, style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick = { TranscriptionService.resetState() }) {
@@ -115,7 +134,7 @@ internal fun ProcessingQueueScreen(
                     }
                     is TranscriptionUiState.Cancelled -> {
                         Text(
-                            "رونویسی لغو شد؛ نقطهٔ پیشرفت ذخیره شده و از Subtitle Studio قابل ادامه است.",
+                            value.message ?: "رونویسی لغو شد؛ نقطهٔ پیشرفت ذخیره شده و از Subtitle Studio قابل ادامه است.",
                             color = OsPalette.warning,
                             style = MaterialTheme.typography.bodySmall
                         )

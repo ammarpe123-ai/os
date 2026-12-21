@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +46,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.LifecycleEventObserver
+import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsDepth
@@ -55,6 +59,7 @@ import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.security.lock.AppLockScope
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.vault.VaultItem
+import java.io.File
 import com.path.player.security.vault.VaultRepository
 import com.path.player.ui.AppLockScreen
 import com.path.player.ui.components.OsPrimaryButton
@@ -68,6 +73,18 @@ import kotlinx.coroutines.withContext
  * Real encrypted vault. Import copies the selected file into an AES-256-GCM container;
  * playback goes through `osvault://` and never writes plaintext to disk.
  */
+/** Rotation keeps an unlocked vault screen; a restored process must re-authenticate. */
+private object VaultSession {
+    val id: String = java.util.UUID.randomUUID().toString()
+}
+
+private val VaultUnlockedSaver = listSaver<Boolean, Any>(
+    save = { listOf(it, VaultSession.id) },
+    restore = { saved ->
+        if (saved.getOrNull(1) == VaultSession.id) saved[0] as? Boolean else null
+    }
+)
+
 @Composable
 internal fun VaultScreen(
     onPlayVault: (VaultItem) -> Unit,
@@ -75,14 +92,29 @@ internal fun VaultScreen(
     vaultLock: AppLockSettings = AppLockSettings.DEFAULT
 ) {
     val context = LocalContext.current
-    var vaultUnlocked by remember { mutableStateOf(vaultLock.scope != AppLockScope.VAULT_ONLY) }
+    var vaultUnlocked by rememberSaveable(stateSaver = VaultUnlockedSaver) {
+        mutableStateOf(vaultLock.scope != AppLockScope.VAULT_ONLY)
+    }
+    // Enabling vault locking while this screen is already open must gate it immediately, but
+    // the initial launch must not overwrite a value restored across a rotation.
+    var lastScope by remember { mutableStateOf(vaultLock.scope) }
+    LaunchedEffect(vaultLock.scope) {
+        if (vaultLock.scope != lastScope) {
+            lastScope = vaultLock.scope
+            vaultUnlocked = vaultLock.scope != AppLockScope.VAULT_ONLY
+        }
+    }
     val activity = context as? ComponentActivity
     DisposableEffect(activity, vaultLock.scope) {
         if (activity == null || vaultLock.scope != AppLockScope.VAULT_ONLY) {
             onDispose { }
         } else {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) vaultUnlocked = false
+                // A rotation is not the user leaving; re-locking there would demand the device
+                // credential again on every orientation change.
+                if (event == Lifecycle.Event.ON_STOP && !activity.isChangingConfigurations) {
+                    vaultUnlocked = false
+                }
             }
             activity.lifecycle.addObserver(observer)
             onDispose { activity.lifecycle.removeObserver(observer) }
@@ -104,11 +136,13 @@ internal fun VaultScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<VaultItem?>(null) }
     var pendingExport by remember { mutableStateOf<VaultItem?>(null) }
+    var pendingCleanup by remember { mutableStateOf(0) }
 
     suspend fun refresh() {
-        items = withContext(Dispatchers.IO) {
-            runCatching { repository.list() }.getOrDefault(emptyList())
-        }
+        val listed = withContext(Dispatchers.IO) { runCatching { repository.list() } }
+        items = listed.getOrDefault(emptyList())
+        listed.exceptionOrNull()?.let { message = "فهرست گنجینه خوانده نشد: ${it.message ?: "خطای نامشخص"}" }
+        pendingCleanup = withContext(Dispatchers.IO) { repository.pendingCleanupCount() }
         if (available == null) {
             available = withContext(Dispatchers.IO) { repository.isAvailable() }
         }
@@ -153,12 +187,26 @@ internal fun VaultScreen(
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { output ->
-                        repository.export(item.id, output)
-                    } ?: false
+                    // Decrypt into app-private staging first. A vault failure must not truncate
+                    // or delete a document the user may have selected for the export.
+                    val staged = File.createTempFile("vault-export-", ".bin", context.cacheDir)
+                    CacheLeaseRegistry.acquire(staged)
+                    try {
+                        val complete = staged.outputStream().use { output ->
+                            repository.export(item.id, output)
+                        }
+                        if (!complete) return@withContext false
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            staged.inputStream().use { input -> input.copyTo(output) }
+                        } ?: false
+                    } finally {
+                        CacheLeaseRegistry.release(staged)
+                        staged.delete()
+                    }
                 }
             }
-            message = if (result.getOrDefault(false)) {
+            val exported = result.getOrNull() == true
+            message = if (exported) {
                 "«${item.displayName}» رمزگشایی و ذخیره شد."
             } else {
                 "خروجی گرفتن ناموفق بود. یکپارچگی فایل را بررسی کن."
@@ -214,6 +262,37 @@ internal fun VaultScreen(
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Outlined.Add
                 )
+            }
+        }
+
+        if (pendingCleanup > 0) {
+            item {
+                StudioCard {
+                    Text(
+                        "پاک‌سازی ${OsNumbers.count(pendingCleanup)} فایل رمزنگاری‌شدهٔ حذف‌شده کامل نشد. " +
+                            "فایل از فهرست حذف شده اما فضای دیسک هنوز آزاد نشده است.",
+                        color = OsPalette.warning,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OsPrimaryButton(
+                        text = "تلاش دوباره برای پاک‌سازی",
+                        onClick = {
+                            scope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) { repository.cleanupOrphans() }
+                                }
+                                refresh()
+                                message = result.fold(
+                                    onSuccess = { "پاک‌سازی دوباره انجام شد." },
+                                    onFailure = {
+                                        "پاک‌سازی کامل نشد: ${it.message ?: "خطای نامشخص"}. فایل‌ها از فهرست حذف شده‌اند."
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
 
@@ -303,10 +382,16 @@ internal fun VaultScreen(
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        withContext(Dispatchers.IO) { repository.delete(target.id) }
-                        refresh()
+                        val deleted = withContext(Dispatchers.IO) {
+                            runCatching { repository.delete(target.id) }.getOrDefault(false)
+                        }
                         deleteTarget = null
-                        message = "فایل حذف شد."
+                        refresh()
+                        message = if (deleted) {
+                            "فایل حذف شد."
+                        } else {
+                            "حذف کامل نشد؛ وضعیت فهرست و پاک‌سازی دیسک را بررسی کن."
+                        }
                     }
                 }) { Text("حذف", color = OsPalette.error) }
             },

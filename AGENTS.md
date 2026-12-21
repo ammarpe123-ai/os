@@ -127,3 +127,249 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `OS4.0-COMPLETION-2026-12-15.md`.
 - Completion branch: `openhands/os-4.0-completion-20261215` continues the foundation branch;
   PR #7 and its branch must stay untouched.
+
+## OS 4.1 advanced engines (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Version identity: `app-version-code = 9`, `app-version-name = 4.1.0`.
+- Translation: `services/TranslationLanguages.kt` (59 ML Kit languages incl. `fa`) and
+  `services/MlKitTranslationProvider.kt` (implements `SubtitleTranslationProvider`). Each
+  language-pair model downloads once with consent and then runs offline; cue timing is preserved.
+- Embeddings: `studio/embedding/WordPieceTokenizer.kt`, `VectorMath.kt`, `EmbeddingIndex.kt`,
+  `OnnxEmbeddingEngine.kt` (ONNX Runtime Mobile) and `HybridTranscriptSearch.kt` (vector + BM25,
+  explicitly labelled). The ONNX model and `vocab.txt` must be supplied locally.
+- Diarization: `subtitles/diarization/{MfccExtractor,SpeakerEmbedding,SpeakerClusterer,
+  DiarizationEvaluator,DiarizationPipeline,DiarizationService}.kt`. Real MFCC + agglomerative
+  clustering; low-confidence windows are labelled «نامشخص», never guessed.
+- Vision Q&A: `studio/vision/{FrameSampler,VisionGrounding,OnDeviceVisionQa,RemoteVisionQa}.kt`.
+  Real frame extraction + ML Kit labels/Latin OCR; answers cite inspected frames only. No
+  generative VLM and no Persian OCR.
+- Transcoding: `studio/TranscodePlan.kt` + `services/VideoTranscoder.kt` (Media3 Transformer) +
+  `services/TranscodeCapabilities.kt` (real `MediaCodecList` encoder probe). MP4 output only.
+- HDR: `feature/player/HdrToneMapping.kt` decision feeds `VideoTranscoder.transformerHdrMode`.
+- Sync/remote: `sync/{SyncCrypto,Pairing,SyncProtocol,SyncState,RemoteCommand,
+  LocalSyncTransport,SyncDiscovery}.kt`. Shared-secret pairing + 6-digit code, AES-256-GCM with
+  anti-replay counter, bounded commands, LWW merge with conflict detection, NSD discovery.
+  `OsAppShell` applies commands to the live player. LAN only; no cloud backend.
+- Plugins: `plugin/{PluginManifest,PluginSignature,PluginRegistry,PluginRuntime}.kt`. Versioned
+  manifest, fixed permission allowlist, ECDSA P-256 trust store, persistent lifecycle, bounded
+  declarative transform sandbox. Arbitrary DEX is intentionally not executed in-process.
+- Whisper.cpp: UNAVAILABLE in-app (no JNI binding / device validation). Offline ASR ships through
+  Vosk. `.github/workflows/whisper-ndk.yml` is an opt-in, checksum-pinned (v1.9.6) NDK build of
+  static libs only; it does not wire them into the APK.
+- Vector search: engine real and tested but model/vocab are not bundled, there is no install path,
+  and it is not wired to live search — catalog reports `search.embedding` UNAVAILABLE. Live search is
+  labelled BM25.
+- UI: `ui/studio/AdvancedEnginesScreen.kt` (Studio → «موتورهای پیشرفتهٔ OS 4.1»).
+- Docs: `docs/OS4.1-ADVANCED-ENGINES-2026-12-16.md`, `docs/OS4.1-RELEASE-STATUS-FA.md`.
+- Release gate: CI artifact `os-player-4.1.0-apks` (includes `apk-metadata.txt`). Machine-verifiable
+  capability matrix lives at `app/src/test/resources/os4-capability-matrix.json`; regenerate with
+  `OS_MATRIX_WRITE=1 ./gradlew :app:testDebugUnitTest --tests '*CapabilityMatrixSnapshotTest'`.
+  Release APK is unsigned (no signing key in repo); debug APK is debug-signed.
+- Delivery build (2026-12-16): GitHub Release `os-4.1.0-delivery-20261216` publishes
+  `os-player-4.1.0-debug.apk` (debug-signed) and `os-player-4.1.0-release-unsigned.apk`,
+  built by Android CI from `144bd69`. No physical-device QA was performed; Vault, app lock,
+  HDR, transcoding, LAN sync, diarization and vision Q&A remain device-untested.
+
+## OS 4.1 audit remediation (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Ledger: `docs/OS4.1-AUDIT-REMEDIATION-2026-12-17.md` (IDs, severity, reproduction, root cause, fix, tests).
+- Vault-origin playback is app-level gated: `vaultPlaybackLocked` in `MainActivity` is saved with
+  `ProcessSession.id`, re-arms on timeout/background, pauses on notification resume, and blocks
+  `startPlayback` unless the item came straight from an authenticated `VaultScreen`. Vault media is
+  excluded from PiP (`PlayerUiState.pipAvailable = false`).
+- App lock never unlocks when the device has no secure lock screen. The gate explains the
+  requirement and offers Android security settings plus an explicit "disable OS lock" action.
+- Library is folder-first through `ui/LibraryHubScreen.kt` (folders default, optional all-videos).
+  Studio is an overflow management hub, not a primary tab; `FOLDERS` deep links resolve to Library.
+- Player has one authoritative overlay state and one floating tools chevron in portrait and
+  fullscreen. The unified sheet includes subtitle generation bound to the active media URI, with
+  English ASR source models and multiple ML Kit target languages (not Persian-only).
+- Library identity is volume + relative path (`LibraryVideo.volumeName`). API 26–28 derive both
+  from `DATA`; API 29+ use `RELATIVE_PATH`/`VOLUME_NAME`.
+- Transcript storage is no longer capped at 500 on read/replace; backup still enforces a 5,000
+  transcript count and a 25 MiB serialized limit.
+- Vault isolation is enforced at storage boundaries: history/favorites/playlists, `StudioStore`
+  metadata/transcripts/watch events and subtitle attachments reject `osvault://`; every
+  `startPlayback` requires a vault item to come directly from an authenticated `VaultScreen`,
+  and pending imported subtitles are never attached to vault media.
+- Folder identity uses volume + full path; null-volume SAF entries use their provider URI source
+  so they cannot merge with MediaStore paths. Folder selections reset on navigation and are
+  pruned after rescans; folder scans and device scans cancel stale jobs and gates, including on
+  permission loss.
+- Verification (2026-12-17): `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (849 tests,
+  0 failures), `:app:lintDebug`, `:app:assembleDebug` all BUILD SUCCESSFUL. Debug APK:
+  `app/build/outputs/apk/debug/app-debug.apk`, SHA-256
+  `8f0ace2e3f4bb6de93dda95a3224331eda36e81d450a226b6d2750faa9f9d31e`, debug-signed
+  (`CN=Android Debug`). No physical-device QA was performed; vault/app-lock/PiP/gesture and
+  provider-failure paths remain device QA pending.
+
+## OS 4.1 Part 2: subtitle workflow and in-player tools (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- Ledger: `docs/OS4.1-PART2-SUBTITLE-TOOLS-AUDIT-2026-12-17.md`.
+- Async subtitle attach is gated by `feature/player/SubtitleAttachTargetPolicy.kt`. The live player
+  identity is re-read **after** the IO, immediately before `startPlayback`, so a media switch during
+  generation or import can never restart the old video or attach a subtitle to the wrong item.
+- Transcription progress is per-media: `studio/asr/TranscriptionPresentationPolicy.kt` keeps a
+  single-slot service honest. A job for video A is shown as "another video is transcribing" under
+  video B, never as B's progress.
+- Remote vision responses are bounded by `studio/vision/BoundedHttpBody.kt` (1 MiB body, 8k answer).
+- Studio is the **management** hub (models, vault, backup, storage, plugins, advanced engines).
+  Playback-time tools live only behind the single floating chevron. `ui/studio/StudioCapabilityInventory.kt`
+  records the action-to-home mapping and is enforced by `OsCapabilityInventoryTest`.
+
+## AURORA UI 2.0 (2026-12-18)
+
+- Presentation-only redesign on the OS 4.1 branch. No package, version, schema, engine or
+  capability changes.
+- Tokens: `OsColors.auroraIce` / `auroraViolet`; brushes `auroraIceVioletBrush`,
+  `auroraHeroBrush`, `auroraMediaScrimBrush` in `designsystem/AuroraSurfaces.kt`.
+- Shared UI: `ui/components/Aurora2Components.kt` (`AuroraPageHeader`, `AuroraHeroCard`,
+  `AuroraStatStrip`, `AuroraEmptyState`, `AuroraNotice`, ...). Prefer these over one-off
+  headers so RTL and contrast stay consistent.
+- Pure models: `ui/aurora2/{AuroraHomeModel,AuroraLibraryModel,AuroraPlayerChromeModel,
+  AuroraSettingsModel,AuroraNavigationModel}.kt`; tests in `app/src/test/.../ui/aurora2/`.
+- Home sections render only from real data; smart collections are deterministic
+  (resume/recent/series/unseen) and never invent URIs.
+- Library header lives in `LibraryHubScreen`; `LibraryScreen` owns search/filter/sort/
+  selection. Folder detail keeps volume + relative-path semantics.
+- Player overlay and tools are driven by `AuroraPlayerChromeModel`; unavailable tools are
+  disabled with a reason.
+- Settings has Persian section search; navigation switches to a rail at the shared
+  breakpoint and lists history in “more” only when history exists.
+- Report: `docs/OS4.2-AURORA-UI-2.0-2026-12-18.md`. Device/emulator QA still pending.
+
+## OS 4.3 AURORA subtitle intelligence (branch `openhands/os-4.0-advanced-engines-ecosystem-20261216`)
+
+- One-tap flow: `TranscriptionService.startAuto` → `LanguageDetectionCoordinator` (container
+  tag + bounded Vosk probe + ML Kit language-id) → `SpokenLanguageDetector` (evidence,
+  hysteresis, code-switch evidence, unknown stays unknown) → `LanguageRoutingPolicy` (never
+  runs an English model on Persian audio or the reverse) → Vosk ASR → optional ML Kit
+  translation with per-job consent → `TranslatedCueAligner` → `PersianSubtitleFormatter` →
+  `TranslationQualityGuard` → SRT attachment.
+- Target language defaults to Persian via `studio/SubtitleLanguagePreference.kt`
+  (`os_subtitle_language`) and is independent of the source. UI: `ui/studio/AutoSubtitlePanel.kt`
+  (source override, target chips, Persian style, real stages, pause/cancel, consent dialog).
+- Translation model downloads are never silent. Cloud translation is not used automatically.
+  ASR/translation run on-device; after speech models are installed, the only network step is
+  the consented ML Kit model download.
+- Provenance persists in `VideoTranscript.sourceLanguageTag`, `detectionEvidence`, and
+  per-cue `TranscriptCue.sourceText`; the source transcript is saved before translation.
+- Pause is checkpointed during ASR; after ASR the checkpoint is removed and the source
+  transcript is durable, so pause during translation re-runs ASR on resume.
+- Whisper.cpp remains unavailable and is not routed to. No dependency versions changed.
+- Tests: `SpokenLanguageDetectorTest`, `LanguageProbePlannerTest`, `LanguageRoutingPolicyTest`,
+  `TranslatedCueAlignerTest`, `PersianSubtitleFormatterTest`, `SubtitleEvaluationHarnessTest`
+  (synthetic fixtures in `app/src/test/resources/subtitle-eval/`),
+  `SubtitleLanguagePreferenceTest`, `SubtitleTranslationConsentTest`,
+  `TranscriptionStatePolicyTest`, plus provenance/quality-guard tests.
+- Doc: `docs/OS4.3-AURORA-SUBTITLE-INTELLIGENCE.md`. Device audio/playback QA still pending.
+
+## OS — Effortless Experience 2.0 (2026-12-21)
+
+- Presentation/IA increment on the OS 4.1 branch. No version, schema, permission, dependency or
+  engine change.
+- `ui/aurora2/EffortlessHomeModel.kt` is the single Home plan: hero mode (reuses
+  `AuroraHomeModel.hero`), exactly one primary action (open player / resume / open video),
+  quiet secondary actions, empty-library next steps, and the two real shelves. Tool visibility
+  comes from `OsNavigationModel.overflowFor`.
+- `ui/HomeScreen.kt` is now a player home: no statistics, folders, favourites or playlists
+  shelves. "Open video" (SAF) is always reachable, and the continue shelf excludes the hero
+  item. `ui/LibraryHubScreen.kt` also exposes an open-video action in its header.
+- Settings: `AuroraSettingsModel.disclosure(mode, query, expanded)` drives one collapsed
+  "پیشرفته" group (online tools + diagnostics); a matching search auto-expands it, Simple mode
+  shows a truthful notice with a one-tap switch to Advanced.
+- Onboarding card is `OnboardingModel.homePlan` (one sentence, open video, choose folder,
+  skip). Step list and `os_onboarding` persistence are unchanged; replay stays in Settings.
+- Tests: `EffortlessHomeModelTest`, `AuroraSettingsModelTest` (disclosure),
+  `OnboardingModelTest` (home plan), `AuroraPlayerChromeModelTest` (subtitle hint).
+- Increment 2 (player): `feature/player/PlayerQuickControls.kt` is the pure plan for the
+  overlay's frequent actions (rewind / play-pause / forward + speed and subtitle chips) and
+  `PlayerTouchTarget` keeps tappable height ≥ `MIN_TOUCH_TARGET_DP` across control scales.
+  `ui/PlayerScreen.kt` renders one shared quick-control row in portrait and fullscreen; the
+  progress panel drops its duplicate play-pause in the overlay (`showPlayPause`), and the
+  portrait top overlay gains a direct fullscreen button. Tests: `PlayerQuickControlsTest`.
+- Doc: `docs/OS4.4-EFFORTLESS-EXPERIENCE-2.0.md`. Device/emulator QA still pending.
+
+## OS 4.5 — device-feedback polish (2026-12-21)
+
+- Increment on the OS 4.1 branch for three real-device reports. No version, package, schema,
+  permission, dependency, engine or network change. PR #11 stays draft/open/unmerged.
+- Player controls: `OsGesturePlayerView` now consumes its own touch stream while forwarding to
+  the existing `GestureDetector`. The previous `super.onTouchEvent` returned false on DOWN
+  because Media3 `PlayerView` is non-clickable with `useController=false`, so the detector
+  never saw UP and `onSingleTapConfirmed` never revealed the Compose overlay. Confirmed taps go
+  through `performClick()` and `onSurfaceTap`; locked controls/sheets consume the tap.
+- `feature/player/PlayerControlsVisibility.kt` owns `PlayerControlsState`; a valid surface tap
+  always reveals, every interaction increments `interactionNonce` to restart the timer, and
+  auto-hide is suppressed while paused, locked, under a sheet/menu, with accessibility enabled,
+  or while not resumed. Default timeout is 7 s; `PlayerBehaviorPreferences.autoHideDelaySeconds`
+  persists 4/7/10 s (`auto_hide_seconds`) and is exposed in Settings.
+- Theme: `OsTheme.kt` has a deliberately tuned light palette and `OsSystemBars` (background
+  color + icon polarity for both themes; API 29+ nav contrast scrim disabled). `OsTokens.kt`
+  depth elevations are 2/4/10 dp; `AuroraSurfaces.kt` adds light-only surface gradients,
+  borders, shadows and glass lift; shared setting/switch/segmented/chip components use
+  `accentContainer`/`textPrimary` for readable selected states. `OsPaletteTest` covers
+  system bars and muted/accent-container contrast.
+- Subtitles: `SubtitleAppearance` defaults are 10 % bottom inset, 62 % background, bold and
+  outline; new persisted edge-style (outline/shadow/none) and bold controls. Pure
+  `SubtitleStyleSpec` is tested; `PlayerView.applySubtitleAppearance` remains the single
+  renderer path for embedded and external SRT/WebVTT/ASS/SSA tracks. Track selection, timing
+  and sync are untouched; user appearance overrides embedded ASS/SSA styling.
+- Tests: `PlayerControlsVisibilityTest`, `PlayerBehaviorPreferencesTest`,
+  `SubtitleStyleSpecTest`, `OsPaletteTest`. Verification: `:app:testDebugUnitTest`,
+  `:app:lintDebug` (0 errors), `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug`.
+- Doc: `docs/OS4.5-DEVICE-FEEDBACK-POLISH-2026-12-21.md`. **NOT DEVICE-VERIFIED**; no emulator
+  or physical-device QA in this environment. This is not completion of Effortless Experience 2.0.
+
+## OS 5.0 bug-fix rounds (2026-12-21, same branch)
+
+- Ledger: `docs/OS5.0-BUGFIX-LEDGER-2026-12-21.md` (five rounds: defects, root cause, fix,
+  tests, verification, residual risk). Not a bug-free claim.
+- `engine/playback/PlaybackAccessGate.kt` is the process-wide gate shared by the Activity
+  (writer) and `OsPlaybackService` (reader). `PlaybackAccessPolicy` decides which commands are
+  mutating; `OsPlaybackSessionCallback.onPlayerCommandRequest` rejects them and a player
+  listener pauses if a gated item still becomes `playWhenReady`. `COMMAND_STOP` and read-only
+  commands are always allowed. The service seeds the gate from `AppLockStore` on start.
+- Sleep timer: the deadline is armed in `OsPlaybackService` (`SleepTimerScheduler`,
+  handler + `setAndAllowWhileIdle` backup, no extra permission). The Activity only renders the
+  label and keeps a fallback pause. A late alarm still pauses; an early one re-arms.
+- Subtitle timing offset: `SubtitleAttachmentStore.applyTimingOffset` recomputes from an
+  immutable `<digest>.origin.<ext>` copy, records `originFileName` + `appliedOffsetMs`, and is
+  idempotent. Never re-apply an offset to an already shifted attachment.
+- `TranslationQualityGuard` has `blockingIssues` (correctness) and `advisoryIssues`
+  (CPS/layout). An unusable cue is returned as `TranslatedCue.untranslated = true`; the
+  transcription job repairs only those cues with the source line plus a warning. The manual
+  translation pipeline rejects any untranslated cue.
+- Vault URIs: `MediaIdentity.isVault` is true for every `osvault:` URI (well-formed or not),
+  `MediaIdentity.vaultItemId` parses ids canonically, `MediaIdentity.vaultUri(id)` builds them.
+  `VaultDataSource` rejects malformed vault URIs instead of falling through.
+- Edge-to-edge: the player insets itself (status bar for the top overlay, navigation bar for
+  content/sheet/error card). `OsSystemBarsOverlay` makes `OsTheme` use black bars with light
+  icons while the player is composed. History and the expanded rail use `safeDrawing`.
+- Device QA still pending for the session gate, sleep-timer alarm, insets and status-bar
+  polarity; `OsPlaybackSessionGateInstrumentedTest` compiles and must run on a device.
+
+## OS 5.0 — five-round bug-fix audit (2026-12-21)
+
+- Ledger: `docs/OS5.0-BUGFIX-LEDGER-2026-12-21.md` (rounds 1–5, IDs, root cause, fix, tests).
+- No version, package, schema, permission, dependency, signing or release-setting change.
+- Player: overflow menu is closed by any chrome hide; Back is handled below the PiP early
+  return; portrait player and the navigation rail consume real system insets; the status bar
+  uses light icons over the black player.
+- Vault/app lock: playback gating lives in `engine/playback/PlaybackAccessGate` and is enforced
+  inside `OsPlaybackService` command policy, not only in the Activity. `vaultPlaybackSuspended`
+  is derived from the restored lock state, so rotation never re-arms it. The vault screen keeps
+  an unlocked session across rotation (per-process saver) and re-gates on background.
+- Sleep timer: `feature/player/SleepTimerScheduler` is a service-side wall-clock alarm, so it
+  fires with the screen off; expiry pauses through a trusted service action.
+- Subtitles: the displayed offset is absolute to the original source
+  (`SubtitleAttachmentStore` rebases on a lost origin instead of double-applying), export
+  sanitises blank lines/CRLF (`SubtitleCueTextExport`), and `SubtitleDelayPolicy.step` keeps the
+  ±250 ms buttons inside the supported range.
+- Translation: one bad cue no longer discards a file. `SubtitleTranslationPipeline` returns
+  `SubtitleTranslationOutcome(text, untranslatedCues)` and keeps the source line for rejected
+  cues; only a fully failed translation is refused.
+- Media identity: `MediaIdentity.parseVaultUri` is the single canonical `osvault://` parser used
+  by `isVault` and `VaultDataSource`.
+- Tests: 1199 JVM tests green, lint 0 errors. Device QA still pending for vault, app lock, PiP,
+  MediaSession gating and rotation.

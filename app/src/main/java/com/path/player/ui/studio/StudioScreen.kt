@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
@@ -89,7 +90,6 @@ import com.path.player.ui.PlayerUiState
 import com.path.player.ui.components.OsScreenHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
-import com.path.player.ui.components.OsTopBar
 
 internal enum class StudioPage {
     HOME,
@@ -108,6 +108,7 @@ internal enum class StudioPage {
     LEARNING,
     QUALITY,
     EXPORT,
+    ADVANCED,
     CAPABILITIES,
     CAST_INFO
 }
@@ -117,7 +118,7 @@ internal data class StudioActions(
     val onJumpTo: (LibraryVideo, Long) -> Unit,
     val onPlayVault: (VaultItem) -> Unit,
     /** Binds a saved subtitle to the exact media identity it was authored for. */
-    val onAttachSubtitle: (mediaUri: String, fileName: String, bytes: ByteArray) -> Unit,
+    val onAttachSubtitle: suspend (mediaUri: String, fileName: String, bytes: ByteArray) -> Result<Unit>,
     val onLibraryRestored: () -> Unit
 )
 
@@ -128,7 +129,8 @@ internal fun StudioScreen(
     actions: StudioActions,
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
-    appLock: AppLockSettings = AppLockSettings.DEFAULT
+    appLock: AppLockSettings = AppLockSettings.DEFAULT,
+    onRemoteCommand: (com.path.player.sync.RemoteCommand) -> Unit = {}
 ) {
     val context = LocalContext.current
     val store = remember { StudioStore(context) }
@@ -284,6 +286,14 @@ internal fun StudioScreen(
                 onPlay = actions.onPlay,
                 onBack = { page = StudioPage.HOME }
             )
+            StudioPage.ADVANCED -> AdvancedEnginesScreen(
+                videos = selectableVideos,
+                selectedVideo = selectedVideo,
+                onSelectVideo = { selectedUri = it.uri },
+                transcripts = transcripts,
+                onRemoteCommand = onRemoteCommand,
+                onBack = { page = StudioPage.HOME }
+            )
             StudioPage.CAPABILITIES -> CapabilityMatrixScreen(
                 onBack = { page = StudioPage.HOME }
             )
@@ -315,9 +325,10 @@ private fun StudioHub(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            OsScreenHeader(
-                title = "استودیو OS ۴٫۰",
-                subtitle = "ابزارهای آفلاین روی همین دستگاه"
+            com.path.player.ui.components.AuroraPageHeader(
+                eyebrow = "AURORA STUDIO",
+                title = "مدیریت OS ۴٫۱",
+                subtitle = "مدل، کتابخانه و امنیت؛ ابزارهای پخش از دکمهٔ شناور درون پخش‌کننده در دسترس‌اند."
             )
         }
         item {
@@ -350,7 +361,7 @@ private fun StudioHub(
                 }
             }
         }
-        item { OsSectionHeader("ابزارهای اصلی", eyebrow = "ابزارها") }
+        item { OsSectionHeader("مدیریت اصلی", eyebrow = "مدیریت") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StudioFeatureCard(
@@ -390,6 +401,16 @@ private fun StudioHub(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+        item {
+            StudioFeatureCard(
+                icon = Icons.Outlined.Memory,
+                title = "موتورهای پیشرفتهٔ OS 4.1",
+                subtitle = "تفکیک گویندگان، پرسش تصویری، تبدیل ویدیو، همگام‌سازی و افزونه",
+                badge = "موتور واقعی",
+                onClick = { onOpen(StudioPage.ADVANCED) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         item {
             StudioFeatureCard(
@@ -606,7 +627,8 @@ internal fun StudioSubHeader(
     onBack: () -> Unit,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    OsTopBar(
+    com.path.player.ui.components.AuroraPageHeader(
+        eyebrow = "AURORA STUDIO",
         title = title,
         subtitle = subtitle,
         onBack = onBack,

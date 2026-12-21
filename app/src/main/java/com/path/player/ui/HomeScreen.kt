@@ -4,14 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,26 +19,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,42 +40,60 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
-import com.path.player.designsystem.OsNumbers
-import com.path.player.designsystem.OsSpatialSurface
-import com.path.player.designsystem.osAccentBrush
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsLayoutMetrics
+import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.feature.onboarding.OnboardingModel
 import com.path.player.library.LibraryVideo
+import com.path.player.os4.OsExperienceMode
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
-import com.path.player.ui.components.OsEmptyState
+import com.path.player.ui.aurora2.AuroraHeroMode
+import com.path.player.ui.aurora2.EffortlessAction
+import com.path.player.ui.aurora2.EffortlessActionId
+import com.path.player.ui.aurora2.EffortlessHomeModel
+import com.path.player.ui.aurora2.EffortlessHomeSnapshot
+import com.path.player.ui.aurora2.EffortlessSectionId
+import com.path.player.ui.components.AuroraActionTile
+import com.path.player.ui.components.AuroraHeroCard
+import com.path.player.ui.components.AuroraNotice
+import com.path.player.ui.components.AuroraNoticeTone
+import com.path.player.ui.components.AuroraPageHeader
+import com.path.player.ui.components.AuroraSectionHeading
+import com.path.player.ui.components.OsIconAction
+import com.path.player.ui.components.OsLoadingCard
 import com.path.player.ui.components.OsMediaGridCard
+import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsProgressBar
-import com.path.player.ui.components.OsSectionHeader
+import com.path.player.ui.components.OsSecondaryButton
 import com.path.player.ui.components.OsThumbnail
-import com.path.player.ui.components.formatFileSize
 import com.path.player.ui.components.progressFraction
 
+/**
+ * Player home, not a dashboard: one hero, one primary action, a quiet secondary row, and the
+ * two shelves that carry real content. Everything rendered here comes from [EffortlessHomeModel].
+ */
 @Composable
 internal fun HomeScreen(
     state: LibraryUiState,
     player: PlayerUiState,
+    experienceMode: OsExperienceMode,
     onOpenDestination: (OsMainDestination) -> Unit,
     onChooseVideo: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenHistory: () -> Unit,
-    onTogglePlay: () -> Unit,
     onResume: (MediaLibraryEntry) -> Unit,
     onPlay: (LibraryVideo) -> Unit,
     onScanDevice: () -> Unit,
@@ -91,32 +101,64 @@ internal fun HomeScreen(
     onToggleFavorite: (String) -> Unit,
     onAddToPlaylist: (LibraryVideo) -> Unit,
     onRemoveHistory: (String) -> Unit,
-    onClearHistory: () -> Unit,
     onboardingVisible: Boolean,
     onDismissOnboarding: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalOsDensity.current
-    val context = LocalContext.current
     val padding = OsDimens.screenPadding(density)
     val gap = OsDimens.cardGap(density)
 
-    val latestHistory = state.history.firstOrNull()
-    val latestVideo = remember(latestHistory, state.videos) {
-        latestHistory?.let { entry -> state.videos.firstOrNull { it.uri == entry.uri } }
+    val latestHistory = remember(state.history) {
+        state.history.firstOrNull { entry ->
+            val fraction = progressFraction(entry.lastPositionMs, entry.durationMs)
+            fraction in 0f..0.98f
+        } ?: state.history.firstOrNull()
+    }
+    val resumeIsComplete = remember(latestHistory) {
+        latestHistory?.let { entry ->
+            progressFraction(entry.lastPositionMs, entry.durationMs) >= 0.98f
+        } == true
     }
     val progressByUri = remember(state.history) { state.history.associateBy { it.uri } }
     val recentlyAdded = remember(state.videos) {
         state.videos.sortedByDescending { it.lastModified }.take(12)
     }
-    val favoriteVideos = remember(state.favoriteVideos) { state.favoriteVideos.take(12) }
-    val folders = remember(state.videos) {
-        FolderBrowseModel.group(state.videos, showHidden = false)
-            .sortedByDescending { it.videos.size }
-            .take(4)
+    val plan = remember(state.videos, state.history, state.isDeviceScanning, player, experienceMode, onboardingVisible, latestHistory, resumeIsComplete) {
+        EffortlessHomeModel.plan(
+            EffortlessHomeSnapshot(
+                videoCount = state.videos.size,
+                historyCount = state.history.size,
+                isScanning = state.isDeviceScanning,
+                hasActiveMedia = player.hasMedia,
+                activeTitle = player.displayName,
+                activeSubtitle = player.sourceDescription,
+                activeProgress = progressFraction(player.playback.positionMs, player.playback.durationMs),
+                resumeTitle = latestHistory?.displayName.orEmpty(),
+                resumeSubtitle = latestHistory
+                    ?.let { "ادامه از ${OsBidiText.clock(it.lastPositionMs)}" }
+                    .orEmpty(),
+                resumeProgress = latestHistory
+                    ?.let { progressFraction(it.lastPositionMs, it.durationMs) }
+                    ?: 0f,
+                resumeIsComplete = resumeIsComplete,
+                toolsVisible = OsNavigationModel.overflowFor(experienceMode)
+                    .contains(OsMainDestination.STUDIO),
+                onboardingCompleted = !onboardingVisible
+            )
+        )
+    }
+    val heroUri = when (plan.hero.mode) {
+        AuroraHeroMode.NOW_PLAYING -> player.mediaUri?.toString()
+        AuroraHeroMode.RESUME -> latestHistory?.uri
+        AuroraHeroMode.EMPTY -> null
+    }
+    val continueUris = remember(state.history, heroUri) {
+        EffortlessHomeModel.continueRow(state.history.map { it.uri }, heroUri)
     }
 
     val transcriptionState by TranscriptionService.state.collectAsState()
+    val activeTranscription = transcriptionState as? TranscriptionUiState.Running
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -124,113 +166,132 @@ internal fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(OsDimens.sectionGap(density))
     ) {
         item {
-            HomeHeader(
-                videoCount = state.videos.size,
-                playlistCount = state.playlists.size,
-                onSearch = { onOpenDestination(OsMainDestination.LIBRARY) },
-                onSettings = { onOpenDestination(OsMainDestination.SETTINGS) }
-            )
-        }
-
-        if (onboardingVisible) {
-            item {
-                OnboardingCard(
-                    onDismiss = onDismissOnboarding,
-                    onStart = {
-                        onDismissOnboarding()
-                        onOpenDestination(OsMainDestination.LIBRARY)
-                    }
-                )
-            }
-        }
-
-        item {
-            HeroCard(
-                player = player,
-                latestHistory = latestHistory,
-                latestVideo = latestVideo,
-                onOpenPlayer = onOpenPlayer,
-                onTogglePlay = onTogglePlay,
-                onResume = onResume,
-                onChooseVideo = onChooseVideo
-            )
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
-                QuickAction(
-                    icon = Icons.Outlined.Refresh,
-                    label = if (state.isDeviceScanning) "در حال اسکن" else "اسکن دستگاه",
-                    onClick = onScanDevice,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickAction(
-                    icon = Icons.Outlined.FolderOpen,
-                    label = "پوشه",
-                    onClick = onChooseFolder,
-                    modifier = Modifier.weight(1f)
-                )
-                QuickAction(
-                    icon = Icons.Outlined.AutoAwesome,
-                    label = "استودیو",
-                    onClick = { onOpenDestination(OsMainDestination.STUDIO) },
-                    modifier = Modifier.weight(1f)
-                )
-                QuickAction(
-                    icon = Icons.Outlined.History,
-                    label = "اخیر",
-                    onClick = onOpenHistory,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        val activeTranscription = transcriptionState as? TranscriptionUiState.Running
-        if (activeTranscription != null) {
-            item {
-                ActiveProcessingCard(
-                    percent = (activeTranscription.progress * 100f).toInt().coerceIn(0, 100),
-                    words = activeTranscription.words,
-                    onOpenStudio = { onOpenDestination(OsMainDestination.STUDIO) }
-                )
-            }
-        }
-
-        if (state.deviceErrorMessage != null) {
-            item {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = OsPalette.error.copy(alpha = if (OsPalette.isDark) 0.14f else 0.08f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, OsPalette.error.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        state.deviceErrorMessage,
-                        color = OsPalette.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp)
+            AuroraPageHeader(
+                eyebrow = "AURORA HOME",
+                title = "خانه",
+                subtitle = if (state.videos.isEmpty()) {
+                    "یک ویدیو باز کن؛ کتابخانه بعداً هم ساخته می‌شود."
+                } else {
+                    "ادامه بده یا یک ویدیوی تازه باز کن."
+                },
+                actions = {
+                    OsIconAction(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = "جست‌وجو در کتابخانه",
+                        onClick = { onOpenDestination(OsMainDestination.LIBRARY) }
                     )
+                    OsIconAction(
+                        icon = Icons.Outlined.Settings,
+                        contentDescription = "تنظیمات",
+                        onClick = { onOpenDestination(OsMainDestination.SETTINGS) }
+                    )
+                }
+            )
+        }
+
+        if (plan.showOnboarding) {
+            item {
+                HomeOnboardingCard(
+                    onOpenVideo = onChooseVideo,
+                    onChooseFolder = onChooseFolder,
+                    onDismiss = onDismissOnboarding
+                )
+            }
+        }
+
+        item {
+            AuroraHeroCard(
+                hero = plan.hero.copy(primaryLabel = plan.primary.label),
+                onPrimary = {
+                    when (plan.primary.id) {
+                        EffortlessActionId.OPEN_PLAYER -> onOpenPlayer()
+                        EffortlessActionId.RESUME -> latestHistory?.let(onResume)
+                        else -> onChooseVideo()
+                    }
+                }
+            )
+        }
+
+        // Empty library: the hero already offers "open video", so only the two other real
+        // next steps are added. With content, the quiet row carries open video/library/tools.
+        val quickActions = if (plan.emptyActions.isNotEmpty()) plan.emptyActions else plan.secondary
+        if (quickActions.isNotEmpty()) {
+            item {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val showHints = maxWidth >= 420.dp
+                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        quickActions.forEach { action ->
+                            AuroraActionTile(
+                                icon = action.icon(),
+                                label = action.label,
+                                hint = if (showHints) action.hint else null,
+                                onClick = {
+                                    when (action.id) {
+                                        EffortlessActionId.OPEN_VIDEO -> onChooseVideo()
+                                        EffortlessActionId.CHOOSE_FOLDER -> onChooseFolder()
+                                        EffortlessActionId.SCAN_DEVICE -> onScanDevice()
+                                        EffortlessActionId.LIBRARY ->
+                                            onOpenDestination(OsMainDestination.LIBRARY)
+                                        EffortlessActionId.TOOLS ->
+                                            onOpenDestination(OsMainDestination.STUDIO)
+                                        else -> Unit
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        if (state.history.isNotEmpty()) {
+        if (plan.emptyActions.isEmpty() && state.isDeviceScanning) {
+            item { OsLoadingCard("در حال اسکن ویدیوهای دستگاه…") }
+        }
+
+        if (state.deviceErrorMessage != null) {
             item {
-                OsSectionHeader(
-                    title = "ادامهٔ تماشا",
-                    eyebrow = "ادامه",
-                    action = {
-                        TextButton(onClick = onOpenHistory) {
-                            Text("تاریخچه", color = OsPalette.accent)
-                        }
-                    }
+                AuroraNotice(
+                    title = "اسکن دستگاه کامل نشد",
+                    message = state.deviceErrorMessage,
+                    tone = AuroraNoticeTone.ERROR,
+                    actionLabel = "تلاش دوباره",
+                    onAction = onScanDevice
+                )
+            }
+        }
+
+        if (activeTranscription != null) {
+            item {
+                AuroraNotice(
+                    title = "رونویسی آفلاین در حال اجراست",
+                    message = OsNumbers.percent((activeTranscription.progress * 100f).toInt().coerceIn(0, 100)) +
+                        " • ${OsNumbers.count(activeTranscription.words)} کلمه",
+                    actionLabel = "باز کردن ابزارها",
+                    onAction = { onOpenDestination(OsMainDestination.STUDIO) }
+                )
+            }
+        }
+
+        plan.sections.firstOrNull { it.id == EffortlessSectionId.CONTINUE }?.let { section ->
+            item {
+                AuroraSectionHeading(
+                    title = section.title,
+                    eyebrow = section.eyebrow,
+                    count = section.count,
+                    actionLabel = section.actionLabel,
+                    onAction = onOpenHistory
                 )
             }
             item {
+                val entries = continueUris.mapNotNull { uri ->
+                    state.history.firstOrNull { it.uri == uri }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    items(state.history.take(10), key = { "home-history-${it.uri}" }) { entry ->
+                    items(entries, key = { "home-history-${it.uri}" }) { entry ->
                         HistoryCard(
                             entry = entry,
-                            video = progressByUri[entry.uri]?.let { state.videos.firstOrNull { v -> v.uri == entry.uri } },
+                            video = state.videos.firstOrNull { video -> video.uri == entry.uri },
                             onResume = { onResume(entry) },
                             onRemove = { onRemoveHistory(entry.uri) }
                         )
@@ -239,35 +300,25 @@ internal fun HomeScreen(
             }
         }
 
-        item {
-            OsSectionHeader(
-                title = "به‌تازگی اضافه شده",
-                eyebrow = "تازه",
-                action = {
-                    TextButton(onClick = { onOpenDestination(OsMainDestination.LIBRARY) }) {
-                        Text("همه", color = OsPalette.accent)
-                    }
-                }
-            )
-        }
-        if (recentlyAdded.isEmpty()) {
+        plan.sections.firstOrNull { it.id == EffortlessSectionId.RECENT }?.let { section ->
             item {
-                OsEmptyState(
-                    icon = Icons.Outlined.VideoLibrary,
-                    title = "هنوز ویدیویی در کتابخانه نیست",
-                    message = "ویدیوهای گوشی را اسکن کن یا یک پوشه انتخاب کن. OS فقط فایل‌هایی را می‌بیند که به آن‌ها دسترسی بدهی.",
-                    actionLabel = "اسکن کتابخانه",
-                    onAction = onScanDevice
+                AuroraSectionHeading(
+                    title = section.title,
+                    eyebrow = section.eyebrow,
+                    count = section.count,
+                    actionLabel = section.actionLabel,
+                    onAction = { onOpenDestination(OsMainDestination.LIBRARY) }
                 )
             }
-        } else {
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     items(recentlyAdded, key = { "recent-${it.uri}" }) { video ->
                         val history = progressByUri[video.uri]
                         OsMediaGridCard(
                             video = video,
-                            progressFraction = history?.let { progressFraction(it.lastPositionMs, it.durationMs) } ?: 0f,
+                            progressFraction = history?.let {
+                                progressFraction(it.lastPositionMs, it.durationMs)
+                            } ?: 0f,
                             isFavorite = video.uri in state.favorites,
                             onClick = { onPlay(video) },
                             onToggleFavorite = { onToggleFavorite(video.uri) },
@@ -278,315 +329,87 @@ internal fun HomeScreen(
                 }
             }
         }
-
-        if (folders.isNotEmpty()) {
-            item {
-                OsSectionHeader(
-                    title = "پوشه‌ها",
-                    eyebrow = "پوشه‌ها",
-                    action = {
-                        TextButton(onClick = { onOpenDestination(OsMainDestination.FOLDERS) }) {
-                            Text("مدیریت", color = OsPalette.accent)
-                        }
-                    }
-                )
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    folders.forEach { folder ->
-                        FolderPreviewRow(
-                            name = folder.name,
-                            count = folder.videos.size,
-                            sizeBytes = folder.sizeBytes,
-                            onClick = { onOpenDestination(OsMainDestination.FOLDERS) }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (favoriteVideos.isNotEmpty()) {
-            item {
-                OsSectionHeader(
-                    title = "علاقه‌مندی‌ها",
-                    eyebrow = "علاقه‌مندی‌ها",
-                    action = {
-                        TextButton(onClick = { onOpenDestination(OsMainDestination.LIBRARY) }) {
-                            Text("همه", color = OsPalette.accent)
-                        }
-                    }
-                )
-            }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    items(favoriteVideos, key = { "fav-${it.uri}" }) { video ->
-                        OsMediaGridCard(
-                            video = video,
-                            progressFraction = 0f,
-                            isFavorite = true,
-                            onClick = { onPlay(video) },
-                            onToggleFavorite = { onToggleFavorite(video.uri) },
-                            onAddToPlaylist = { onAddToPlaylist(video) },
-                            modifier = Modifier.width(196.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.playlists.isNotEmpty()) {
-            item {
-                OsSectionHeader(
-                    title = "فهرست‌های پخش",
-                    eyebrow = "فهرست‌ها",
-                    action = {
-                        TextButton(onClick = { onOpenDestination(OsMainDestination.PLAYLISTS) }) {
-                            Text("مدیریت", color = OsPalette.accent)
-                        }
-                    }
-                )
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.playlists.take(3).forEach { playlist ->
-                        OsSpatialSurface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .clickable { onOpenDestination(OsMainDestination.PLAYLISTS) },
-                            shape = MaterialTheme.shapes.medium,
-                            depth = OsDepth.BASE,
-                            color = OsPalette.card
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(13.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(38.dp).clip(CircleShape).background(OsPalette.accentContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, contentDescription = null, tint = OsPalette.accent)
-                                }
-                                Spacer(Modifier.width(11.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(playlist.name, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "${OsNumbers.count(playlist.videoUris.size)} ویدیو",
-                                        color = OsPalette.textMuted,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                "OS پلیر • آفلاین‌محور • کتابخانهٔ تو، قواعد تو",
-                color = OsPalette.textMuted,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-            )
-        }
     }
 }
 
-@Composable
-private fun HomeHeader(
-    videoCount: Int,
-    playlistCount: Int,
-    onSearch: () -> Unit,
-    onSettings: () -> Unit
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(17.dp)).background(osAccentBrush()),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("OS", color = OsPalette.onAccent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-        }
-        Spacer(Modifier.width(13.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("OS پلیر", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                if (videoCount == 0) {
-                    "کتابخانه‌ات را آمادهٔ تماشا کن"
-                } else {
-                    "${OsNumbers.count(videoCount)} ویدیو • ${OsNumbers.count(playlistCount)} فهرست پخش"
-                },
-                color = OsPalette.textMuted,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        IconButton(onClick = onSearch, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Search, contentDescription = "جست‌وجو در کتابخانه", tint = OsPalette.accent)
-        }
-        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-            Icon(
-                Icons.Outlined.Settings,
-                contentDescription = "تنظیمات",
-                tint = OsPalette.textSecondary
-            )
-        }
-    }
+private fun EffortlessAction.icon(): ImageVector = when (id) {
+    EffortlessActionId.OPEN_VIDEO -> Icons.Outlined.Movie
+    EffortlessActionId.LIBRARY -> Icons.Outlined.VideoLibrary
+    EffortlessActionId.TOOLS -> Icons.Outlined.AutoAwesome
+    EffortlessActionId.CHOOSE_FOLDER -> Icons.Outlined.FolderOpen
+    EffortlessActionId.SCAN_DEVICE -> Icons.Outlined.Refresh
+    EffortlessActionId.OPEN_PLAYER, EffortlessActionId.RESUME -> Icons.Outlined.Movie
 }
 
 @Composable
-private fun HeroCard(
-    player: PlayerUiState,
-    latestHistory: MediaLibraryEntry?,
-    latestVideo: LibraryVideo?,
-    onOpenPlayer: () -> Unit,
-    onTogglePlay: () -> Unit,
-    onResume: (MediaLibraryEntry) -> Unit,
-    onChooseVideo: () -> Unit
+private fun HomeOnboardingCard(
+    onOpenVideo: () -> Unit,
+    onChooseFolder: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    val hasActive = player.hasMedia
-    val fraction = progressFraction(player.playback.positionMs, player.playback.durationMs)
+    val plan = remember { OnboardingModel.homePlan }
     OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        depth = OsDepth.FLOATING,
-        color = OsPalette.card
+        shape = MaterialTheme.shapes.large,
+        depth = OsDepth.ELEVATED,
+        color = OsPalette.card,
+        borderColor = OsPalette.accent.copy(alpha = 0.45f)
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(158.dp).background(
-                if (OsPalette.isDark) {
-                    Brush.linearGradient(
-                        listOf(OsPalette.accentContainer, OsPalette.surfaceRaised, OsPalette.surfaceSunken)
-                    )
-                } else {
-                    Brush.linearGradient(listOf(OsPalette.accentContainer, OsPalette.surface, OsPalette.surfaceRaised))
-                }
-            )
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (hasActive) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(18.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("در حال پخش", color = OsPalette.accent, style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            player.displayName,
-                            color = OsPalette.textPrimary,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(player.sourceDescription, color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        OsProgressBar(fraction, height = 4)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                OsBidiText.clockPair(player.playback.positionMs, player.playback.durationMs),
-                                color = OsPalette.textSecondary,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Button(
-                                onClick = onTogglePlay,
-                                shape = MaterialTheme.shapes.small,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = OsPalette.accentContainer,
-                                    contentColor = OsPalette.accent
-                                )
-                            ) {
-                                Icon(
-                                    if (player.playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(if (player.playback.isPlaying) "توقف" else "پخش")
-                            }
-                            Spacer(Modifier.width(7.dp))
-                            Button(
-                                onClick = onOpenPlayer,
-                                shape = MaterialTheme.shapes.small,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = OsPalette.accent,
-                                    contentColor = OsPalette.onAccent
-                                )
-                            ) { Text("بازکردن") }
-                        }
-                    }
-                }
-            } else if (latestHistory != null) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    if (latestVideo != null) {
-                        OsThumbnail(video = latestVideo, modifier = Modifier.width(132.dp).height(76.dp))
-                    } else {
-                        Box(
-                            modifier = Modifier.width(132.dp).height(76.dp).clip(MaterialTheme.shapes.small)
-                                .background(OsPalette.surfaceRaised),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.accent)
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("ادامهٔ تماشا", color = OsPalette.accent, style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            latestHistory.displayName,
-                            color = OsPalette.textPrimary,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            "تا ${OsBidiText.clock(latestHistory.lastPositionMs)} تماشا شده",
-                            color = OsPalette.textSecondary,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        OsProgressBar(progressFraction(latestHistory.lastPositionMs, latestHistory.durationMs))
-                        Button(
-                            onClick = { onResume(latestHistory) },
-                            shape = MaterialTheme.shapes.small,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = OsPalette.accent,
-                                contentColor = OsPalette.onAccent
-                            )
-                        ) { Text("ادامه") }
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier.size(56.dp).clip(CircleShape).background(OsPalette.accentContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(28.dp))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text("صفحهٔ تو، داستان تو", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(
-                        "یک ویدیو انتخاب کن یا کتابخانه را اسکن کن",
-                        color = OsPalette.textSecondary,
+                        plan.title,
+                        color = OsPalette.textPrimary,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        plan.body,
+                        color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = onChooseVideo,
-                        shape = MaterialTheme.shapes.small,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OsPalette.accent,
-                            contentColor = OsPalette.onAccent
-                        )
-                    ) { Text("انتخاب ویدیو") }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "بستن راهنمای شروع",
+                        tint = OsPalette.textMuted
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OsPrimaryButton(
+                    text = plan.primaryLabel,
+                    onClick = onOpenVideo,
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Outlined.Movie
+                )
+                OsSecondaryButton(
+                    text = plan.secondaryLabel,
+                    onClick = onChooseFolder,
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Outlined.FolderOpen
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    plan.privacyNote,
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                ) {
+                    Text("بعداً", color = OsPalette.textMuted)
                 }
             }
         }
@@ -602,27 +425,50 @@ private fun HistoryCard(
 ) {
     val fraction = progressFraction(entry.lastPositionMs, entry.durationMs)
     OsSpatialSurface(
-        modifier = Modifier.width(214.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onResume),
+        modifier = Modifier
+            .width(214.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .semantics { contentDescription = "ادامهٔ ${entry.displayName}" },
         shape = MaterialTheme.shapes.medium,
         depth = OsDepth.RAISED,
         color = OsPalette.card
     ) {
         Column {
             Box {
-                if (video != null) {
-                    OsThumbnail(video = video, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), cornerRadius = 0.dp)
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(150.dp).background(OsPalette.surfaceRaised),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.textMuted)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(onClick = onResume)
+                ) {
+                    if (video != null) {
+                        OsThumbnail(
+                            video = video,
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = 0.dp
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize().background(OsPalette.surfaceRaised),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.Movie,
+                                contentDescription = null,
+                                tint = OsPalette.textMuted
+                            )
+                        }
                     }
                 }
                 IconButton(
                     onClick = onRemove,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(40.dp)
-                        .clip(CircleShape).background(OsPalette.scrim)
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                        .clip(CircleShape)
+                        .background(OsPalette.scrim)
                 ) {
                     Icon(
                         Icons.Outlined.Close,
@@ -632,7 +478,13 @@ private fun HistoryCard(
                     )
                 }
             }
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onResume)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     entry.displayName,
                     color = OsPalette.textPrimary,
@@ -647,168 +499,6 @@ private fun HistoryCard(
                     maxLines = 1
                 )
                 OsProgressBar(fraction)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FolderPreviewRow(
-    name: String,
-    count: Int,
-    sizeBytes: Long,
-    onClick: () -> Unit
-) {
-    OsSpatialSurface(
-        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        depth = OsDepth.BASE,
-        color = OsPalette.card
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(OsPalette.accentContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(20.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(name, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "$count ویدیو • ${formatFileSize(sizeBytes)}",
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickAction(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    OsSpatialSurface(
-        modifier = modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        depth = OsDepth.RAISED,
-        color = OsPalette.card
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(20.dp))
-            Text(label, color = OsPalette.textSecondary, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun ActiveProcessingCard(
-    percent: Int,
-    words: Int,
-    onOpenStudio: () -> Unit
-) {
-    OsSpatialSurface(
-        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClick = onOpenStudio),
-        shape = MaterialTheme.shapes.medium,
-        depth = OsDepth.ELEVATED,
-        color = OsPalette.accentContainer,
-        borderColor = OsPalette.accent.copy(alpha = 0.5f)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("رونویسی آفلاین در حال اجرا", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Text("${OsNumbers.percent(percent)} • ${OsNumbers.count(words)} کلمه", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-                OsProgressBar(fraction = percent / 100f, height = 4)
-            }
-            Text("استودیو", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
-        }
-    }
-}
-
-@Composable
-private fun OnboardingCard(
-    onDismiss: () -> Unit,
-    onStart: () -> Unit
-) {
-    OsSpatialSurface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        depth = OsDepth.ELEVATED,
-        color = OsPalette.card,
-        borderColor = OsPalette.accent.copy(alpha = 0.45f)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = OsPalette.accent
-                )
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(
-                        "شروع سریع OS 3.0",
-                        color = OsPalette.textPrimary,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        "سه نکته برای تجربهٔ بی‌اصطکاک",
-                        color = OsPalette.textMuted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "بستن راهنمای شروع", tint = OsPalette.textMuted)
-                }
-            }
-            com.path.player.feature.onboarding.OnboardingModel.steps.take(3).forEach { step ->
-                Row(verticalAlignment = Alignment.Top) {
-                    Text("•", color = OsPalette.accent, style = MaterialTheme.typography.titleSmall)
-                    Column(Modifier.padding(start = 8.dp)) {
-                        Text(step.title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            step.body,
-                            color = OsPalette.textMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) {
-                    Text("بعداً", color = OsPalette.textMuted)
-                }
-                Spacer(Modifier.weight(1f))
-                Button(
-                    onClick = onStart,
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = OsPalette.accent,
-                        contentColor = OsPalette.onAccent
-                    )
-                ) {
-                    Text("شروع")
-                }
             }
         }
     }

@@ -56,6 +56,65 @@ object VoskResultParser {
     }
 }
 
+/**
+ * Appends recognized words without throwing away a word that merely overlaps the
+ * previous timestamp. Fully covered words are skipped only when they repeat the
+ * previous word; otherwise their start is clamped to the previous end.
+ */
+object AsrWordTimeline {
+    const val MIN_WORD_DURATION_MS = 20L
+
+    fun append(
+        target: MutableList<AsrWord>,
+        word: AsrWord,
+        offsetMs: Long,
+        maxWords: Int
+    ): Boolean {
+        if (word.text.isBlank()) return false
+        if (target.size >= maxWords) {
+            throw IllegalStateException("تعداد کلمات تشخیص‌داده‌شده از سقف مجاز بیشتر است.")
+        }
+        var start = (word.startMs + offsetMs).coerceAtLeast(0L)
+        var end = (word.endMs + offsetMs).coerceAtLeast(start + 1L)
+        val previous = target.lastOrNull()
+        if (previous != null && start < previous.endMs) {
+            // A resume seeks back into already recognized audio and can re-emit several
+            // words. Check every timeline-overlapping word, not only the last one, so the
+            // second and later overlap words are not appended as duplicates.
+            var index = firstOverlappingIndex(target, start)
+            while (index < target.size) {
+                val existing = target[index]
+                if (existing.startMs >= end) break
+                if (isOverlapDuplicate(existing, word.text, start, end)) return false
+                index++
+            }
+            start = previous.endMs
+            if (end <= start) end = start + MIN_WORD_DURATION_MS
+        }
+        target += word.copy(startMs = start, endMs = end)
+        return true
+    }
+
+    /** First word whose end is after [start]; words are appended in nondecreasing time order. */
+    private fun firstOverlappingIndex(target: List<AsrWord>, start: Long): Int {
+        var low = 0
+        var high = target.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (target[middle].endMs <= start) low = middle + 1 else high = middle
+        }
+        return low
+    }
+
+    private fun isOverlapDuplicate(existing: AsrWord, text: String, start: Long, end: Long): Boolean {
+        if (!text.equals(existing.text, ignoreCase = true)) return false
+        val overlap = minOf(end, existing.endMs) - maxOf(start, existing.startMs)
+        if (overlap <= 0L) return false
+        val shorter = minOf(end - start, existing.endMs - existing.startMs).coerceAtLeast(1L)
+        return overlap * 2L >= shorter
+    }
+}
+
 /** One grouped cue with the confidence actually reported by the engine. */
 data class AsrCue(
     val startMs: Long,
@@ -177,6 +236,112 @@ object AsrCueBuilder {
     private val SENTENCE_ENDINGS = setOf('.', '!', '?', '؟', '。')
 }
 
+/** One audio track offered by the media container. */
+data class AudioTrackCandidate(
+    val index: Int,
+    val mimeType: String,
+    val languageTag: String?,
+    val isDefault: Boolean,
+    val channelCount: Int,
+    /** Container autoselect flag; absent metadata defaults to true. */
+    val isAutoselect: Boolean = true
+)
+
+/**
+ * Chooses the audio track used for speech recognition. An explicit user choice wins,
+ * then a matching language, then the container's default track. MediaExtractor does
+ * not expose role flags, so this never guesses commentary or description tracks.
+ */
+object AudioTrackSelector {
+    fun select(
+        candidates: List<AudioTrackCandidate>,
+        preferredTrackIndex: Int? = null,
+        preferredLanguageTag: String? = null
+    ): AudioTrackCandidate? {
+        if (candidates.isEmpty()) return null
+        if (preferredTrackIndex != null) {
+            candidates.firstOrNull { it.index == preferredTrackIndex }?.let { return it }
+        }
+        val language = normalize(preferredLanguageTag)
+        if (language != null) {
+            candidates.firstOrNull { normalize(it.languageTag) == language }?.let { return it }
+            val base = language.substringBefore('-')
+            candidates.firstOrNull { normalize(it.languageTag)?.substringBefore('-') == base }?.let { return it }
+        }
+        candidates.firstOrNull { it.isDefault }?.let { return it }
+        candidates.firstOrNull { it.isAutoselect }?.let { return it }
+        return candidates.first()
+    }
+
+    private fun normalize(tag: String?): String? =
+        tag?.trim()?.replace('_', '-')?.lowercase()?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * Channel weights for mono downmix. Stereo is averaged. Multichannel layouts boost
+ * the centre channel so dialogue is not buried by the simple 1/N average.
+ */
+object PcmDownmix {
+    private const val FRONT_LEFT = 0x4
+    private const val FRONT_RIGHT = 0x8
+    private const val FRONT_CENTER = 0x10
+    private const val LOW_FREQUENCY = 0x20
+    private const val BACK_LEFT = 0x40
+    private const val BACK_RIGHT = 0x80
+    private const val FRONT_LEFT_OF_CENTER = 0x100
+    private const val FRONT_RIGHT_OF_CENTER = 0x200
+    private const val BACK_CENTER = 0x400
+    private const val SIDE_LEFT = 0x800
+    private const val SIDE_RIGHT = 0x1000
+
+    fun weights(channels: Int, channelMask: Int = 0): FloatArray {
+        require(channels in 1..8) { "Unsupported channel count." }
+        if (channels <= 2) return FloatArray(channels) { 1f / channels }
+        val roles = if (channelMask != 0) rolesFromMask(channelMask, channels) else defaultRoles(channels)
+        val raw = FloatArray(channels) { roleWeight(roles[it]) }
+        val total = raw.sum().takeIf { it > 0f } ?: channels.toFloat()
+        return FloatArray(channels) { raw[it] / total }
+    }
+
+    fun mix(samples: FloatArray, weights: FloatArray): Float {
+        var sum = 0f
+        for (index in samples.indices) sum += samples[index] * weights[index]
+        return sum
+    }
+
+    private fun roleWeight(role: Int): Float = when (role) {
+        FRONT_CENTER -> 1.0f
+        FRONT_LEFT, FRONT_RIGHT -> 0.707f
+        BACK_LEFT, BACK_RIGHT, SIDE_LEFT, SIDE_RIGHT -> 0.5f
+        BACK_CENTER -> 0.6f
+        FRONT_LEFT_OF_CENTER, FRONT_RIGHT_OF_CENTER -> 0.6f
+        LOW_FREQUENCY -> 0.3f
+        else -> 0.5f
+    }
+
+    private fun rolesFromMask(mask: Int, channels: Int): IntArray {
+        val roles = ArrayList<Int>(channels)
+        for (bit in 0..30) {
+            val role = 1 shl bit
+            if ((mask and role) != 0) roles += role
+        }
+        while (roles.size < channels) roles += BACK_LEFT
+        return IntArray(channels) { roles[it] }
+    }
+
+    private fun defaultRoles(channels: Int): IntArray = when (channels) {
+        3 -> intArrayOf(FRONT_LEFT, FRONT_RIGHT, FRONT_CENTER)
+        4 -> intArrayOf(FRONT_LEFT, FRONT_RIGHT, BACK_LEFT, BACK_RIGHT)
+        5 -> intArrayOf(FRONT_LEFT, FRONT_RIGHT, FRONT_CENTER, BACK_LEFT, BACK_RIGHT)
+        6 -> intArrayOf(FRONT_LEFT, FRONT_RIGHT, FRONT_CENTER, LOW_FREQUENCY, BACK_LEFT, BACK_RIGHT)
+        7 -> intArrayOf(FRONT_LEFT, FRONT_RIGHT, FRONT_CENTER, LOW_FREQUENCY, BACK_LEFT, BACK_RIGHT, BACK_CENTER)
+        else -> intArrayOf(
+            FRONT_LEFT, FRONT_RIGHT, FRONT_CENTER, LOW_FREQUENCY,
+            BACK_LEFT, BACK_RIGHT, SIDE_LEFT, SIDE_RIGHT
+        )
+    }
+}
+
 /** PCM encodings reported by MediaCodec; values match android.media.AudioFormat. */
 object PcmEncoding {
     const val PCM_16BIT = 2
@@ -196,60 +361,63 @@ object PcmEncoding {
 
 /** Converts interleaved PCM buffers into mono float samples in [-1, 1]. */
 object PcmCodec {
-    fun readMono(buffer: ByteBuffer, encoding: Int, channels: Int, out: FloatArray): Int {
+    fun readMono(
+        buffer: ByteBuffer,
+        encoding: Int,
+        channels: Int,
+        out: FloatArray,
+        channelMask: Int = 0
+    ): Int {
         require(channels in 1..8) { "Unsupported channel count." }
         val bytesPerSample = PcmEncoding.bytesPerSample(encoding)
         val frames = buffer.remaining() / (bytesPerSample * channels)
         require(out.size >= frames) { "Output buffer is too small for the decoded frame count." }
         if (frames == 0) return 0
+        val weights = PcmDownmix.weights(channels, channelMask)
+        val frame = FloatArray(channels)
         val input = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         when (encoding) {
             PcmEncoding.PCM_16BIT -> {
                 val samples = input.asShortBuffer()
-                for (frame in 0 until frames) {
-                    var sum = 0f
-                    repeat(channels) { sum += samples.get() / 32_768f }
-                    out[frame] = sum / channels
+                for (index in 0 until frames) {
+                    repeat(channels) { frame[it] = samples.get() / 32_768f }
+                    out[index] = PcmDownmix.mix(frame, weights)
                 }
             }
             PcmEncoding.PCM_FLOAT -> {
                 val samples = input.asFloatBuffer()
-                for (frame in 0 until frames) {
-                    var sum = 0f
-                    repeat(channels) { sum += samples.get() }
-                    out[frame] = sum / channels
+                for (index in 0 until frames) {
+                    repeat(channels) { frame[it] = samples.get() }
+                    out[index] = PcmDownmix.mix(frame, weights)
                 }
             }
             PcmEncoding.PCM_8BIT -> {
-                for (frame in 0 until frames) {
-                    var sum = 0f
+                for (index in 0 until frames) {
                     repeat(channels) {
                         val unsigned = input.get().toInt() and 0xFF
-                        sum += (unsigned - 128) / 128f
+                        frame[it] = (unsigned - 128) / 128f
                     }
-                    out[frame] = sum / channels
+                    out[index] = PcmDownmix.mix(frame, weights)
                 }
             }
             PcmEncoding.PCM_24BIT -> {
-                for (frame in 0 until frames) {
-                    var sum = 0f
+                for (index in 0 until frames) {
                     repeat(channels) {
                         val b0 = input.get().toInt() and 0xFF
                         val b1 = input.get().toInt() and 0xFF
                         val b2 = input.get().toInt() and 0xFF
                         var value = b0 or (b1 shl 8) or (b2 shl 16)
                         if (value and 0x800000 != 0) value = value or 0xFF000000.toInt()
-                        sum += value / 8_388_608f
+                        frame[it] = value / 8_388_608f
                     }
-                    out[frame] = sum / channels
+                    out[index] = PcmDownmix.mix(frame, weights)
                 }
             }
             PcmEncoding.PCM_32BIT -> {
                 val samples = input.asIntBuffer()
-                for (frame in 0 until frames) {
-                    var sum = 0f
-                    repeat(channels) { sum += samples.get() / 2_147_483_648f }
-                    out[frame] = sum / channels
+                for (index in 0 until frames) {
+                    repeat(channels) { frame[it] = samples.get() / 2_147_483_648f }
+                    out[index] = PcmDownmix.mix(frame, weights)
                 }
             }
             else -> throw IllegalArgumentException("Unsupported PCM encoding: $encoding")

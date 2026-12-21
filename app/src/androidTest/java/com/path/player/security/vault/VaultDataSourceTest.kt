@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -44,6 +45,33 @@ class VaultDataSourceTest {
                 assertArrayEquals(payload.copyOfRange(7_000, 8_000), buffer)
             } finally {
                 second.close()
+            }
+        } finally {
+            repository.delete(item.id)
+        }
+    }
+
+    @Test
+    fun failedOutOfRangeOpenReleasesTheReaderAndAllowsReuse() {
+        val repository = VaultRepository.create(context)
+        val payload = ByteArray(4_096) { (it % 251).toByte() }
+        val item = repository.import(payload.inputStream(), "seek-failure.mp4", "video/mp4")
+        try {
+            val uri = Uri.parse("${VaultRepository.URI_SCHEME}://${item.id}")
+            val dataSource = VaultDataSourceFactory(context, repository).createDataSource()
+            try {
+                try {
+                    dataSource.open(DataSpec(uri, payload.size + 1L, C.LENGTH_UNSET.toLong()))
+                    fail("An out-of-range seek must fail.")
+                } catch (_: java.io.IOException) {
+                    // Expected; open() must close the reader it created.
+                }
+                assertEquals(payload.size.toLong(), dataSource.open(DataSpec(uri)))
+                val buffer = ByteArray(payload.size)
+                assertEquals(payload.size, dataSource.read(buffer, 0, buffer.size))
+                assertArrayEquals(payload, buffer)
+            } finally {
+                dataSource.close()
             }
         } finally {
             repository.delete(item.id)

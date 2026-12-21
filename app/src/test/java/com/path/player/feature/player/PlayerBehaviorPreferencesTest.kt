@@ -31,6 +31,7 @@ class PlayerBehaviorPreferencesTest {
         assertEquals(OsGestureMode.ALL, preferences.gestureMode)
         assertFalse(preferences.oneHandMode)
         assertTrue(preferences.autoHideControls)
+        assertEquals(7, preferences.autoHideDelaySeconds)
         assertTrue(preferences.keepScreenOn)
         assertEquals(30, preferences.defaultSleepTimerMinutes)
     }
@@ -44,6 +45,7 @@ class PlayerBehaviorPreferencesTest {
             gestureMode = OsGestureMode.SEEK_ONLY,
             oneHandMode = true,
             autoHideControls = false,
+            autoHideDelaySeconds = 10,
             keepScreenOn = false,
             defaultSleepTimerMinutes = 45
         )
@@ -53,6 +55,7 @@ class PlayerBehaviorPreferencesTest {
         assertEquals(preferences, behaviorStore.load())
         assertEquals("large", store.strings[PlayerBehaviorStore.KEY_CONTROL_SCALE])
         assertEquals("seek_only", store.strings[PlayerBehaviorStore.KEY_GESTURE_MODE])
+        assertEquals("10", store.strings[PlayerBehaviorStore.KEY_AUTO_HIDE_SECONDS])
         assertEquals("45", store.strings[PlayerBehaviorStore.KEY_SLEEP_TIMER_MINUTES])
     }
 
@@ -61,12 +64,14 @@ class PlayerBehaviorPreferencesTest {
         val store = FakePreferenceStore()
         store.strings[PlayerBehaviorStore.KEY_CONTROL_SCALE] = "huge"
         store.strings[PlayerBehaviorStore.KEY_GESTURE_MODE] = "telepathy"
+        store.strings[PlayerBehaviorStore.KEY_AUTO_HIDE_SECONDS] = "999"
         store.strings[PlayerBehaviorStore.KEY_SLEEP_TIMER_MINUTES] = "999"
 
         val preferences = PlayerBehaviorStore(store).load()
 
         assertEquals(OsPlayerControlScale.STANDARD, preferences.controlScale)
         assertEquals(OsGestureMode.ALL, preferences.gestureMode)
+        assertEquals(7, preferences.autoHideDelaySeconds)
         assertEquals(30, preferences.defaultSleepTimerMinutes)
     }
 

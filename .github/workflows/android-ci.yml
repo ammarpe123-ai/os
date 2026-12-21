@@ -56,30 +56,55 @@ jobs:
       - name: Build debug and release APKs
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
 
-      - name: Compute APK checksum
+      - name: Compute APK checksums and metadata
         shell: bash
         run: |
           set -eu
-          sha256sum app/build/outputs/apk/debug/app-debug.apk | tee app-debug.apk.sha256
-          if [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            sha256sum app/build/outputs/apk/release/app-release-unsigned.apk | tee app-release-unsigned.apk.sha256
+          DEBUG_APK=app/build/outputs/apk/debug/app-debug.apk
+          RELEASE_APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          AAPT2="$(find "${ANDROID_HOME}/build-tools" -type f -name aapt2 | sort -V | tail -n 1)"
+          BADGING="$("$AAPT2" dump badging "$DEBUG_APK")"
+          PKG="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          VCODE="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+          VNAME="$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          MINSDK="$(printf '%s\n' "$BADGING" | sed -n "s/^minSdkVersion:'\([^']*\)'.*/\1/p")"
+          TARGETSDK="$(printf '%s\n' "$BADGING" | sed -n "s/^targetSdkVersion:'\([^']*\)'.*/\1/p")"
+          ABIS="$(unzip -l "$DEBUG_APK" 'lib/*' | awk -F/ '/lib\// {print $2}' | sort -u | paste -sd, -)"
+          {
+            echo "package=$PKG"
+            echo "versionCode=$VCODE"
+            echo "versionName=$VNAME"
+            echo "minSdk=$MINSDK"
+            echo "targetSdk=$TARGETSDK"
+            echo "abis=$ABIS"
+            echo "debugApkBytes=$(stat -c%s "$DEBUG_APK")"
+            echo "debugApkSha256=$(sha256sum "$DEBUG_APK" | awk '{print $1}')"
+            if [ -f "$RELEASE_APK" ]; then
+              echo "releaseApkBytes=$(stat -c%s "$RELEASE_APK")"
+              echo "releaseApkSha256=$(sha256sum "$RELEASE_APK" | awk '{print $1}')"
+              echo "releaseSigning=UNSIGNED"
+            fi
+          } | tee apk-metadata.txt
+          sha256sum "$DEBUG_APK" | sed "s#app/build/outputs/apk/debug/##" | tee app-debug.apk.sha256
+          if [ -f "$RELEASE_APK" ]; then
+            sha256sum "$RELEASE_APK" | sed "s#app/build/outputs/apk/release/##" | tee app-release-unsigned.apk.sha256
           fi
           {
-            echo "### OS 2.2 APKs"
+            echo "### OS 4.1.0 APKs"
             echo '```'
-            cat app-debug.apk.sha256
-            [ -f app-release-unsigned.apk.sha256 ] && cat app-release-unsigned.apk.sha256
+            cat apk-metadata.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: os-player-2.2.0-apks
+          name: os-player-4.1.0-apks
           path: |
             app/build/outputs/apk/debug/app-debug.apk
-            app-debug.apk.sha256
             app/build/outputs/apk/release/app-release-unsigned.apk
+            app-debug.apk.sha256
             app-release-unsigned.apk.sha256
+            apk-metadata.txt
           if-no-files-found: error
           retention-days: 90

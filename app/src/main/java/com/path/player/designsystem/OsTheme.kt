@@ -3,6 +3,7 @@ package com.path.player.designsystem
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -12,9 +13,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -22,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
@@ -68,7 +74,17 @@ data class OsColors(
     val scrim: Color,
     val metallic: Color,
     val ambientPrimary: Color,
-    val ambientSecondary: Color
+    val ambientSecondary: Color,
+    /** Icy-blue companion used for gradients and technical highlights. */
+    val auroraIce: Color,
+    /** Soft-violet companion used for depth washes and secondary emphasis. */
+    val auroraViolet: Color,
+    /** Low-alpha halo behind accent elements; never a permanent glow on text. */
+    val accentGlow: Color,
+    /** Scrim laid over media surfaces so chrome stays legible. */
+    val mediaScrim: Color,
+    /** Content color that sits on [mediaScrim] or on top of video. */
+    val textOnMedia: Color
 )
 
 private data class AccentSet(
@@ -106,19 +122,19 @@ fun osColors(isDark: Boolean, accent: OsAccent): OsColors {
     return if (isDark) {
         OsColors(
             isDark = true,
-            background = Color(0xFF0B1018),
-            backgroundGlow = Color(0xFF141D2C),
-            surface = Color(0xFF101724),
-            surfaceRaised = Color(0xFF182332),
-            surfaceElevated = Color(0xFF1F2C3F),
-            surfaceSunken = Color(0xFF080C13),
-            card = Color(0xFF141C2A),
-            glassSurface = Color(0xB3182332),
-            glassBorder = Color(0x40A9B7CB),
-            edgeHighlight = Color(0x2EFFFFFF),
-            textPrimary = Color(0xFFE5EAF2),
-            textSecondary = Color(0xFFB3C0D2),
-            textMuted = Color(0xFF8295AD),
+            background = Color(0xFF060A11),
+            backgroundGlow = Color(0xFF0F1725),
+            surface = Color(0xFF0B1220),
+            surfaceRaised = Color(0xFF131E2E),
+            surfaceElevated = Color(0xFF1A283C),
+            surfaceSunken = Color(0xFF04070D),
+            card = Color(0xFF0F1827),
+            glassSurface = Color(0xB8141E2D),
+            glassBorder = Color(0x4DA9B7CB),
+            edgeHighlight = Color(0x33FFFFFF),
+            textPrimary = Color(0xFFE8EDF5),
+            textSecondary = Color(0xFFB7C4D6),
+            textMuted = Color(0xFF8A9CB4),
             accent = set.dark,
             accentPressed = set.darkPressed,
             accentContainer = set.darkContainer,
@@ -131,32 +147,37 @@ fun osColors(isDark: Boolean, accent: OsAccent): OsColors {
             successContainer = Color(0xFF12301F),
             warningContainer = Color(0xFF33260F),
             errorContainer = Color(0xFF3A161C),
-            divider = Color(0xFF243044),
-            border = Color(0xFF28374D),
+            divider = Color(0xFF1E2B3D),
+            border = Color(0xFF2A3B52),
             focus = Color(0xFF9DB8FF),
-            disabledSurface = Color(0xFF1A2230),
-            disabledContent = Color(0xFF5B6A80),
-            scrim = Color(0xD9080C13),
-            metallic = Color(0xFF9AA9BE),
-            ambientPrimary = Color(0x33789BFF),
-            ambientSecondary = Color(0x26A18CEB)
+            disabledSurface = Color(0xFF18212F),
+            disabledContent = Color(0xFF63738A),
+            scrim = Color(0xE6050810),
+            metallic = Color(0xFFA3B2C6),
+            ambientPrimary = Color(0x3D6FA8FF),
+            ambientSecondary = Color(0x2E9C86F5),
+            auroraIce = Color(0xFF8FB6FF),
+            auroraViolet = Color(0xFFB9A7FF),
+            accentGlow = Color(0x4D789BFF),
+            mediaScrim = Color(0xE6050810),
+            textOnMedia = Color(0xFFF4F7FC)
         )
     } else {
         OsColors(
             isDark = false,
-            background = Color(0xFFF3F6FB),
-            backgroundGlow = Color(0xFFE6EDF9),
+            background = Color(0xFFEDF2F9),
+            backgroundGlow = Color(0xFFE1EAF7),
             surface = Color(0xFFFFFFFF),
-            surfaceRaised = Color(0xFFEDF1F8),
-            surfaceElevated = Color(0xFFE3E9F3),
-            surfaceSunken = Color(0xFFE8EDF5),
+            surfaceRaised = Color(0xFFF1F5FB),
+            surfaceElevated = Color(0xFFE3EAF5),
+            surfaceSunken = Color(0xFFDDE5F1),
             card = Color(0xFFFFFFFF),
-            glassSurface = Color(0xE6FFFFFF),
-            glassBorder = Color(0x1F182332),
-            edgeHighlight = Color(0xCCFFFFFF),
-            textPrimary = Color(0xFF0E1622),
-            textSecondary = Color(0xFF3B4757),
-            textMuted = Color(0xFF5D6B7E),
+            glassSurface = Color(0xF2FFFFFF),
+            glassBorder = Color(0x26182332),
+            edgeHighlight = Color(0xE6FFFFFF),
+            textPrimary = Color(0xFF0B1420),
+            textSecondary = Color(0xFF344154),
+            textMuted = Color(0xFF54637A),
             accent = set.light,
             accentPressed = set.lightPressed,
             accentContainer = set.lightContainer,
@@ -169,15 +190,20 @@ fun osColors(isDark: Boolean, accent: OsAccent): OsColors {
             successContainer = Color(0xFFDDF3E8),
             warningContainer = Color(0xFFFBEDD4),
             errorContainer = Color(0xFFFBE2E1),
-            divider = Color(0xFFE1E7F0),
-            border = Color(0xFFD5DEEA),
+            divider = Color(0xFFDCE4EF),
+            border = Color(0xFFC9D5E4),
             focus = Color(0xFF2F62E0),
-            disabledSurface = Color(0xFFE9EDF4),
-            disabledContent = Color(0xFF9AA6B6),
-            scrim = Color(0x990A0F18),
-            metallic = Color(0xFF6C7B8F),
-            ambientPrimary = Color(0x2E789BFF),
-            ambientSecondary = Color(0x24A18CEB)
+            disabledSurface = Color(0xFFE7ECF3),
+            disabledContent = Color(0xFF8A97A8),
+            scrim = Color(0xB30A0F18),
+            metallic = Color(0xFF64748B),
+            ambientPrimary = Color(0x245B8DEF),
+            ambientSecondary = Color(0x1F9B7FEF),
+            auroraIce = Color(0xFF2F62E0),
+            auroraViolet = Color(0xFF6A50D6),
+            accentGlow = Color(0x26789BFF),
+            mediaScrim = Color(0xB30A0F18),
+            textOnMedia = Color(0xFFFFFFFF)
         )
     }
 }
@@ -226,6 +252,11 @@ object OsPalette {
     val metallic: Color @Composable get() = LocalOsColors.current.metallic
     val ambientPrimary: Color @Composable get() = LocalOsColors.current.ambientPrimary
     val ambientSecondary: Color @Composable get() = LocalOsColors.current.ambientSecondary
+    val auroraIce: Color @Composable get() = LocalOsColors.current.auroraIce
+    val auroraViolet: Color @Composable get() = LocalOsColors.current.auroraViolet
+    val accentGlow: Color @Composable get() = LocalOsColors.current.accentGlow
+    val mediaScrim: Color @Composable get() = LocalOsColors.current.mediaScrim
+    val textOnMedia: Color @Composable get() = LocalOsColors.current.textOnMedia
     val isDark: Boolean @Composable get() = LocalOsColors.current.isDark
 }
 
@@ -355,6 +386,56 @@ private val OsShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp)
 )
 
+/**
+ * Resolved system-bar treatment. Both themes paint the bars with the app background and
+ * flip the icon polarity, so light mode never gets dark icons on the platform's black
+ * `Theme.Material` status bar.
+ */
+data class OsSystemBarStyle(val colorArgb: Int, val useDarkIcons: Boolean)
+
+object OsSystemBars {
+    /**
+     * [darkContentBehindBars] is raised by screens that paint black content edge-to-edge (the
+     * player). Light icons are then required even in light mode, where the default style would
+     * ask for dark icons on a black surface.
+     */
+    fun style(colors: OsColors, darkContentBehindBars: Boolean = false): OsSystemBarStyle =
+        if (darkContentBehindBars) {
+            OsSystemBarStyle(colorArgb = android.graphics.Color.BLACK, useDarkIcons = false)
+        } else {
+            OsSystemBarStyle(colorArgb = colors.background.toArgb(), useDarkIcons = !colors.isDark)
+        }
+}
+
+/**
+ * Process-wide flag for screens that draw dark content behind the system bars.
+ *
+ * The player is the only such screen. A counter keeps nested hosts (portrait player inside the
+ * shell, fullscreen surface) from clearing the flag while another one is still composed.
+ */
+object OsSystemBarsOverlay {
+    var darkContentBehindBars by mutableStateOf(false)
+        private set
+
+    private var hosts = 0
+
+    fun enter() {
+        hosts += 1
+        darkContentBehindBars = true
+    }
+
+    fun exit() {
+        hosts = (hosts - 1).coerceAtLeast(0)
+        darkContentBehindBars = hosts > 0
+    }
+
+    /** Test-only reset so a leaked host cannot poison later assertions. */
+    internal fun reset() {
+        hosts = 0
+        darkContentBehindBars = false
+    }
+}
+
 @Composable
 private fun materialColorScheme(colors: OsColors) = if (colors.isDark) {
     darkColorScheme(
@@ -444,12 +525,27 @@ fun OsTheme(
     val colors = osColors(isDark = isDark, accent = appearance.accent)
     val motion = OsMotion.resolve(appearance.reducedMotion, systemAnimatorScale)
     val view = LocalView.current
-    SideEffect {
-        val window = view.context.findActivity()?.window ?: return@SideEffect
-        WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !isDark
-            isAppearanceLightNavigationBars = !isDark
+    val activityWindow = view.context.findActivity()?.window
+    // Read here so a screen raising the dark-content flag recomposes this effect immediately.
+    val darkContentBehindBars = OsSystemBarsOverlay.darkContentBehindBars
+    DisposableEffect(activityWindow, isDark, colors.background, darkContentBehindBars) {
+        activityWindow?.let { window ->
+            val barStyle = OsSystemBars.style(colors, darkContentBehindBars)
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = barStyle.useDarkIcons
+            controller.isAppearanceLightNavigationBars = barStyle.useDarkIcons
+            @Suppress("DEPRECATION")
+            window.statusBarColor = barStyle.colorArgb
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = barStyle.colorArgb
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+            }
+            // Match the window behind Compose so light mode never flashes the platform's
+            // dark Theme.Material background during startup or activity recreation.
+            window.setBackgroundDrawable(barStyle.colorArgb.toDrawable())
         }
+        onDispose { }
     }
     CompositionLocalProvider(
         LocalOsColors provides colors,

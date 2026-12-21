@@ -2,6 +2,8 @@ package com.path.player.services
 
 import com.path.player.subtitles.SubtitleFormat
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -20,10 +22,11 @@ class SubtitleTranslationPipelineTest {
         val output = SubtitleTranslationPipeline(provider).translate(
             source, SubtitleFormat.SRT, "en", "fa"
         )
-        assertTrue(output.contains("00:00:01,000 --> 00:00:02,500"))
-        assertTrue(output.contains("00:00:03,000 --> 00:00:04,000"))
-        assertTrue(output.contains("ترجمه: Hello"))
-        assertTrue(output.contains("ترجمه: World"))
+        assertEquals(0, output.untranslatedCues)
+        assertTrue(output.text.contains("00:00:01,000 --> 00:00:02,500"))
+        assertTrue(output.text.contains("00:00:03,000 --> 00:00:04,000"))
+        assertTrue(output.text.contains("ترجمه: Hello"))
+        assertTrue(output.text.contains("ترجمه: World"))
     }
 
     @Test
@@ -32,11 +35,52 @@ class SubtitleTranslationPipelineTest {
         val output = SubtitleTranslationPipeline(provider).translate(
             source, SubtitleFormat.WEBVTT, "en", "fa"
         )
-        assertTrue(output.startsWith("WEBVTT"))
-        assertTrue(output.contains("NOTE original source"))
-        assertTrue(output.contains("intro"))
-        assertTrue(output.contains("00:00:01.000 --> 00:00:02.000 align:start"))
-        assertTrue(output.contains("ترجمه: Hello"))
+        assertTrue(output.text.startsWith("WEBVTT"))
+        assertTrue(output.text.contains("NOTE original source"))
+        assertTrue(output.text.contains("intro"))
+        assertTrue(output.text.contains("00:00:01.000 --> 00:00:02.000 align:start"))
+        assertTrue(output.text.contains("ترجمه: Hello"))
+    }
+
+    @Test
+    fun oneUntranslatableCueKeepsEveryOtherCueAndTheTimeline(): Unit = runBlocking {
+        val partial = object : SubtitleTranslationProvider {
+            override suspend fun translate(request: TranslationRequest): List<TranslatedCue> =
+                request.cues.map { cue ->
+                    if (cue.text == "Nope") {
+                        TranslatedCue(cue.startMs, cue.endMs, cue.text, untranslated = true)
+                    } else {
+                        TranslatedCue(cue.startMs, cue.endMs, "ترجمه: ${cue.text}")
+                    }
+                }
+        }
+        val source = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n" +
+            "2\n00:00:03,000 --> 00:00:04,000\nNope\n\n" +
+            "3\n00:00:05,000 --> 00:00:06,000\nWorld"
+
+        val output = SubtitleTranslationPipeline(partial).translate(source, SubtitleFormat.SRT, "en", "fa")
+
+        assertEquals(1, output.untranslatedCues)
+        assertTrue(output.text.contains("ترجمه: Hello"))
+        assertTrue(output.text.contains("ترجمه: World"))
+        // The rejected cue keeps its source line and its original timing.
+        assertTrue(output.text.contains("00:00:03,000 --> 00:00:04,000\nNope"))
+        assertFalse(output.text.contains("ترجمه: Nope"))
+    }
+
+    @Test
+    fun aFullyFailedTranslationIsRefused(): Unit = runBlocking {
+        val failing = object : SubtitleTranslationProvider {
+            override suspend fun translate(request: TranslationRequest): List<TranslatedCue> =
+                request.cues.map { TranslatedCue(it.startMs, it.endMs, it.text, untranslated = true) }
+        }
+        val source = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n" +
+            "2\n00:00:03,000 --> 00:00:04,000\nWorld"
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                SubtitleTranslationPipeline(failing).translate(source, SubtitleFormat.SRT, "en", "fa")
+            }
+        }
     }
 
     @Test

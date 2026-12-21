@@ -1,6 +1,7 @@
 package com.path.player.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,12 @@ import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsMediaListRow
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsSelectionBar
+import com.path.player.ui.aurora2.AuroraLibraryLayout
+import com.path.player.ui.aurora2.AuroraLibraryModel
+import com.path.player.ui.aurora2.AuroraHomeStat
+import com.path.player.ui.aurora2.AuroraHomeStatKind
+import com.path.player.ui.components.AuroraEmptyState
+import com.path.player.ui.components.AuroraStatStrip
 import com.path.player.ui.components.formatFileSize
 import com.path.player.ui.components.progressFraction
 
@@ -154,7 +162,24 @@ internal fun LibraryScreen(
     val isListView = appearance.libraryView == OsLibraryView.LIST
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columns = if (isListView) 1 else OsLayoutMetrics.gridColumns(maxWidth.value.toInt(), density)
+        val layout = if (isListView) AuroraLibraryLayout.LIST else AuroraLibraryLayout.GRID
+        val columns = AuroraLibraryModel.columns(maxWidth.value.toInt(), density, layout)
+        val presentation = AuroraLibraryModel.presentation(
+            totalCount = state.videos.size,
+            resultCount = filtered.size,
+            entries = classified,
+            query = query,
+            sort = sort,
+            direction = direction,
+            layout = layout,
+            columns = columns,
+            favorites = state.favorites,
+            duplicateUris = duplicateUris,
+            selectedCount = selectedUris.size,
+            isScanning = state.isDeviceScanning,
+            deviceAccessGranted = state.deviceAccessGranted,
+            hasFolderSelected = state.folderSelected
+        )
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
@@ -162,29 +187,16 @@ internal fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            fullWidth {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("کتابخانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineMedium)
-                        Text(
-                            if (state.videos.isNotEmpty()) {
-                                "${OsNumbers.count(state.videos.size)} ویدیو • ${OsNumbers.count(moviesCount)} فیلم • ${OsNumbers.count(seriesCount)} قسمت سریال"
-                            } else {
-                                "همهٔ ویدیوهای در دسترس، در یک جا"
-                            },
-                            color = OsPalette.textSecondary,
-                            style = MaterialTheme.typography.bodyMedium
+            if (state.videos.isNotEmpty()) {
+                fullWidth {
+                    AuroraStatStrip(
+                        stats = listOf(
+                            AuroraHomeStat(AuroraHomeStatKind.VIDEOS, OsNumbers.count(state.videos.size), "ویدیو"),
+                            AuroraHomeStat(AuroraHomeStatKind.MOVIES, OsNumbers.count(presentation.kindCounts.movies), "فیلم"),
+                            AuroraHomeStat(AuroraHomeStatKind.EPISODES, OsNumbers.count(presentation.kindCounts.episodes), "قسمت"),
+                            AuroraHomeStat(AuroraHomeStatKind.FAVORITES, OsNumbers.count(state.favorites.size), "علاقه‌مندی")
                         )
-                    }
-                    if (state.videos.isNotEmpty()) {
-                        IconButton(onClick = { selectionMode = !selectionMode; if (!selectionMode) selectedUris = emptySet() }) {
-                            Icon(
-                                Icons.Outlined.SelectAll,
-                                contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
-                                tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
-                            )
-                        }
-                    }
+                    )
                 }
             }
 
@@ -205,27 +217,17 @@ internal fun LibraryScreen(
 
             if (state.videos.isEmpty() && !state.isDeviceIndexLoading) {
                 fullWidth {
-                    OsEmptyState(
+                    AuroraEmptyState(
                         icon = Icons.Outlined.VideoLibrary,
-                        title = "کتابخانه خالی است",
-                        message = if (state.deviceAccessGranted) {
-                            "برای پیدا کردن ویدیوهای گوشی، اسکن رسانه را اجرا کن یا یک پوشه انتخاب کن."
-                        } else {
-                            "OS فقط به ویدیوهایی دسترسی دارد که خودت انتخاب می‌کنی. اجازهٔ رسانه بده یا یک پوشه انتخاب کن."
+                        title = presentation.emptyTitle,
+                        message = presentation.emptyMessage,
+                        actionLabel = presentation.emptyAction,
+                        onAction = {
+                            if (presentation.emptyAction?.contains("پوشه") == true) onChooseFolder() else onScanDevice()
                         },
-                        actionLabel = if (state.deviceAccessGranted) "اسکن ویدیوهای دستگاه" else "اجازه و اسکن دستگاه",
-                        onAction = onScanDevice
+                        secondaryLabel = "مدیریت پوشه‌ها",
+                        onSecondary = onOpenFolders
                     )
-                }
-                fullWidth {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onChooseFolder) {
-                            Text("انتخاب پوشه از حافظه", color = OsPalette.accent)
-                        }
-                        TextButton(onClick = onOpenFolders) {
-                            Text("پوشه‌ها", color = OsPalette.textSecondary)
-                        }
-                    }
                 }
             } else if (state.videos.isNotEmpty()) {
                 fullWidth {
@@ -249,11 +251,11 @@ internal fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        LibraryFilter.entries.forEach { entry ->
+                        presentation.chips.forEach { chip ->
                             OsFilterChip(
-                                text = entry.label,
-                                selected = filter == entry,
-                                onClick = { filter = entry; selectedUris = emptySet() }
+                                text = "${chip.label} • ${OsNumbers.count(chip.count)}",
+                                selected = filter == chip.filter,
+                                onClick = { filter = chip.filter; selectedUris = emptySet() }
                             )
                         }
                     }
@@ -300,61 +302,72 @@ internal fun LibraryScreen(
                     }
                 }
                 fullWidth {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            TextButton(onClick = { sortMenuOpen = true }) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.Sort,
-                                    contentDescription = null,
-                                    tint = OsPalette.textMuted,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(sort.label, color = OsPalette.textSecondary)
-                            }
-                            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
-                                LibrarySort.entries.forEach { entry ->
-                                    DropdownMenuItem(
-                                        text = { Text(entry.label) },
-                                        onClick = {
-                                            sort = entry
-                                            sortMenuOpen = false
-                                        }
+                    OsSpatialSurface(
+                        shape = MaterialTheme.shapes.small,
+                        depth = OsDepth.BASE,
+                        color = OsPalette.surface.copy(alpha = if (OsPalette.isDark) 0.72f else 0.92f)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box {
+                                TextButton(onClick = { sortMenuOpen = true }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.Sort,
+                                        contentDescription = null,
+                                        tint = OsPalette.auroraIce,
+                                        modifier = Modifier.size(17.dp)
                                     )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(presentation.sortLabel, color = OsPalette.textSecondary)
+                                }
+                                DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                                    LibrarySort.entries.forEach { entry ->
+                                        DropdownMenuItem(
+                                            text = { Text(entry.label) },
+                                            onClick = {
+                                                sort = entry
+                                                sortMenuOpen = false
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        IconButton(onClick = {
-                            direction = if (direction == SortDirection.DESCENDING) {
-                                SortDirection.ASCENDING
-                            } else {
-                                SortDirection.DESCENDING
-                            }
-                        }) {
-                            Icon(
-                                if (direction == SortDirection.DESCENDING) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
-                                contentDescription = if (direction == SortDirection.DESCENDING) "نزولی" else "صعودی",
-                                tint = OsPalette.textMuted
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "${OsNumbers.count(filtered.size)} نتیجه",
-                            color = OsPalette.textMuted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        IconButton(onClick = {
-                            onAppearanceChange(
-                                appearance.copy(
-                                    libraryView = if (isListView) OsLibraryView.GRID else OsLibraryView.LIST
+                            IconButton(onClick = {
+                                direction = if (direction == SortDirection.DESCENDING) {
+                                    SortDirection.ASCENDING
+                                } else {
+                                    SortDirection.DESCENDING
+                                }
+                            }) {
+                                Icon(
+                                    if (direction == SortDirection.DESCENDING) Icons.Outlined.ArrowDownward else Icons.Outlined.ArrowUpward,
+                                    contentDescription = "جهت ${presentation.directionLabel}",
+                                    tint = OsPalette.textMuted
                                 )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                presentation.resultSummary,
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }) {
-                            Icon(
-                                if (isListView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
-                                contentDescription = if (isListView) "نمای شبکه‌ای" else "نمای فهرست",
-                                tint = OsPalette.accent
-                            )
+                            IconButton(onClick = {
+                                onAppearanceChange(
+                                    appearance.copy(
+                                        libraryView = if (isListView) OsLibraryView.GRID else OsLibraryView.LIST
+                                    )
+                                )
+                            }) {
+                                Icon(
+                                    if (isListView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
+                                    contentDescription = if (isListView) "نمای شبکه‌ای" else "نمای فهرست",
+                                    tint = OsPalette.accent
+                                )
+                            }
                         }
                     }
                 }
@@ -394,10 +407,10 @@ internal fun LibraryScreen(
 
                 if (filtered.isEmpty()) {
                     fullWidth {
-                        OsEmptyState(
+                        AuroraEmptyState(
                             icon = Icons.Outlined.FilterList,
                             title = "نتیجه‌ای پیدا نشد",
-                            message = "جست‌وجو یا فیلتر را تغییر بده.",
+                            message = AuroraLibraryModel.noResultsCopy(query),
                             actionLabel = "پاک‌کردن فیلترها",
                             onAction = {
                                 query = ""
@@ -519,6 +532,21 @@ internal fun LibraryScreen(
                 selectedUris = emptySet()
             }
         )
+    }
+}
+
+@Composable
+private fun LibraryStatPill(label: String) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(OsPalette.surface.copy(alpha = 0.5f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(OsPalette.accent))
+        Text(label, color = OsPalette.textPrimary, style = MaterialTheme.typography.labelSmall)
     }
 }
 

@@ -48,13 +48,21 @@ data class PlayerBehaviorPreferences(
     val gestureMode: OsGestureMode = OsGestureMode.ALL,
     val oneHandMode: Boolean = false,
     val autoHideControls: Boolean = true,
+    /** Seconds the overlay stays visible after the last interaction. */
+    val autoHideDelaySeconds: Int = DEFAULT_AUTO_HIDE_SECONDS,
     val keepScreenOn: Boolean = true,
     val defaultSleepTimerMinutes: Int = 30
 ) {
     companion object {
         val DEFAULT = PlayerBehaviorPreferences()
 
+        const val DEFAULT_AUTO_HIDE_SECONDS = 7
+        val autoHideDelayOptionsSeconds: List<Int> = listOf(4, 7, 10)
+
         val sleepTimerMinuteOptions: List<Int> = listOf(5, 10, 15, 30, 45, 60)
+
+        fun sanitizeAutoHideSeconds(seconds: Int): Int =
+            if (seconds in autoHideDelayOptionsSeconds) seconds else DEFAULT_AUTO_HIDE_SECONDS
 
         fun sanitizeSleepTimerMinutes(minutes: Int): Int =
             if (minutes in sleepTimerMinuteOptions) minutes else DEFAULT.defaultSleepTimerMinutes
@@ -67,6 +75,10 @@ class PlayerBehaviorStore(private val store: OsPreferenceStore) {
         gestureMode = OsGestureMode.fromStorage(store.getString(KEY_GESTURE_MODE, null)),
         oneHandMode = store.getBoolean(KEY_ONE_HAND, false),
         autoHideControls = store.getBoolean(KEY_AUTO_HIDE, true),
+        autoHideDelaySeconds = PlayerBehaviorPreferences.sanitizeAutoHideSeconds(
+            store.getString(KEY_AUTO_HIDE_SECONDS, null)?.toIntOrNull()
+                ?: PlayerBehaviorPreferences.DEFAULT.autoHideDelaySeconds
+        ),
         keepScreenOn = store.getBoolean(KEY_KEEP_SCREEN_ON, true),
         defaultSleepTimerMinutes = PlayerBehaviorPreferences.sanitizeSleepTimerMinutes(
             store.getString(KEY_SLEEP_TIMER_MINUTES, null)?.toIntOrNull()
@@ -79,6 +91,7 @@ class PlayerBehaviorStore(private val store: OsPreferenceStore) {
         store.putString(KEY_GESTURE_MODE, preferences.gestureMode.storageValue)
         store.putBoolean(KEY_ONE_HAND, preferences.oneHandMode)
         store.putBoolean(KEY_AUTO_HIDE, preferences.autoHideControls)
+        store.putString(KEY_AUTO_HIDE_SECONDS, preferences.autoHideDelaySeconds.toString())
         store.putBoolean(KEY_KEEP_SCREEN_ON, preferences.keepScreenOn)
         store.putString(KEY_SLEEP_TIMER_MINUTES, preferences.defaultSleepTimerMinutes.toString())
     }
@@ -89,6 +102,7 @@ class PlayerBehaviorStore(private val store: OsPreferenceStore) {
         const val KEY_GESTURE_MODE = "gesture_mode"
         const val KEY_ONE_HAND = "one_hand_mode"
         const val KEY_AUTO_HIDE = "auto_hide_controls"
+        const val KEY_AUTO_HIDE_SECONDS = "auto_hide_seconds"
         const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         const val KEY_SLEEP_TIMER_MINUTES = "sleep_timer_minutes"
     }

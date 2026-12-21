@@ -22,6 +22,76 @@ import kotlin.math.sin
 class AsrCoreTest {
 
     @Test
+    fun `overlapping word is clamped instead of discarded`() {
+        val words = mutableListOf(AsrWord("سلام", 0L, 500L))
+        val added = AsrWordTimeline.append(words, AsrWord("دنیا", 400L, 900L), 0L, 100)
+
+        assertTrue(added)
+        assertEquals(2, words.size)
+        assertEquals(500L, words[1].startMs)
+        assertEquals(900L, words[1].endMs)
+    }
+
+    @Test
+    fun `fully covered duplicate is skipped`() {
+        val words = mutableListOf(AsrWord("سلام", 0L, 500L))
+        assertFalse(AsrWordTimeline.append(words, AsrWord("سلام", 100L, 400L), 0L, 100))
+        assertEquals(1, words.size)
+    }
+
+    @Test
+    fun `fully covered distinct word receives a bounded duration`() {
+        val words = mutableListOf(AsrWord("سلام", 0L, 500L))
+        assertTrue(AsrWordTimeline.append(words, AsrWord("دنیا", 100L, 400L), 0L, 100))
+        assertEquals(500L, words[1].startMs)
+        assertEquals(500L + AsrWordTimeline.MIN_WORD_DURATION_MS, words[1].endMs)
+    }
+
+    @Test
+    fun `resume offset is applied before overlap normalization`() {
+        val words = mutableListOf(AsrWord("یک", 0L, 1_000L))
+        assertTrue(AsrWordTimeline.append(words, AsrWord("دو", 100L, 300L), 950L, 100))
+        assertEquals(1_050L, words[1].startMs)
+        assertEquals(1_250L, words[1].endMs)
+    }
+
+
+    @Test
+    fun `resume overlap dedupes every re-recognized word not just the last`() {
+        val words = mutableListOf(
+            AsrWord("hello", 0L, 500L),
+            AsrWord("world", 500L, 1_000L)
+        )
+
+        assertFalse(AsrWordTimeline.append(words, AsrWord("hello", 0L, 500L), 0L, 100))
+        assertFalse(AsrWordTimeline.append(words, AsrWord("world", 500L, 1_000L), 0L, 100))
+        assertTrue(AsrWordTimeline.append(words, AsrWord("again", 1_000L, 1_400L), 0L, 100))
+
+        assertEquals(listOf("hello", "world", "again"), words.map { it.text })
+    }
+
+    @Test
+    fun `legitimate adjacent repeat is preserved`() {
+        val words = mutableListOf(AsrWord("hello", 0L, 500L))
+
+        assertTrue(AsrWordTimeline.append(words, AsrWord("hello", 500L, 900L), 0L, 100))
+
+        assertEquals(listOf("hello", "hello"), words.map { it.text })
+        assertEquals(500L, words[1].startMs)
+    }
+
+    @Test
+    fun `fully covered duplicate of an earlier word is skipped`() {
+        val words = mutableListOf(
+            AsrWord("one", 0L, 300L),
+            AsrWord("two", 300L, 700L)
+        )
+
+        assertFalse(AsrWordTimeline.append(words, AsrWord("one", 0L, 300L), 0L, 100))
+        assertEquals(2, words.size)
+    }
+
+    @Test
     fun `vosk result parser keeps timed words and drops unknown tokens`() {
         val json = """
             {"result":[
@@ -119,6 +189,55 @@ class AsrCoreTest {
         assertEquals(2, frames)
         assertEquals(0.5f, output[0], 0.01f)
         assertEquals(0.5f, output[1], 0.01f)
+    }
+
+    @Test
+    fun `5_1 downmix keeps the centre dialogue channel above an equal average`() {
+        val buffer = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.putShort(0)
+        buffer.putShort(0)
+        buffer.putShort(32_767)
+        buffer.putShort(0)
+        buffer.putShort(0)
+        buffer.putShort(0)
+        buffer.flip()
+        val output = FloatArray(1)
+
+        assertEquals(1, PcmCodec.readMono(buffer, PcmEncoding.PCM_16BIT, 6, output))
+        assertEquals(0.269f, output[0], 0.01f)
+        assertTrue(output[0] > 0.5f / 6f)
+    }
+
+    @Test
+    fun `channel mask marks the centre channel`() {
+        val weights = PcmDownmix.weights(
+            channels = 6,
+            channelMask = 0x4 or 0x8 or 0x10 or 0x20 or 0x40 or 0x80
+        )
+        assertTrue(weights[2] > weights[0])
+        assertTrue(weights[3] < weights[0])
+    }
+
+    @Test
+    fun `audio track selector prefers explicit choice then language then default`() {
+        val tracks = listOf(
+            AudioTrackCandidate(1, "audio/aac", "eng", false, 2),
+            AudioTrackCandidate(2, "audio/aac", "fas", true, 6),
+            AudioTrackCandidate(3, "audio/opus", "deu", false, 2)
+        )
+        assertEquals(3, AudioTrackSelector.select(tracks, preferredTrackIndex = 3)?.index)
+        assertEquals(2, AudioTrackSelector.select(tracks, preferredLanguageTag = "fa-IR")?.index)
+        assertEquals(2, AudioTrackSelector.select(tracks)?.index)
+        assertEquals(1, AudioTrackSelector.select(tracks.take(1))?.index)
+    }
+
+    @Test
+    fun `audio track selector honors an autoselect false flag`() {
+        val tracks = listOf(
+            AudioTrackCandidate(1, "audio/aac", "eng", false, 2, isAutoselect = false),
+            AudioTrackCandidate(2, "audio/aac", "eng", false, 2)
+        )
+        assertEquals(2, AudioTrackSelector.select(tracks)?.index)
     }
 
     @Test
@@ -297,4 +416,27 @@ class AsrCoreTest {
         directory.mkdirs()
         return directory
     }
+    @Test
+    fun `shifted re-emission with the same word is deduplicated`() {
+        val words = mutableListOf(AsrWord("hello", 500L, 1_000L))
+
+        assertFalse(AsrWordTimeline.append(words, AsrWord("hello", 450L, 950L), 0L, 100))
+
+        assertEquals(1, words.size)
+    }
+
+    @Test
+    fun `overlap longer than the old scan window is still deduplicated`() {
+        val words = mutableListOf<AsrWord>()
+        repeat(300) { index ->
+            words += AsrWord("word$index", index * 100L, index * 100L + 90L)
+        }
+
+        repeat(300) { index ->
+            assertFalse(AsrWordTimeline.append(words, AsrWord("word$index", index * 100L, index * 100L + 90L), 0L, 1_000))
+        }
+
+        assertEquals(300, words.size)
+    }
+
 }

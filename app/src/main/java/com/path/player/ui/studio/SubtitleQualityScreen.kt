@@ -122,7 +122,11 @@ internal fun SubtitleQualityScreen(
                     source = target.source,
                     updatedAtMs = System.currentTimeMillis(),
                     providerId = target.providerId,
-                    modelId = target.modelId
+                    modelId = target.modelId,
+                    translatedFrom = target.translatedFrom,
+                    translationProviderId = target.translationProviderId,
+                    sourceLanguageTag = target.sourceLanguageTag,
+                    detectionEvidence = target.detectionEvidence
                 )
                 withContext(Dispatchers.IO) { store.saveTranscript(updated) }
                 mergeNotice = "${OsNumbers.count(addition.size)} دیالوگ از فایل دوم ادغام شد؛ " +
@@ -140,6 +144,8 @@ internal fun SubtitleQualityScreen(
         severityFilter?.let { severity -> report.issues.filter { it.severity == severity } }
             ?: report.issues
     }
+    val filteredTotal = severityFilter?.let { report.severityCounts[it] ?: 0 }
+        ?: report.totalIssueCount
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -236,7 +242,11 @@ internal fun SubtitleQualityScreen(
                                             source = target.source,
                                             updatedAtMs = System.currentTimeMillis(),
                                             providerId = target.providerId,
-                                            modelId = target.modelId
+                                            modelId = target.modelId,
+                                            translatedFrom = target.translatedFrom,
+                                            translationProviderId = target.translationProviderId,
+                                            sourceLanguageTag = target.sourceLanguageTag,
+                                            detectionEvidence = target.detectionEvidence
                                         )
                                         withContext(Dispatchers.IO) { store.saveTranscript(updated) }
                                         fixNotice = "تعداد ${OsNumbers.count(fixed.removed)} ردیف تکراری حذف شد."
@@ -268,7 +278,11 @@ internal fun SubtitleQualityScreen(
                                             source = target.source,
                                             updatedAtMs = System.currentTimeMillis(),
                                             providerId = target.providerId,
-                                            modelId = target.modelId
+                                            modelId = target.modelId,
+                                            translatedFrom = target.translatedFrom,
+                                            translationProviderId = target.translationProviderId,
+                                            sourceLanguageTag = target.sourceLanguageTag,
+                                            detectionEvidence = target.detectionEvidence
                                         )
                                         withContext(Dispatchers.IO) { store.saveTranscript(updated) }
                                         fixNotice = "تعداد ${OsNumbers.count(fixed.resolved)} همپوشانی اصلاح شد" +
@@ -313,12 +327,12 @@ internal fun SubtitleQualityScreen(
                         }
                     }
                 }
-                if (filteredIssues.isEmpty()) {
+                if (filteredTotal == 0) {
                     item { StudioEmpty("در این دسته، مشکل قابل اندازه‌گیری پیدا نشد.") }
                 } else {
                     item {
                         Text(
-                            "${OsNumbers.count(filteredIssues.size)} مورد • برای پرش، روی هر ردیف بزن",
+                            "${OsNumbers.count(filteredTotal)} مورد • برای پرش، روی هر ردیف بزن",
                             color = OsPalette.accent,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -326,10 +340,11 @@ internal fun SubtitleQualityScreen(
                     items(filteredIssues.take(200), key = { "${it.kind}-${it.cueIndex}" }) { issue ->
                         IssueRow(issue) { jumpTo(issue.startMs) }
                     }
-                    if (filteredIssues.size > 200) {
+                    if (filteredTotal > filteredIssues.take(200).size) {
                         item {
                             Text(
-                                "فقط ۲۰۰ مورد اول نمایش داده شد؛ مجموع ${OsNumbers.count(filteredIssues.size)} مورد.",
+                                "فقط ${OsNumbers.count(filteredIssues.take(200).size)} مورد اول نمایش داده شد؛ " +
+                                    "مجموع ${OsNumbers.count(filteredTotal)} مورد.",
                                 color = OsPalette.textMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )

@@ -63,7 +63,9 @@ internal fun AppLockScreen(
     subtitle: String,
     onUnlocked: () -> Unit,
     modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null
+    onBack: (() -> Unit)? = null,
+    /** Explicit escape hatch when device security was removed after OS lock was enabled. */
+    onDisableLock: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val gate = remember(context) { DeviceCredentialGate(context) }
@@ -74,8 +76,15 @@ internal fun AppLockScreen(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            error = null
-            onUnlocked()
+            // Re-check at result time: device security can be removed while the
+            // system prompt is open, and that must not become an unlock bypass.
+            deviceSecure = gate.isDeviceSecure()
+            if (deviceSecure) {
+                error = null
+                onUnlocked()
+            } else {
+                error = "قفل صفحهٔ دستگاه دیگر فعال نیست؛ OS نمی‌تواند تأیید را بپذیرد."
+            }
         } else {
             error = "قفل تأیید نشد. برای ادامه دوباره تلاش کن."
         }
@@ -181,10 +190,14 @@ internal fun AppLockScreen(
                         icon = Icons.Outlined.Key
                     )
                 } else {
-                    OsPrimaryButton(
-                        text = "ورود؛ قفل دستگاه تنظیم نشده",
-                        onClick = onUnlocked,
-                        modifier = Modifier.fillMaxWidth()
+                    // Never unlock just because the device has no secure lock screen: doing so
+                    // would turn a removed device lock into an app-lock bypass. The only path
+                    // forward is to configure device security (or explicitly disable OS lock).
+                    Text(
+                        "برای ادامه، ابتدا در اندروید یک PIN، الگو، رمز یا قفل بیومتریک تنظیم کن؛ سپس دوباره تلاش کن.",
+                        color = OsPalette.textSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
                     )
                 }
                 if (!deviceSecure) {
@@ -200,6 +213,14 @@ internal fun AppLockScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (onDisableLock != null) {
+                        TextButton(onClick = onDisableLock) {
+                            Text(
+                                "قفل OS را غیرفعال کن (بدون قفل دستگاه قابل اجرا نیست)",
+                                color = OsPalette.textMuted
+                            )
+                        }
+                    }
                 }
                 if (onBack != null) {
                     TextButton(onClick = onBack) { Text("بازگشت", color = OsPalette.textSecondary) }

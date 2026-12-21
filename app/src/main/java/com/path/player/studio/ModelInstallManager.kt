@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -53,7 +54,7 @@ class ModelInstallManager private constructor(
 
     private val lock = Any()
     private val running = mutableMapOf<String, Running>()
-    private val cancelled = mutableSetOf<String>()
+    private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val registry = ModelInstallJobRegistry()
     private val _states = MutableStateFlow<Map<String, ModelInstallState>>(emptyMap())
 
@@ -73,7 +74,9 @@ class ModelInstallManager private constructor(
         registry.tryBegin(definition.id)
         val result = CompletableDeferred<Result<InstalledLocalModel>>()
         publish(ModelInstallState(definition.id, ModelInstallPhase.PREPARING))
-        val job = scope.launch {
+        // LAZY lets the map entry exist before the job can reach its finally block;
+        // otherwise an instantly-failing install could leave a stale running entry.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val installed = installer.install(
                     definition = definition,
@@ -108,6 +111,7 @@ class ModelInstallManager private constructor(
             }
         }
         running[definition.id] = Running(job, result)
+        job.start()
         true
     }
 

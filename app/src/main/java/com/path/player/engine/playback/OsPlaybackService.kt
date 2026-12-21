@@ -5,16 +5,25 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.path.player.feature.player.SleepTimerScheduler
+import com.path.player.security.lock.AppLockStore
 
 /**
  * Process-level owner for OS Ultimate playback.
  *
  * The Activity connects to this service through a MediaController. This service
  * owns the single ExoPlayer instance for foreground and background playback.
+ *
+ * It also enforces the OS app lock and private-vault gates for every controller, including
+ * system media controls that keep working while the Activity is stopped or destroyed.
  */
 @UnstableApi
 class OsPlaybackService : MediaSessionService() {
@@ -22,6 +31,47 @@ class OsPlaybackService : MediaSessionService() {
     private var playbackEngine: OsPlayerEngine? = null
     private var mediaSession: MediaSession? = null
     private var noisyReceiverRegistered = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var sleepDeadlineEpochMs = 0L
+    private val sleepHandler = Handler(Looper.getMainLooper())
+    private val sleepRunnable = Runnable { fireSleepTimer() }
+
+    /** Pauses as soon as a gate arms, even when no Activity is alive to send a command. */
+    private val gateListener: (PlaybackAccessState) -> Unit = { state ->
+        val player = playbackEngine?.player
+        if (player != null && player.playWhenReady &&
+            PlaybackAccessPolicy.isMediaBlocked(currentMediaUri(), state)
+        ) {
+            mainHandler.post { playbackEngine?.player?.pause() }
+        }
+    }
+
+    /**
+     * A trusted controller (notification, Bluetooth, System UI) must not resume gated media
+     * by flipping playWhenReady behind the session command callback.
+     */
+    private val playbackGateListener: Player.Listener = object : Player.Listener {
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) return
+            if (PlaybackAccessGate.isMediaBlocked(currentMediaUri())) pauseForGate()
+        }
+
+        // An automatic queue transition into gated media sends no controller command, so
+        // the command gate cannot see it. Check the media that actually started playing.
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val uri = mediaItem?.localConfiguration?.uri?.toString() ?: mediaItem?.mediaId
+            if (PlaybackAccessGate.isMediaBlocked(uri)) pauseForGate()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying && PlaybackAccessGate.isMediaBlocked(currentMediaUri())) pauseForGate()
+        }
+    }
+
+    private fun pauseForGate() {
+        mainHandler.post { playbackEngine?.player?.pause() }
+    }
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -37,12 +87,37 @@ class OsPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
+        // Start from the persisted gates so a process restart cannot leave the service
+        // permissive before the Activity pushes its live state.
+        val settings = AppLockStore.create(applicationContext).load().normalized()
+        PlaybackAccessGate.update(
+            PlaybackAccessState.fromPersistedGates(
+                vaultGateEnabled = settings.gatesVault,
+                wholeAppGateEnabled = settings.gatesEntireApp
+            )
+        )
+
         val engine = OsPlayerEngine(applicationContext)
         playbackEngine = engine
+        engine.player.addListener(playbackGateListener)
+        PlaybackAccessGate.addListener(gateListener)
         mediaSession = MediaSession.Builder(this, engine.player)
-            .setCallback(OsPlaybackSessionCallback())
+            .setCallback(OsPlaybackSessionCallback(::currentMediaUri))
             .build()
         registerNoisyReceiver()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            SleepTimerScheduler.ACTION_ARM -> armSleepTimer(
+                intent.getLongExtra(SleepTimerScheduler.EXTRA_DEADLINE_EPOCH_MS, 0L)
+            )
+            SleepTimerScheduler.ACTION_CANCEL -> cancelSleepTimer()
+            SleepTimerScheduler.ACTION_EXPIRED -> fireSleepTimer()
+            SleepTimerScheduler.ACTION_PAUSE -> playbackEngine?.player?.pause()
+        }
+        return result
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -57,7 +132,42 @@ class OsPlaybackService : MediaSessionService() {
         super.onTaskRemoved(rootIntent)
     }
 
+    /**
+     * A sleep deadline is wall-clock based. The handler covers an awake device exactly; the
+     * alarm backup in [SleepTimerScheduler] covers deep sleep, and a late alarm still pauses
+     * because [fireSleepTimer] compares against the deadline instead of trusting the trigger.
+     */
+    private fun armSleepTimer(deadlineEpochMs: Long) {
+        sleepDeadlineEpochMs = deadlineEpochMs
+        sleepHandler.removeCallbacks(sleepRunnable)
+        if (deadlineEpochMs <= 0L) return
+        val delay = SleepTimerScheduler.delayUntil(deadlineEpochMs, System.currentTimeMillis())
+        sleepHandler.postDelayed(sleepRunnable, delay)
+    }
+
+    private fun cancelSleepTimer() {
+        sleepDeadlineEpochMs = 0L
+        sleepHandler.removeCallbacks(sleepRunnable)
+    }
+
+    private fun fireSleepTimer() {
+        val deadline = sleepDeadlineEpochMs
+        if (deadline <= 0L) return
+        val now = System.currentTimeMillis()
+        if (now < deadline) {
+            // An early wake-up (or a stale alarm) must not pause playback.
+            sleepHandler.postDelayed(sleepRunnable, deadline - now)
+            return
+        }
+        sleepDeadlineEpochMs = 0L
+        sleepHandler.removeCallbacks(sleepRunnable)
+        playbackEngine?.player?.pause()
+    }
+
     override fun onDestroy() {
+        sleepHandler.removeCallbacks(sleepRunnable)
+        PlaybackAccessGate.removeListener(gateListener)
+        playbackEngine?.player?.removeListener(playbackGateListener)
         unregisterNoisyReceiver()
         mediaSession?.release()
         mediaSession = null
@@ -66,6 +176,11 @@ class OsPlaybackService : MediaSessionService() {
         playbackEngine = null
 
         super.onDestroy()
+    }
+
+    private fun currentMediaUri(): String? {
+        val item: MediaItem? = playbackEngine?.player?.currentMediaItem
+        return item?.localConfiguration?.uri?.toString() ?: item?.mediaId
     }
 
     private fun registerNoisyReceiver() {

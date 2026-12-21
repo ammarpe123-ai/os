@@ -16,9 +16,12 @@ interface MediaLibraryRepository {
 
     fun clear()
 
-    /** Restores a validated backup while preserving recorded timestamps. */
+    /**
+     * Restores a validated backup while preserving recorded timestamps. Implementations must
+     * persist the list as one operation and must not route entries through [upsert], which
+     * rewrites `lastPlayedAt` to now and destroys chronology.
+     */
     fun replaceAll(entries: List<MediaLibraryEntry>) {
-        clear()
-        entries.forEach(::upsert)
+        throw UnsupportedOperationException("replaceAll must be implemented to preserve timestamps.")
     }
 }

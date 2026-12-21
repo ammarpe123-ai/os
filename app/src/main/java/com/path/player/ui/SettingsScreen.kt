@@ -34,10 +34,14 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -55,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +74,7 @@ import com.path.player.BuildConfig
 import com.path.player.DeviceCodecInventoryPanel
 import com.path.player.PlaybackRecoveryEvent
 import com.path.player.SubtitleAppearance
+import com.path.player.SubtitleEdgeStyle
 import com.path.player.SubtitleTextColor
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsAccent
@@ -102,6 +108,11 @@ import com.path.player.services.OsSpeechRecognitionPanel
 import com.path.player.services.OsSubtitleTranslationPanel
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsFilterChip
+import com.path.player.ui.components.OsInputField
+import com.path.player.ui.aurora2.AuroraSettingsModel
+import com.path.player.ui.aurora2.AuroraSettingsSection
+import com.path.player.ui.components.AuroraNotice
+import com.path.player.ui.components.AuroraPageHeader
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
@@ -110,7 +121,6 @@ import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsSegmentedControl
 import com.path.player.ui.components.OsSettingRow
 import com.path.player.ui.components.OsStatusPill
-import com.path.player.ui.components.OsTopBar
 
 private val playbackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f)
 
@@ -147,9 +157,11 @@ internal fun SettingsScreen(
     appLock: AppLockSettings = AppLockSettings.DEFAULT,
     onAppLockChange: (AppLockSettings) -> Unit = {}
 ) {
-    var onlineExpanded by remember { mutableStateOf(false) }
-    var diagnosticsExpanded by remember { mutableStateOf(false) }
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
     val density = LocalOsDensity.current
+    fun visible(section: AuroraSettingsSection): Boolean =
+        AuroraSettingsModel.matches(settingsQuery, section)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -162,9 +174,38 @@ internal fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(OsDimens.cardGap(density))
     ) {
         item {
-            OsTopBar(title = "تنظیمات", subtitle = "شخصی‌سازی ظاهر، پخش و حریم خصوصی")
+            AuroraPageHeader(
+                eyebrow = "AURORA SETTINGS",
+                title = "تنظیمات",
+                subtitle = "ظاهر، پخش، زیرنویس و حریم خصوصی — همه روی همین دستگاه"
+            )
+        }
+        item {
+            OsInputField(
+                value = settingsQuery,
+                onValueChange = { settingsQuery = it },
+                placeholder = "جست‌وجو در تنظیمات",
+                leadingIcon = Icons.Outlined.Search,
+                trailing = if (settingsQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { settingsQuery = "" }) {
+                            Icon(Icons.Outlined.Clear, contentDescription = "پاک‌کردن جست‌وجو", tint = OsPalette.textMuted)
+                        }
+                    }
+                } else null
+            )
+        }
+        if (!AuroraSettingsModel.hasResults(settingsQuery)) {
+            item {
+                Text(
+                    "بخشی با «$settingsQuery» پیدا نشد. عبارت دیگری امتحان کن.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
 
+        if (visible(AuroraSettingsSection.EXPERIENCE)) {
         item { OsSectionHeader("حالت تجربه", eyebrow = "تجربه") }
         item {
             OsSectionCard(
@@ -186,6 +227,28 @@ internal fun SettingsScreen(
             }
         }
 
+        item {
+            OsSectionCard(
+                title = "راهنمای شروع سریع",
+                subtitle = "نکته‌های کتابخانه، پخش و زیرنویس را دوباره ببین",
+                icon = Icons.Outlined.Info
+            ) {
+                Text(
+                    "اگر راهنما را بستی، از اینجا می‌توانی کارت شروع سریع را در خانه دوباره فعال کنی.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(
+                    onClick = personalizationActions.onResetOnboarding,
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Text("نمایش دوبارهٔ راهنما")
+                }
+            }
+        }
+
+        }
+        if (visible(AuroraSettingsSection.APPEARANCE)) {
         item { OsSectionHeader("شخصی‌سازی", eyebrow = "ظاهر") }
         item {
             OsSectionCard(
@@ -252,6 +315,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (visible(AuroraSettingsSection.SUBTITLES)) {
         item { OsSectionHeader("ظاهر زیرنویس", eyebrow = "زیرنویس") }
         item {
             SubtitleAppearanceSettings(
@@ -261,6 +326,8 @@ internal fun SettingsScreen(
             )
         }
 
+        }
+        if (visible(AuroraSettingsSection.PLAYBACK)) {
         item { OsSectionHeader("پخش", eyebrow = "پخش") }
         item {
             OsSectionCard(
@@ -319,26 +386,8 @@ internal fun SettingsScreen(
             )
         }
 
-        item {
-            OsSectionCard(
-                title = "راهنمای شروع سریع",
-                subtitle = "نکته‌های کتابخانه، پخش و زیرنویس را دوباره ببین",
-                icon = Icons.Outlined.Info
-            ) {
-                Text(
-                    "اگر راهنما را بستی، از اینجا می‌توانی کارت شروع سریع را در خانه دوباره فعال کنی.",
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedButton(
-                    onClick = personalizationActions.onResetOnboarding,
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text("نمایش دوبارهٔ راهنما")
-                }
-            }
         }
-
+        if (visible(AuroraSettingsSection.LIBRARY)) {
         item { OsSectionHeader("کتابخانه و حافظه", eyebrow = "کتابخانه") }
         item {
             OsSectionCard(
@@ -390,65 +439,73 @@ internal fun SettingsScreen(
             }
         }
 
-        if (OsExperiencePolicy.showsAdvancedSettings(experienceMode)) {
-        item {
-            ExpandableHeader(
-                icon = Icons.Outlined.Cloud,
-                title = "ابزارهای آنلاین",
-                subtitle = "جست‌وجوی زیرنویس، ترجمه و تبدیل گفتار به زیرنویس",
-                expanded = onlineExpanded,
-                onToggle = { onlineExpanded = !onlineExpanded }
-            )
         }
-        item {
-            AnimatedVisibility(visible = onlineExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OsSpatialSurface(
-                        shape = MaterialTheme.shapes.medium,
-                        depth = OsDepth.BASE,
-                        color = OsPalette.surface
-                    ) {
-                        Text(
-                            "این ابزارها آفلاین کار نمی‌کنند و به یک سرور HTTPS سازگار با OS نیاز دارند. کلید سرویس‌دهنده هرگز در برنامه ذخیره نمی‌شود.",
-                            color = OsPalette.textSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(13.dp)
-                        )
+        val disclosure = AuroraSettingsModel.disclosure(
+            mode = experienceMode,
+            query = settingsQuery,
+            advancedExpanded = advancedExpanded
+        )
+        if (disclosure.showAdvancedGroup) {
+            item {
+                ExpandableHeader(
+                    icon = Icons.Outlined.Tune,
+                    title = "پیشرفته",
+                    subtitle = "ابزارهای آنلاین، تشخیص و گزارش‌های پخش",
+                    expanded = disclosure.advancedExpanded,
+                    onToggle = { advancedExpanded = !advancedExpanded }
+                )
+            }
+            item {
+                AnimatedVisibility(visible = disclosure.advancedExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (visible(AuroraSettingsSection.ONLINE)) {
+                            OsSpatialSurface(
+                                shape = MaterialTheme.shapes.medium,
+                                depth = OsDepth.BASE,
+                                color = OsPalette.surface
+                            ) {
+                                Text(
+                                    "این ابزارها آفلاین کار نمی‌کنند و به یک سرور HTTPS سازگار با OS نیاز دارند. " +
+                                        "کلید سرویس‌دهنده هرگز در برنامه ذخیره نمی‌شود و چیزی بدون تأیید تو ارسال نمی‌شود.",
+                                    color = OsPalette.textSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(13.dp)
+                                )
+                            }
+                            OnlineSubtitleSearchPanel(
+                                currentVideoTitle = player.displayName,
+                                onDownload = onDownloadSubtitle
+                            )
+                            OsSubtitleTranslationPanel(
+                                sourceUri = player.subtitleUri,
+                                onSave = onSaveTranslatedSubtitle
+                            )
+                            OsSpeechRecognitionPanel(onSave = onSaveTranscript)
+                        }
+                        if (visible(AuroraSettingsSection.DIAGNOSTICS) &&
+                            OsExperiencePolicy.showsDiagnostics(experienceMode)
+                        ) {
+                            DeviceCodecInventoryPanel()
+                            RecoveryHistoryCard(player.recoveryEvents)
+                        }
                     }
-                    OnlineSubtitleSearchPanel(
-                        currentVideoTitle = player.displayName,
-                        onDownload = onDownloadSubtitle
-                    )
-                    OsSubtitleTranslationPanel(
-                        sourceUri = player.subtitleUri,
-                        onSave = onSaveTranslatedSubtitle
-                    )
-                    OsSpeechRecognitionPanel(onSave = onSaveTranscript)
                 }
             }
-        }
-        }
-
-        if (OsExperiencePolicy.showsDiagnostics(experienceMode)) {
-        item {
-            ExpandableHeader(
-                icon = Icons.Outlined.Settings,
-                title = "تشخیص و گزارش‌ها",
-                subtitle = "توانایی رمزگشای دستگاه و تلاش‌های بازیابی پخش",
-                expanded = diagnosticsExpanded,
-                onToggle = { diagnosticsExpanded = !diagnosticsExpanded }
-            )
-        }
-        item {
-            AnimatedVisibility(visible = diagnosticsExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DeviceCodecInventoryPanel()
-                    RecoveryHistoryCard(player.recoveryEvents)
-                }
+        } else if (disclosure.showSimpleRemedy) {
+            item {
+                AuroraNotice(
+                    title = "ابزارهای پیشرفته پنهان است",
+                    message = "حالت تجربه روی «ساده» است؛ ابزارهای آنلاین و گزارش‌های تشخیص در " +
+                        "حالت «پیشرفته» یا «حرفه‌ای» نمایش داده می‌شوند. قابلیت‌هایی که روشن کرده‌ای حذف نمی‌شوند.",
+                    actionLabel = "تغییر حالت تجربه",
+                    onAction = {
+                        onAppearanceChange(appearance.copy(experienceMode = OsExperienceMode.ADVANCED))
+                    }
+                )
             }
         }
-        }
 
+        if (visible(AuroraSettingsSection.SECURITY)) {
         item { OsSectionHeader("امنیت و قفل", eyebrow = "امنیت") }
         item {
             val context = LocalContext.current
@@ -543,6 +600,8 @@ internal fun SettingsScreen(
             }
         }
 
+        }
+        if (visible(AuroraSettingsSection.ABOUT)) {
         item { OsSectionHeader("دربارهٔ OS", eyebrow = "درباره") }
         item {
             OsSectionCard(
@@ -568,6 +627,7 @@ internal fun SettingsScreen(
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.bodySmall
             )
+        }
         }
     }
 }
@@ -707,6 +767,23 @@ internal fun SubtitleAppearanceSettings(
                 )
             }
         }
+        Text("سبک خوانایی", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            SubtitleEdgeStyle.entries.forEach { edge ->
+                OsFilterChip(
+                    text = edge.label,
+                    selected = appearance.edgeStyle == edge,
+                    onClick = { onChange(appearance.copy(edgeStyle = edge)) }
+                )
+            }
+        }
+        OsSwitchRow(
+            icon = Icons.Outlined.FormatBold,
+            title = "نوشتهٔ ضخیم",
+            subtitle = "وزن بیشتر برای خوانایی روی تصویر روشن",
+            checked = appearance.bold,
+            onCheckedChange = { onChange(appearance.copy(bold = it)) }
+        )
         Text("شفافیت پس‌زمینه: ${(appearance.backgroundOpacity * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
         Slider(
             value = appearance.backgroundOpacity,
@@ -720,7 +797,8 @@ internal fun SubtitleAppearanceSettings(
             valueRange = 0.02f..0.20f
         )
         Text(
-            "این تنظیمات روی زیرنویس‌های تعبیه‌شده و فایل‌های SRT/VTT اعمال می‌شود.",
+            "ظاهر انتخابی روی زیرنویس‌های SRT، WebVTT و ASS/SSA اعمال می‌شود. " +
+                "انتخاب ترک، زمان‌بندی و هم‌زمانی تغییر نمی‌کند.",
             color = OsPalette.textMuted,
             style = MaterialTheme.typography.bodySmall
         )
@@ -837,6 +915,27 @@ private fun PlayerBehaviorCard(
                 )
             }
         )
+        if (behavior.autoHideControls) {
+            Text(
+                "مدت نمایش کنترل‌ها پس از آخرین لمس",
+                color = OsPalette.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                PlayerBehaviorPreferences.autoHideDelayOptionsSeconds.forEach { seconds ->
+                    OsFilterChip(
+                        text = "${OsNumbers.count(seconds)} ثانیه",
+                        selected = behavior.autoHideDelaySeconds == seconds,
+                        onClick = { onBehaviorChange(behavior.copy(autoHideDelaySeconds = seconds)) }
+                    )
+                }
+            }
+            Text(
+                "هر لمس دکمه یا سطح ویدیو، این زمان را از نو شروع می‌کند.",
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         OsSettingRow(
             icon = Icons.Outlined.Settings,
             title = "روشن ماندن صفحه هنگام پخش",

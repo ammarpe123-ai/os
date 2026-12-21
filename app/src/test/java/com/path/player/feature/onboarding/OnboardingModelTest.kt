@@ -55,4 +55,15 @@ class OnboardingModelTest {
         assertEquals(OnboardingModel.steps.size, OnboardingModel.steps.map { it.id }.toSet().size)
         assertTrue(OnboardingModel.steps.all { it.title.isNotBlank() && it.body.isNotBlank() })
     }
+
+    @Test
+    fun `home plan offers one real primary action and a skip-safe secondary`() {
+        val plan = OnboardingModel.homePlan
+
+        assertTrue(plan.title.isNotBlank())
+        assertTrue(plan.body.isNotBlank())
+        assertTrue(plan.primaryLabel.contains("ویدیو"))
+        assertTrue(plan.secondaryLabel.contains("پوشه"))
+        assertTrue(plan.privacyNote.isNotBlank())
+    }
 }

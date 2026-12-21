@@ -3,7 +3,13 @@ package com.path.player.subtitles
 import java.util.Locale
 
 data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String, val identifier: String? = null, val settings: String? = null)
-data class SubtitleDocument(val cues: List<SubtitleCue>, val sourceFormat: SubtitleFormat, val headerBlocks: List<String> = emptyList())
+data class SubtitleDocument(
+    val cues: List<SubtitleCue>,
+    val sourceFormat: SubtitleFormat,
+    val headerBlocks: List<String> = emptyList(),
+    /** Blocks that were not valid cues; they are reported instead of disappearing silently. */
+    val warnings: List<String> = emptyList()
+)
 enum class SubtitleFormat { SRT, WEBVTT }
 
 /** Defensive bounds for untrusted subtitle documents. */
@@ -23,11 +29,22 @@ object SubtitleDocumentParser {
         val normalized = source.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         val blocks = normalized.split(Regex("""\n\s*\n"""))
         val cues = mutableListOf<SubtitleCue>()
+        val warnings = mutableListOf<String>()
 
         blocks.forEach { block ->
             val lines = block.lines()
             val timeIndex = lines.indexOfFirst { it.contains("-->") }
-            if (timeIndex < 0) return@forEach
+            if (timeIndex < 0) {
+                val trimmed = block.trim()
+                val isWebVttHeader = format == SubtitleFormat.WEBVTT && (
+                    trimmed.startsWith("WEBVTT") || trimmed.startsWith("NOTE") ||
+                        trimmed.startsWith("STYLE") || trimmed.startsWith("REGION")
+                    )
+                if (!isWebVttHeader && trimmed.isNotEmpty()) {
+                    warnings += "بلوک بدون خط زمان نادیده گرفته شد: ${trimmed.take(80)}"
+                }
+                return@forEach
+            }
 
             val timingLine = lines[timeIndex]
             val start = parseTimestamp(timingLine.substringBefore("-->").trim())
@@ -64,7 +81,7 @@ object SubtitleDocumentParser {
                 block.startsWith("STYLE") || block.startsWith("REGION") || block.startsWith("NOTE")
             }
         } else emptyList()
-        return SubtitleDocument(orderedCues, format, headerBlocks)
+        return SubtitleDocument(orderedCues, format, headerBlocks, warnings)
     }
 
     private fun parseTimestamp(value: String): Long? {
@@ -117,6 +134,23 @@ object SubtitleTiming {
         }
 }
 
+/**
+ * A blank line terminates an SRT/VTT cue, so cue text that contains one would split the file
+ * and shift every later cue. Blank lines carry no subtitle content, so export drops them and
+ * normalises the line endings instead of refusing the whole file.
+ */
+object SubtitleCueTextExport {
+    fun sanitize(text: String): String = text
+        .replace("\r\n", "\n")
+        .replace('\r', '\n')
+        .lineSequence()
+        .filter { it.isNotBlank() }
+        .joinToString("\n") { it.trimEnd() }
+}
+
+private fun exportableCues(cues: List<SubtitleCue>): List<SubtitleCue> =
+    cues.map { cue -> cue.copy(text = SubtitleCueTextExport.sanitize(cue.text)) }
+
 private fun validateSubtitleCuesForExport(cues: List<SubtitleCue>) {
     require(cues.size <= SubtitleDocumentLimits.MAX_CUES) { "Subtitle document contains too many cues." }
     require(cues.zipWithNext().all { (first, second) -> first.startMs <= second.startMs }) {
@@ -136,11 +170,12 @@ private fun validateSubtitleCuesForExport(cues: List<SubtitleCue>) {
 
 object WebVttWriter {
     fun write(cues: List<SubtitleCue>, headerBlocks: List<String> = emptyList()): String {
-        validateSubtitleCuesForExport(cues)
+        val safeCues = exportableCues(cues)
+        validateSubtitleCuesForExport(safeCues)
         return buildString {
             append("WEBVTT\n\n")
             headerBlocks.forEach { append(it).append("\n\n") }
-            cues.forEach { cue ->
+            safeCues.forEach { cue ->
                 cue.identifier?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
                 append(format(cue.startMs)).append(" --> ").append(format(cue.endMs))
                 cue.settings?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
@@ -161,10 +196,11 @@ object WebVttWriter {
 
 object SrtWriter {
     fun write(cues: List<SubtitleCue>): String {
-        validateSubtitleCuesForExport(cues)
-        return cues.mapIndexed { index, cue ->
+        val safeCues = exportableCues(cues)
+        validateSubtitleCuesForExport(safeCues)
+        return safeCues.mapIndexed { index, cue ->
             "${index + 1}\n${format(cue.startMs)} --> ${format(cue.endMs)}\n${cue.text}"
-        }.joinToString("\n\n", postfix = if (cues.isEmpty()) "" else "\n")
+        }.joinToString("\n\n", postfix = if (safeCues.isEmpty()) "" else "\n")
     }
 
     private fun format(value: Long): String {

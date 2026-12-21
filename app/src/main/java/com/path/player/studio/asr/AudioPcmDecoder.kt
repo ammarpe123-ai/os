@@ -12,7 +12,7 @@ import kotlinx.coroutines.ensureActive
 import java.io.IOException
 
 /**
- * Streams a local media file's first audio track as 16 kHz mono PCM16.
+ * Streams a local media file's selected audio track as 16 kHz mono PCM16.
  *
  * Audio is decoded with the device's MediaCodec, downmixed and resampled on the
  * fly, so a multi-hour video never has to be materialized in memory or copied
@@ -34,15 +34,20 @@ internal object AudioPcmDecoder {
         context: Context,
         uri: Uri,
         startPositionMs: Long = 0L,
+        maxDurationMs: Long? = null,
+        preferredAudioTrackIndex: Int? = null,
+        preferredAudioLanguageTag: String? = null,
+        shouldContinue: () -> Boolean = { true },
         onProgress: (Float) -> Unit,
         onPcm16Mono: (samples: ShortArray, count: Int, presentationTimeUs: Long) -> Unit
     ): Result {
         require(startPositionMs >= 0L) { "Start position cannot be negative." }
+        require(maxDurationMs == null || maxDurationMs > 0L) { "Maximum duration must be positive." }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
             extractor.setDataSource(context, uri, null)
-            val trackIndex = findAudioTrack(extractor)
+            val trackIndex = selectAudioTrack(extractor, preferredAudioTrackIndex, preferredAudioLanguageTag)
             val inputFormat = extractor.getTrackFormat(trackIndex)
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: throw IOException("کدک صوتی این فایل شناسایی نشد.")
@@ -63,6 +68,7 @@ internal object AudioPcmDecoder {
             } else {
                 AudioFormat.ENCODING_PCM_16BIT
             }
+            var channelMask = inputFormat.optionalInteger(MediaFormat.KEY_CHANNEL_MASK)
             var resampler = StreamingMonoResampler(sampleRate, TARGET_RATE)
 
             codec = MediaCodec.createDecoderByType(mime)
@@ -82,6 +88,7 @@ internal object AudioPcmDecoder {
 
             while (!outputDone) {
                 currentCoroutineContext().ensureActive()
+                if (!shouldContinue()) break
                 progressGuard.check("رمزگشای صوت")
 
                 if (!inputDone) {
@@ -127,6 +134,7 @@ internal object AudioPcmDecoder {
                         } else {
                             AudioFormat.ENCODING_PCM_16BIT
                         }
+                        channelMask = outputFormat.optionalInteger(MediaFormat.KEY_CHANNEL_MASK)
                         if (sampleRate !in 4_000..384_000 || channels !in 1..8) {
                             throw IOException("نرخ نمونه‌برداری یا تعداد کانال صدای این فایل پشتیبانی نمی‌شود.")
                         }
@@ -157,13 +165,20 @@ internal object AudioPcmDecoder {
                                     firstOutputPtsUs = info.presentationTimeUs.coerceAtLeast(0L)
                                 }
                                 if (mono.size < frames) mono = FloatArray(frames)
-                                val count = PcmCodec.readMono(output, pcmEncoding, channels, mono)
+                                val count = PcmCodec.readMono(output, pcmEncoding, channels, mono, channelMask)
                                 if (count > 0) {
                                     val pcm = resampler.process(mono, count)
                                     if (pcm.isNotEmpty()) {
                                         onPcm16Mono(pcm, pcm.size, info.presentationTimeUs)
                                         fedSamples += pcm.size
                                     }
+                                }
+                                if (maxDurationMs != null && firstOutputPtsUs >= 0L &&
+                                    info.presentationTimeUs - firstOutputPtsUs >= maxDurationMs * 1000L
+                                ) {
+                                    // Bounded probe: stop after the requested window instead of
+                                    // decoding the whole file.
+                                    outputDone = true
                                 }
                             }
                             if (durationUs > 0L && firstOutputPtsUs >= 0L) {
@@ -201,11 +216,37 @@ internal object AudioPcmDecoder {
         }
     }
 
-    private fun findAudioTrack(extractor: MediaExtractor): Int {
-        for (index in 0 until extractor.trackCount) {
-            val mime = extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME).orEmpty()
-            if (mime.startsWith("audio/")) return index
+    private fun selectAudioTrack(
+        extractor: MediaExtractor,
+        preferredIndex: Int?,
+        preferredLanguageTag: String?
+    ): Int {
+        val candidates = (0 until extractor.trackCount).mapNotNull { index ->
+            val format = extractor.getTrackFormat(index)
+            val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+            if (!mime.startsWith("audio/")) return@mapNotNull null
+            val autoselect = if (format.containsKey(MediaFormat.KEY_IS_AUTOSELECT)) {
+                format.optionalInteger(MediaFormat.KEY_IS_AUTOSELECT) != 0
+            } else {
+                true
+            }
+            AudioTrackCandidate(
+                index = index,
+                mimeType = mime,
+                languageTag = format.optionalString(MediaFormat.KEY_LANGUAGE),
+                isDefault = format.optionalInteger(MediaFormat.KEY_IS_DEFAULT) != 0 ||
+                    format.optionalInteger("isDefault") != 0,
+                channelCount = format.optionalInteger(MediaFormat.KEY_CHANNEL_COUNT),
+                isAutoselect = autoselect
+            )
         }
-        throw IOException("این فایل مسیر صوتی قابل پردازش ندارد.")
+        return AudioTrackSelector.select(candidates, preferredIndex, preferredLanguageTag)?.index
+            ?: throw IOException("این فایل مسیر صوتی قابل پردازش ندارد.")
     }
+
+    private fun MediaFormat.optionalInteger(key: String): Int =
+        if (containsKey(key)) runCatching { getInteger(key) }.getOrDefault(0) else 0
+
+    private fun MediaFormat.optionalString(key: String): String? =
+        if (containsKey(key)) runCatching { getString(key) }.getOrNull() else null
 }

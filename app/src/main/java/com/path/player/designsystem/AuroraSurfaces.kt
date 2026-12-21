@@ -68,6 +68,15 @@ fun OsAmbientBackground(
                     radius = size.minDimension * 0.80f,
                     center = Offset(size.width * 0.08f, size.height * 0.42f)
                 )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(colors.accentGlow.copy(alpha = 0.10f), Color.Transparent),
+                        center = Offset(size.width * 0.50f, size.height * 0.98f),
+                        radius = size.minDimension * 0.70f
+                    ),
+                    radius = size.minDimension * 0.70f,
+                    center = Offset(size.width * 0.50f, size.height * 0.98f)
+                )
             },
         content = content
     )
@@ -78,6 +87,52 @@ fun OsAmbientBackground(
 fun osAccentBrush(): Brush = Brush.linearGradient(
     listOf(LocalOsColors.current.accent, LocalOsColors.current.accentSecondary)
 )
+
+/** Icy-blue to soft-violet sweep for hero surfaces and selection indicators. */
+@Composable
+fun auroraIceVioletBrush(): Brush = Brush.linearGradient(
+    listOf(LocalOsColors.current.auroraIce, LocalOsColors.current.auroraViolet)
+)
+
+/** Deep matte gradient behind hero media; readable in both themes without heavy blur. */
+@Composable
+fun auroraHeroBrush(): Brush {
+    val colors = LocalOsColors.current
+    return if (colors.isDark) {
+        Brush.linearGradient(
+            listOf(colors.accentContainer, colors.surfaceRaised, colors.surfaceSunken)
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(colors.accentContainer, colors.surface, colors.surfaceRaised)
+        )
+    }
+}
+
+/** Bottom-up scrim used over thumbnails and video so text and chrome stay legible. */
+@Composable
+fun auroraMediaScrimBrush(): Brush = Brush.verticalGradient(
+    listOf(Color.Transparent, LocalOsColors.current.mediaScrim)
+)
+
+/**
+ * A barely-there diagonal sheen for prominent surfaces. It is static and low-alpha, so it
+ * adds material depth without becoming decoration or a continuous animation.
+ */
+@Composable
+fun Modifier.auroraSheen(intensity: Float = 0.05f): Modifier {
+    val colors = LocalOsColors.current
+    val sheen = colors.edgeHighlight.copy(alpha = colors.edgeHighlight.alpha * intensity)
+    return this.drawBehind {
+        drawRect(
+            Brush.linearGradient(
+                colors = listOf(sheen, Color.Transparent, Color.Transparent),
+                start = Offset(0f, 0f),
+                end = Offset(size.width * 1.15f, size.height * 1.4f)
+            )
+        )
+    }
+}
 
 /** A calm, matte surface with a hairline border and a single top edge highlight. */
 @Composable
@@ -90,19 +145,28 @@ fun OsSpatialSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalOsColors.current
-    val top = if (colors.isDark) lerp(color, Color.White, 0.045f) else color
-    val border = borderColor.copy(alpha = (borderColor.alpha * depth.borderAlpha).coerceIn(0f, 1f))
+    val top = if (colors.isDark) lerp(color, Color.White, 0.05f) else color
+    val bottom = if (colors.isDark) color else lerp(color, colors.background, 0.035f)
+    val borderAlpha = if (colors.isDark) depth.borderAlpha else depth.borderAlpha.coerceAtLeast(0.60f)
+    val border = borderColor.copy(alpha = (borderColor.alpha * borderAlpha).coerceIn(0f, 1f))
     val highlight = colors.edgeHighlight.copy(alpha = colors.edgeHighlight.alpha * depth.highlightAlpha)
+    val sheenIntensity = when (depth) {
+        OsDepth.SUNKEN, OsDepth.BASE -> 0f
+        OsDepth.RAISED -> 0.25f
+        OsDepth.ELEVATED -> 0.45f
+        OsDepth.FLOATING -> 0.6f
+    }
     Box(
         modifier = modifier
+            .then(if (sheenIntensity > 0f) Modifier.auroraSheen(sheenIntensity) else Modifier)
             .then(
                 if (depth.elevationDp > 0) {
                     Modifier.shadow(
                         elevation = depth.elevationDp.dp,
                         shape = shape,
                         clip = false,
-                        ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.16f),
-                        spotColor = colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
+                        ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.10f),
+                        spotColor = colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.07f)
                     )
                 } else {
                     Modifier
@@ -137,17 +201,29 @@ fun OsGlassPanel(
 ) {
     val colors = LocalOsColors.current
     val base = colors.glassSurface.copy(
-        alpha = if (colors.isDark) OsGlass.SURFACE_ALPHA else 0.92f
+        alpha = if (colors.isDark) OsGlass.SURFACE_ALPHA else 0.94f
     )
     val highlight = colors.edgeHighlight.copy(alpha = OsGlass.HIGHLIGHT_ALPHA)
+    val lift = if (colors.isDark) {
+        Modifier
+    } else {
+        Modifier.shadow(
+            elevation = 8.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = 0.10f),
+            spotColor = colors.accent.copy(alpha = 0.08f)
+        )
+    }
     Box(
         modifier = modifier
+            .then(lift)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(lerp(base, Color.White, 0.03f), base)))
             .border(
                 BorderStroke(
                     1.dp,
-                    colors.glassBorder.copy(alpha = if (colors.isDark) OsGlass.BORDER_ALPHA else 0.14f)
+                    colors.glassBorder.copy(alpha = if (colors.isDark) OsGlass.BORDER_ALPHA else 0.18f)
                 ),
                 shape
             )

@@ -37,7 +37,9 @@ internal fun PlaybackProgressPanel(
     isBuffering: Boolean,
     onSeek: (Long) -> Unit,
     onTogglePlayback: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // The overlay puts the primary play/pause in its centred transport cluster; sheets keep it here.
+    showPlayPause: Boolean = true
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -64,12 +66,14 @@ internal fun PlaybackProgressPanel(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onTogglePlayback, enabled = safeDuration > 0L || isPlaying) {
-                Icon(
-                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "توقف موقت" else "پخش",
-                    tint = OsPalette.accent
-                )
+            if (showPlayPause) {
+                IconButton(onClick = onTogglePlayback, enabled = safeDuration > 0L || isPlaying) {
+                    Icon(
+                        if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (isPlaying) "توقف موقت" else "پخش",
+                        tint = OsPalette.accent
+                    )
+                }
             }
             Text(
                 OsBidiText.clock(if (dragging && safeDuration > 0L) (dragFraction * safeDuration).toLong() else safePosition),

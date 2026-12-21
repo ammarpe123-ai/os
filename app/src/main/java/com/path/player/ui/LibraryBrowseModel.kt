@@ -44,9 +44,17 @@ internal object LibraryBrowseModel {
                 matchesFilter(entry, filter, favorites, duplicateUris)
         }
         val sorted = when (sort) {
-            LibrarySort.NAME -> matching.sortedBy { it.parsed.title.lowercase(java.util.Locale.ROOT) }
-            LibrarySort.SIZE -> matching.sortedBy { it.video.sizeBytes }
-            LibrarySort.NEWEST -> matching.sortedBy { it.video.lastModified }
+            LibrarySort.NAME -> matching.sortedWith(
+                compareBy<ClassifiedLibraryVideo> {
+                    it.parsed.title.lowercase(java.util.Locale.ROOT)
+                }.thenBy { it.video.uri }
+            )
+            LibrarySort.SIZE -> matching.sortedWith(
+                compareBy<ClassifiedLibraryVideo> { it.video.sizeBytes }.thenBy { it.video.uri }
+            )
+            LibrarySort.NEWEST -> matching.sortedWith(
+                compareBy<ClassifiedLibraryVideo> { it.video.lastModified }.thenBy { it.video.uri }
+            )
         }
         return if (direction == SortDirection.DESCENDING) sorted.reversed() else sorted
     }

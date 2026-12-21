@@ -23,4 +23,14 @@ class MediaLibraryStore(context: Context) : MediaLibraryRepository {
     override fun remove(uri: String) = repository.remove(uri)
 
     override fun clear() = repository.clear()
+
+    override fun replaceAll(entries: List<MediaEntry>) = repository.replaceAll(entries)
+
+    val historyRecoveryAvailable: Boolean
+        get() = (repository as? SharedPreferencesMediaLibraryRepository)
+            ?.quarantinedHistory() != null
+
+    fun clearQuarantinedHistory() {
+        (repository as? SharedPreferencesMediaLibraryRepository)?.clearQuarantine()
+    }
 }

@@ -1,6 +1,7 @@
 package com.path.player.security.vault
 
 import android.content.Context
+import com.path.player.core.io.AtomicFileWriter
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -40,12 +41,17 @@ class VaultRepository(
 ) {
     fun isAvailable(): Boolean = runCatching { keyProvider.contentKey() }.isSuccess
 
-    fun list(): List<VaultItem> = readItems().sortedByDescending { it.createdAtEpochMillis }
+    @Synchronized
+    fun list(): List<VaultItem> {
+        reconcileOrphans()
+        return readItems().sortedByDescending { it.createdAtEpochMillis }
+    }
 
     @Synchronized
     fun import(input: InputStream, displayName: String, mimeType: String?): VaultItem {
         val key = keyProvider.contentKey()
         ensureRoot()
+        reconcileOrphans()
         val id = UUID.randomUUID().toString()
         val target = fileFor(id)
         val header = try {
@@ -61,7 +67,12 @@ class VaultRepository(
             plaintextSizeBytes = header.plaintextLength,
             createdAtEpochMillis = clock()
         )
-        writeItems(readItems() + item)
+        try {
+            writeItems(readItems() + item)
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
+        }
         return item
     }
 
@@ -98,18 +109,42 @@ class VaultRepository(
         return reader.use { it.verifyIntegrity() }
     }
 
+    /**
+     * Removes the item from the index first, then deletes the ciphertext. The ciphertext is
+     * renamed to a `.osv.deleting` marker before the index commit so a crash can be recovered.
+     * Returns true only when the ciphertext is actually gone; if the final delete fails the
+     * marker is kept and [pendingCleanupCount] reports it, and the next [list] retries cleanup.
+     */
     @Synchronized
     fun delete(id: String): Boolean {
         if (!VaultItem.ID_PATTERN.matches(id)) return false
-        val removed = fileFor(id).delete()
-        writeItems(readItems().filterNot { it.id == id })
-        return removed
+        val file = fileFor(id)
+        val trash = File(rootDirectory, "$id.osv.deleting")
+        if (file.exists() && !file.renameTo(trash)) return false
+        try {
+            writeItems(readItems().filterNot { it.id == id })
+        } catch (failure: Throwable) {
+            if (trash.exists()) trash.renameTo(file)
+            throw failure
+        }
+        return trash.delete() || !trash.exists()
     }
 
+    /** Number of ciphertext markers left behind by a failed durable delete. */
+    fun pendingCleanupCount(): Int =
+        rootDirectory.listFiles()?.count { it.isFile && it.name.endsWith(".osv.deleting") } ?: 0
+
+    /** Retries orphan cleanup (safe to call repeatedly). */
+    fun cleanupOrphans() = reconcileOrphans()
+
     @Synchronized
-    fun removeAll() {
+    fun removeAll(): Boolean {
         ensureRoot()
-        rootDirectory.listFiles()?.forEach { it.delete() }
+        var success = true
+        rootDirectory.listFiles()?.forEach { file ->
+            if (!file.delete()) success = false
+        }
+        return success
     }
 
     fun fileFor(id: String): File {
@@ -131,15 +166,65 @@ class VaultRepository(
     private fun indexFile(): File = File(rootDirectory, INDEX_FILE)
 
     private fun readItems(): MutableList<VaultItem> {
+        val root = readIndexObject() ?: return mutableListOf()
+        if (root.optInt("version", 0) != INDEX_VERSION) {
+            throw VaultUnavailableException("Vault index version is unsupported; refusing to overwrite it.")
+        }
+        val array = root.optJSONArray("items")
+            ?: throw VaultUnavailableException("Vault index is malformed; refusing to overwrite it.")
+        return (0 until array.length()).map { index ->
+            parseItem(array.optJSONObject(index))
+                ?: throw VaultUnavailableException("Vault index contains an invalid item.")
+        }.toMutableList()
+    }
+
+    private fun readIndexObject(): JSONObject? {
         val file = indexFile()
-        if (!file.isFile) return mutableListOf()
-        return runCatching {
-            val root = JSONObject(file.readText())
-            val array = root.optJSONArray("items") ?: JSONArray()
-            (0 until array.length()).mapNotNull { index ->
-                parseItem(array.optJSONObject(index))
-            }.toMutableList()
-        }.getOrElse { mutableListOf() }
+        if (!file.isFile) return null
+        return try {
+            JSONObject(file.readText())
+        } catch (failure: Throwable) {
+            throw VaultUnavailableException("Vault index is corrupt; refusing to overwrite it.", failure)
+        }
+    }
+
+    /**
+     * Restores a deletion marker when the index still lists the item (crash before the
+     * index commit) and removes it only when the index commit already happened.
+     *
+     * Reconciliation is destructive, so it only runs after the complete index has passed
+     * the same strict validation as [readItems]. A partially corrupt index must never make
+     * an otherwise valid ciphertext look like an orphan.
+     */
+    @Synchronized
+    private fun reconcileOrphans() {
+        if (!rootDirectory.isDirectory) return
+        if (!indexFile().isFile) return
+        val indexedIds = try {
+            readItems().map { it.id }.toSet()
+        } catch (failure: Throwable) {
+            return
+        }
+        rootDirectory.listFiles()?.forEach { file ->
+            when {
+                file.name.endsWith(".osv.deleting") -> {
+                    val id = file.name.removeSuffix(".osv.deleting")
+                    if (id in indexedIds) {
+                        file.renameTo(File(rootDirectory, "$id.osv"))
+                    } else {
+                        file.delete()
+                    }
+                }
+                // A process death between ciphertext creation and index commit leaves a
+                // file that no item references. The index was read successfully above, so
+                // this is safe to reclaim.
+                file.name.endsWith(".osv") -> {
+                    val id = file.name.removeSuffix(".osv")
+                    if (id !in indexedIds) file.delete()
+                }
+                file.name == "$INDEX_FILE.tmp" -> file.delete()
+            }
+        }
     }
 
     private fun parseItem(json: JSONObject?): VaultItem? {
@@ -168,22 +253,17 @@ class VaultRepository(
                     .put("created", item.createdAtEpochMillis)
             )
         }
-        val payload = JSONObject().put("version", 1).put("items", array).toString()
-        val temporary = File(rootDirectory, "$INDEX_FILE.tmp")
-        temporary.writeText(payload)
-        val destination = indexFile()
-        if (!temporary.renameTo(destination)) {
-            destination.writeText(payload)
-            temporary.delete()
-        }
+        val payload = JSONObject().put("version", INDEX_VERSION).put("items", array).toString()
+        AtomicFileWriter.writeText(indexFile(), payload)
     }
 
     private fun sanitizeName(name: String): String =
         name.trim().ifBlank { "video" }.take(MAX_NAME_LENGTH)
 
     companion object {
-        const val URI_SCHEME = "osvault"
+        const val URI_SCHEME = com.path.player.core.model.MediaIdentity.VAULT_SCHEME
         const val INDEX_FILE = "index.json"
+        const val INDEX_VERSION = 1
         const val MAX_NAME_LENGTH = 200
 
         fun create(context: Context): VaultRepository = VaultRepository(

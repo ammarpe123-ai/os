@@ -57,15 +57,9 @@ class VoskSpeechToTextProvider(
             if (batch.isEmpty()) return
             val offset = baseTimeMs.coerceAtLeast(0L)
             for (word in batch) {
-                val start = word.startMs + offset
-                val end = word.endMs + offset
-                if (start < lastEndMs) continue
-                if (end <= lastEndMs) continue
-                if (words.size >= MAX_WORDS) {
-                    throw IllegalStateException("تعداد کلمات تشخیص‌داده‌شده از سقف مجاز بیشتر است.")
+                if (AsrWordTimeline.append(words, word, offset, MAX_WORDS)) {
+                    lastEndMs = words.last().endMs
                 }
-                words += AsrWord(word.text, start, end, word.confidence)
-                lastEndMs = end
             }
         }
 
@@ -74,6 +68,8 @@ class VoskSpeechToTextProvider(
                 context = context,
                 uri = Uri.parse(request.mediaUri),
                 startPositionMs = request.resumeFromMs,
+                preferredAudioTrackIndex = request.preferredAudioTrackIndex,
+                preferredAudioLanguageTag = request.preferredAudioLanguageTag,
                 onProgress = onProgress,
                 onPcm16Mono = { samples, count, presentationTimeUs ->
                     if (baseTimeMs < 0L) {

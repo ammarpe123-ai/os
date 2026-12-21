@@ -4,6 +4,7 @@ import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.feature.library.LocalPlaylist
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 data class BackupHistoryEntry(
     val uri: String,
@@ -50,7 +51,11 @@ data class BackupTranscript(
     val updatedAtMs: Long,
     val cues: List<TranscriptCue>,
     val providerId: String? = null,
-    val modelId: String? = null
+    val modelId: String? = null,
+    val translatedFrom: String? = null,
+    val translationProviderId: String? = null,
+    val sourceLanguageTag: String? = null,
+    val detectionEvidence: String? = null
 ) {
     fun toTranscript(): VideoTranscript = VideoTranscript(
         mediaUri = mediaUri,
@@ -59,7 +64,11 @@ data class BackupTranscript(
         source = source,
         updatedAtMs = updatedAtMs,
         providerId = providerId,
-        modelId = modelId
+        modelId = modelId,
+        translatedFrom = translatedFrom,
+        translationProviderId = translationProviderId,
+        sourceLanguageTag = sourceLanguageTag,
+        detectionEvidence = detectionEvidence
     )
 
     companion object {
@@ -70,7 +79,11 @@ data class BackupTranscript(
             updatedAtMs = transcript.updatedAtMs,
             cues = transcript.cues,
             providerId = transcript.providerId,
-            modelId = transcript.modelId
+            modelId = transcript.modelId,
+            translatedFrom = transcript.translatedFrom,
+            translationProviderId = transcript.translationProviderId,
+            sourceLanguageTag = transcript.sourceLanguageTag,
+            detectionEvidence = transcript.detectionEvidence
         )
     }
 }
@@ -103,11 +116,12 @@ object BackupCodec {
     private const val MAX_PLAYLISTS = 100
     private const val MAX_PLAYLIST_ITEMS = 5_000
     private const val MAX_METADATA = 10_000
-    private const val MAX_TRANSCRIPTS = 500
+    private const val MAX_TRANSCRIPTS = 5_000
     private const val MAX_TRANSCRIPT_CUES = 100_000
     private const val MAX_SETTINGS = 500
 
     fun encode(backup: OsBackup): String {
+        preflight(backup)
         val root = JSONObject()
             .put("schemaVersion", backup.schemaVersion)
             .put("createdAtMs", backup.createdAtMs)
@@ -160,6 +174,10 @@ object BackupCodec {
                     put("updatedAtMs", transcript.updatedAtMs)
                     transcript.providerId?.let { put("providerId", it) }
                     transcript.modelId?.let { put("modelId", it) }
+                    transcript.translatedFrom?.let { put("translatedFrom", it) }
+                    transcript.translationProviderId?.let { put("translationProviderId", it) }
+                    transcript.sourceLanguageTag?.let { put("sourceLanguageTag", it) }
+                    transcript.detectionEvidence?.let { put("detectionEvidence", it) }
                     put("cues", JSONArray().apply {
                         transcript.cues.forEach { cue ->
                             put(JSONObject().apply {
@@ -168,6 +186,7 @@ object BackupCodec {
                                 put("text", cue.text)
                                 cue.rawText?.let { put("rawText", it) }
                                 cue.confidence?.let { put("confidence", it.toDouble()) }
+                                cue.sourceText?.let { put("sourceText", it) }
                             })
                         }
                     })
@@ -186,17 +205,26 @@ object BackupCodec {
         root.put("settings", JSONObject().apply {
             backup.settings.forEach { (key, value) -> put(key, value) }
         })
-        val serialized = root.toString()
-        require(serialized.length <= MAX_SERIALIZED_CHARACTERS) {
+        val canonical = canonicalJson(root)
+        require(canonical.length <= MAX_SERIALIZED_CHARACTERS) {
             "حجم فایل پشتیبان از حد مجاز ۲۵ مگابایت بیشتر است."
         }
-        return serialized
+        root.put("checksum", sha256(canonical))
+        return root.toString()
     }
 
     fun decode(serialized: String): OsBackup {
         require(serialized.isNotBlank()) { "فایل پشتیبان خالی است." }
         require(serialized.length <= MAX_SERIALIZED_CHARACTERS) { "فایل پشتیبان بیش از حد بزرگ است." }
         val root = JSONObject(serialized)
+        val expectedChecksum = root.optString("checksum")
+        require(expectedChecksum.isNotBlank()) {
+            "فایل پشتیبان چک‌سام ندارد؛ نمی‌توان یکپارچگی آن را تأیید کرد."
+        }
+        root.remove("checksum")
+        require(sha256(canonicalJson(root)).equals(expectedChecksum, ignoreCase = true)) {
+            "چک‌سام فایل پشتیبان معتبر نیست؛ فایل تغییر کرده یا ناقص است."
+        }
         val schemaVersion = root.optInt("schemaVersion", -1)
         require(schemaVersion in 1..OsBackup.CURRENT_SCHEMA_VERSION) {
             "نسخهٔ فایل پشتیبان با این نسخهٔ OS سازگار نیست."
@@ -248,7 +276,8 @@ object BackupCodec {
                         cue.optDouble("confidence").toFloat().coerceIn(0f, 1f)
                     } else {
                         null
-                    }
+                    },
+                    sourceText = cue.optStringOrNull("sourceText")
                 )
             }
             BackupTranscript(
@@ -259,7 +288,11 @@ object BackupCodec {
                 updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
                 cues = cues,
                 providerId = item.optStringOrNull("providerId"),
-                modelId = item.optStringOrNull("modelId")
+                modelId = item.optStringOrNull("modelId"),
+                translatedFrom = item.optStringOrNull("translatedFrom"),
+                translationProviderId = item.optStringOrNull("translationProviderId"),
+                sourceLanguageTag = item.optStringOrNull("sourceLanguageTag"),
+                detectionEvidence = item.optStringOrNull("detectionEvidence")
             )
         }
         val collections = root.optJSONArray("collections").toObjectList(100) { item ->
@@ -289,6 +322,59 @@ object BackupCodec {
         )
     }
 
+    /**
+     * Rejects oversized payloads before any large JSON tree is allocated. The final
+     * [MAX_SERIALIZED_CHARACTERS] check after canonicalization stays as the authoritative
+     * guard; this preflight prevents an out-of-memory spike first.
+     */
+    private fun preflight(backup: OsBackup) {
+        require(backup.history.size <= MAX_HISTORY) { "تعداد تاریخچهٔ فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.playlists.size <= MAX_PLAYLISTS) { "تعداد فهرست‌های فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.metadata.size <= MAX_METADATA) { "تعداد فرادادهٔ فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.transcripts.size <= MAX_TRANSCRIPTS) { "تعداد زیرنویس‌های فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.collections.size <= 100) { "تعداد مجموعه‌های فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.settings.size <= MAX_SETTINGS) { "تعداد تنظیمات فایل پشتیبان بیش از حد مجاز است." }
+        var estimate = 512L
+        estimate += backup.history.sumOf { escapedLength(it.uri) + escapedLength(it.displayName) + 64L }
+        estimate += backup.playlists.sumOf { playlist ->
+            escapedLength(playlist.id) + escapedLength(playlist.name) + 64L +
+                playlist.videoUris.sumOf { escapedLength(it) + 3L }
+        }
+        estimate += backup.metadata.sumOf { metadata ->
+            64L + escapedLength(metadata.mediaUri) + listOfNotNull(
+                metadata.userTitle, metadata.genre, metadata.cast, metadata.collection, metadata.notes
+            ).sumOf(::escapedLength)
+        }
+        backup.transcripts.forEach { transcript ->
+            estimate += 128L + escapedLength(transcript.mediaUri)
+            require(transcript.cues.size <= MAX_TRANSCRIPT_CUES) {
+                "تعداد دیالوگ‌های یک زیرنویس بیش از حد مجاز است."
+            }
+            estimate += transcript.cues.sumOf {
+                escapedLength(it.text) + escapedLength(it.rawText.orEmpty()) +
+                    escapedLength(it.sourceText.orEmpty()) + 48L
+            }
+        }
+        estimate += backup.settings.entries.sumOf { escapedLength(it.key) + escapedLength(it.value) + 8L }
+        require(estimate <= MAX_SERIALIZED_CHARACTERS) {
+            "حجم فایل پشتیبان از حد مجاز ۲۵ مگابایت بیشتر است."
+        }
+    }
+
+
+    /** JSON escaping can expand control characters up to six characters. */
+    private fun escapedLength(value: String): Long {
+        var length = 2L
+        value.forEach { character ->
+            length += when (character) {
+                '"', '\\', '\b', '\u000C', '\n', '\r', '\t' -> 2L
+                in '\u0000'..'\u001F' -> 6L
+                else -> 1L
+            }
+        }
+        return length
+    }
+
     private fun <T> JSONArray?.toObjectList(max: Int, transform: (JSONObject) -> T): List<T> {
         if (this == null) return emptyList()
         require(length() <= max) { "تعداد رکوردهای فایل پشتیبان بیش از حد مجاز است." }
@@ -312,6 +398,24 @@ object BackupCodec {
 
     private fun JSONObject.optIntOrNull(key: String): Int? =
         if (has(key) && !isNull(key)) optInt(key) else null
+
+    private fun canonicalJson(value: Any?): String = when (value) {
+        null, JSONObject.NULL -> "null"
+        is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { key ->
+            JSONObject.quote(key) + ":" + canonicalJson(value.get(key))
+        }
+        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { index ->
+            canonicalJson(value.get(index))
+        }
+        is String -> JSONObject.quote(value)
+        is Number, is Boolean -> value.toString()
+        else -> JSONObject.quote(value.toString())
+    }
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 }
 
 object BackupMerger {

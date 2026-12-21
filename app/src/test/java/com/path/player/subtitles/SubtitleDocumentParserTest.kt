@@ -15,6 +15,21 @@ class SubtitleDocumentParserTest {
         assertEquals("Damn it.", parsed.cues[1].text)
     }
 
+    @Test fun reportsBlocksThatAreNotCues() {
+        val source = "1\n00:00:01,000 --> 00:00:02,000\nسلام\n\nاین یک بلوک خراب است\n\n2\n00:00:03,000 --> 00:00:04,000\nدنیا"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.SRT)
+        assertEquals(2, parsed.cues.size)
+        assertEquals(1, parsed.warnings.size)
+        assertTrue(parsed.warnings.single().contains("بلوک خراب"))
+    }
+
+    @Test fun webVttHeadersAreNotReportedAsWarnings() {
+        val source = "WEBVTT\n\nNOTE یادداشت\n\nSTYLE\n::cue { color: red }\n\n00:00:01.000 --> 00:00:02.000\nسلام"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
+        assertEquals(1, parsed.cues.size)
+        assertTrue(parsed.warnings.isEmpty())
+    }
+
     @Test fun parsesWebVttCueWithIdentifier() {
         val source = "WEBVTT\n\nintro\n00:00:02.000 --> 00:00:04.250 align:start\nWelcome"
         val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
@@ -137,6 +152,28 @@ class SubtitleDocumentParserTest {
         assertTrue(runCatching {
             WebVttWriter.write(listOf(SubtitleCue(1000L, 1000L, "invalid")))
         }.isFailure)
+    }
+
+    @Test fun writerDropsBlankLinesInsideCueTextSoLaterCuesStayIntact() {
+        val cues = listOf(
+            SubtitleCue(1_000L, 2_000L, "خط اول\r\n\nخط دوم"),
+            SubtitleCue(3_000L, 4_000L, "بعدی")
+        )
+        val written = SrtWriter.write(cues)
+        assertTrue(written.contains("خط اول\nخط دوم"))
+        assertTrue(!written.contains("\n\n\n"))
+        val reparsed = SubtitleDocumentParser.parse(written, SubtitleFormat.SRT)
+        assertEquals(2, reparsed.cues.size)
+        assertEquals("خط اول\nخط دوم", reparsed.cues[0].text)
+        assertEquals("بعدی", reparsed.cues[1].text)
+    }
+
+    @Test fun webVttWriterAlsoDropsBlankLinesInsideCueText() {
+        val written = WebVttWriter.write(listOf(SubtitleCue(1_000L, 2_000L, "یک\n\nدو")))
+        assertTrue(written.contains("یک\nدو"))
+        val reparsed = SubtitleDocumentParser.parse(written, SubtitleFormat.WEBVTT)
+        assertEquals(1, reparsed.cues.size)
+        assertEquals("یک\nدو", reparsed.cues[0].text)
     }
 
     @Test fun writerRejectsOutOfOrderCues() {

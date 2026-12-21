@@ -42,9 +42,9 @@ object OsRadius {
 enum class OsDepth(val elevationDp: Int, val borderAlpha: Float, val highlightAlpha: Float) {
     SUNKEN(0, 0.55f, 0.00f),
     BASE(0, 0.75f, 0.00f),
-    RAISED(1, 0.85f, 0.10f),
-    ELEVATED(3, 1.00f, 0.16f),
-    FLOATING(8, 1.00f, 0.22f)
+    RAISED(2, 0.85f, 0.10f),
+    ELEVATED(4, 1.00f, 0.16f),
+    FLOATING(10, 1.00f, 0.22f)
 }
 
 object OsElevation {

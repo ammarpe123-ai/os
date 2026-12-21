@@ -20,4 +20,8 @@ object SubtitleDelayPolicy {
     const val MAX_OFFSET_MS = 10_000
 
     fun normalize(offsetMs: Int): Int = offsetMs.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
+
+    /** One nudge from the ±250 ms buttons, clamped so the value can never leave the range. */
+    fun step(offsetMs: Int, deltaMs: Int): Int =
+        normalize(offsetMs.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS) + deltaMs)
 }

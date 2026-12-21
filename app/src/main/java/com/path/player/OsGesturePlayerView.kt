@@ -7,7 +7,6 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
@@ -36,16 +35,8 @@ internal class OsGesturePlayerView(
 
     var isInteractionLocked: Boolean = false
 
-    /** Mirrors Media3's transient controller visibility so Compose overlays hide with it. */
-    var onControllerVisibilityChanged: ((Boolean) -> Unit)? = null
-
-    init {
-        setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { visibility ->
-                onControllerVisibilityChanged?.invoke(visibility == View.VISIBLE)
-            }
-        )
-    }
+    /** A confirmed blank-area tap; Compose uses it to reveal its own control overlay. */
+    var onSurfaceTap: (() -> Unit)? = null
 
     private enum class VerticalGesture { BRIGHTNESS, VOLUME }
     private var activeVerticalGesture: VerticalGesture? = null
@@ -76,6 +67,14 @@ internal class OsGesturePlayerView(
                 activeVerticalGesture = null
                 brightnessLevel = Float.NaN
                 volumeLevel = Float.NaN
+                return true
+            }
+
+            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+                if (isInteractionLocked) return false
+                // Confirmed taps only: the double-tap window keeps a seek gesture from
+                // revealing controls under the second finger and firing a control.
+                performClick()
                 return true
             }
 
@@ -167,6 +166,9 @@ internal class OsGesturePlayerView(
         super.onDetachedFromWindow()
     }
 
+    // performClick() runs from GestureDetector.onSingleTapConfirmed, after the double-tap
+    // window, so lint cannot trace the accessibility click path from this method.
+    @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -182,7 +184,11 @@ internal class OsGesturePlayerView(
                     )
                 }
                 gestureDetector.onTouchEvent(event)
-                return super.onTouchEvent(event)
+                // PlayerView is not clickable when its native controller is disabled, so
+                // super.onTouchEvent returns false for DOWN. Consuming here is what keeps
+                // the gesture alive: without it Android never delivers MOVE/UP and the tap
+                // detector can never reveal the Compose overlay.
+                return true
             }
 
             MotionEvent.ACTION_MOVE -> {
@@ -201,7 +207,7 @@ internal class OsGesturePlayerView(
                     return true
                 }
                 gestureDetector.onTouchEvent(event)
-                return super.onTouchEvent(event)
+                return true
             }
 
             MotionEvent.ACTION_UP -> {
@@ -212,19 +218,24 @@ internal class OsGesturePlayerView(
                     return true
                 }
                 gestureDetector.onTouchEvent(event)
-                performClick()
-                return super.onTouchEvent(event)
+                return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
                 horizontalSeek.cancel()
                 gestureDetector.onTouchEvent(event)
-                return super.onTouchEvent(event)
+                return true
             }
         }
         gestureDetector.onTouchEvent(event)
-        return super.onTouchEvent(event)
+        return true
     }
 
-    override fun performClick(): Boolean = super.performClick()
+    override fun performClick(): Boolean {
+        val handled = super.performClick()
+        if (isInteractionLocked) return handled
+        val tap = onSurfaceTap ?: return handled
+        tap.invoke()
+        return true
+    }
 }
