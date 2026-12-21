@@ -563,8 +563,19 @@ class TranscriptionService : Service() {
             } else {
                 translated
             }
-            TranslationQualityGuard.requireValid(formatted, targetBase, result.cues)
-            deliveredCues = formatted.map { SubtitleCue(it.startMs, it.endMs, it.text) }
+            // A single untrustworthy cue must not discard an otherwise valid translation.
+            // Keep the translated cues that pass and fall back to the source line for the
+            // rest, with a warning the panel shows.
+            val failing = TranslationQualityGuard.failingCueIndices(formatted, targetBase, result.cues)
+            val deliverable = if (failing.isEmpty()) {
+                formatted
+            } else {
+                warnings += "ترجمهٔ ${failing.size} دیالوگ معتبر نبود؛ متن اصلی برای آن‌ها نگه داشته شد."
+                formatted.mapIndexed { index, cue ->
+                    if (index in failing) cue.copy(text = result.cues[index].text) else cue
+                }
+            }
+            deliveredCues = deliverable.map { SubtitleCue(it.startMs, it.endMs, it.text) }
             translatedFrom = sourceLanguage
             translationProviderId = TRANSLATION_PROVIDER_ID
             finalTranscript = VideoTranscript.fromDocument(

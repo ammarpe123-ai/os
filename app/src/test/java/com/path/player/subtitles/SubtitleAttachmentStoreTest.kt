@@ -29,6 +29,222 @@ class SubtitleAttachmentStoreTest {
     private fun store(index: MemoryIndex) =
         SubtitleAttachmentStore(temporaryFolder.root, index)
 
+    private fun attachmentFile(name: String) =
+        java.io.File(java.io.File(temporaryFolder.root, "subtitles/attachments"), name)
+
+    private val offsetMedia = "content://media/external/video/42"
+    private val offsetSource = """
+        1
+        00:00:10,000 --> 00:00:12,000
+        خط اول
+
+        2
+        00:00:20,000 --> 00:00:22,000
+        خط دوم
+    """.trimIndent() + "\n"
+
+    private fun parseSrtTimes(text: String): List<Pair<Long, Long>> =
+        Regex("""(\d{2}):(\d{2}):(\d{2}),(\d{3}) --> (\d{2}):(\d{2}):(\d{2}),(\d{3})""")
+            .findAll(text)
+            .map { match ->
+                val values = match.groupValues.drop(1).map { it.toLong() }
+                fun ms(h: Long, m: Long, s: Long, milli: Long) = ((h * 60 + m) * 60 + s) * 1_000 + milli
+                ms(values[0], values[1], values[2], values[3]) to
+                    ms(values[4], values[5], values[6], values[7])
+            }
+            .toList()
+
+    private fun seedOffsetSource(index: MemoryIndex): SubtitleAttachmentStore {
+        val store = store(index)
+        store.saveBytes(
+            mediaUri = offsetMedia,
+            bytes = offsetSource.toByteArray(Charsets.UTF_8),
+            extension = "srt",
+            mimeType = "application/x-subrip",
+            format = SubtitleFormat.SRT
+        )
+        return store
+    }
+
+    @Test
+    fun `applying the same offset twice is not cumulative`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        store.applyTimingOffset(
+            mediaUri = offsetMedia,
+            offsetMs = 1_000L,
+            fallbackBytes = null,
+            fallbackExtension = "srt",
+            fallbackMimeType = "application/x-subrip",
+            fallbackFormat = SubtitleFormat.SRT
+        )
+        val twice = store.applyTimingOffset(
+            mediaUri = offsetMedia,
+            offsetMs = 1_000L,
+            fallbackBytes = null,
+            fallbackExtension = "srt",
+            fallbackMimeType = "application/x-subrip",
+            fallbackFormat = SubtitleFormat.SRT
+        )
+        assertEquals(
+            listOf(11_000L to 13_000L, 21_000L to 23_000L),
+            parseSrtTimes(twice.file.readText())
+        )
+        assertEquals(1_000, twice.appliedOffsetMs)
+        assertEquals(1_000, store.load(offsetMedia)?.appliedOffsetMs)
+    }
+
+    @Test
+    fun `a smaller offset replaces the previous one instead of stacking`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        store.applyTimingOffset(offsetMedia, 5_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        val reduced = store.applyTimingOffset(
+            offsetMedia,
+            2_000L,
+            null,
+            "srt",
+            "application/x-subrip",
+            SubtitleFormat.SRT
+        )
+        assertEquals(
+            listOf(12_000L to 14_000L, 22_000L to 24_000L),
+            parseSrtTimes(reduced.file.readText())
+        )
+        assertEquals(2_000, reduced.appliedOffsetMs)
+    }
+
+    @Test
+    fun `cues pushed out by a negative offset come back when the offset is reduced`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        // -15s drops the 10s cue and keeps only the 20s one.
+        val clipped = store.applyTimingOffset(
+            offsetMedia,
+            -15_000L,
+            null,
+            "srt",
+            "application/x-subrip",
+            SubtitleFormat.SRT
+        )
+        assertEquals(listOf(5_000L to 7_000L), parseSrtTimes(clipped.file.readText()))
+
+        val restored = store.applyTimingOffset(
+            offsetMedia,
+            -5_000L,
+            null,
+            "srt",
+            "application/x-subrip",
+            SubtitleFormat.SRT
+        )
+        assertEquals(
+            listOf(5_000L to 7_000L, 15_000L to 17_000L),
+            parseSrtTimes(restored.file.readText())
+        )
+        assertEquals(-5_000, restored.appliedOffsetMs)
+    }
+
+    @Test
+    fun `offset rejects a shift that removes every cue`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        assertThrows(IllegalArgumentException::class.java) {
+            store.applyTimingOffset(
+                offsetMedia,
+                -600_000L,
+                null,
+                "srt",
+                "application/x-subrip",
+                SubtitleFormat.SRT
+            )
+        }
+        // The previous attachment must stay readable after a rejected shift.
+        assertEquals(
+            listOf(10_000L to 12_000L, 20_000L to 22_000L),
+            parseSrtTimes(store.load(offsetMedia)!!.file.readText())
+        )
+    }
+
+    @Test
+    fun `first offset on an unattached source keeps that source as the origin`() {
+        val index = MemoryIndex()
+        val store = store(index)
+        val first = store.applyTimingOffset(
+            mediaUri = offsetMedia,
+            offsetMs = 3_000L,
+            fallbackBytes = offsetSource.toByteArray(Charsets.UTF_8),
+            fallbackExtension = "srt",
+            fallbackMimeType = "application/x-subrip",
+            fallbackFormat = SubtitleFormat.SRT
+        )
+        assertEquals(listOf(13_000L to 15_000L, 23_000L to 25_000L), parseSrtTimes(first.file.readText()))
+
+        val second = store.applyTimingOffset(
+            offsetMedia,
+            0L,
+            null,
+            "srt",
+            "application/x-subrip",
+            SubtitleFormat.SRT
+        )
+        assertEquals(
+            listOf(10_000L to 12_000L, 20_000L to 22_000L),
+            parseSrtTimes(second.file.readText())
+        )
+    }
+
+    @Test
+    fun `origin survives pruning and a fresh store instance`() {
+        val index = MemoryIndex()
+        val first = seedOffsetSource(index)
+        first.applyTimingOffset(offsetMedia, 4_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        val origin = index.records.getValue(offsetMedia).originFileName
+        assertNotNull(origin)
+        assertTrue(attachmentFile(origin!!).isFile)
+
+        val fresh = store(index)
+        fresh.prune()
+        assertNotNull(index.records.getValue(offsetMedia).originFileName)
+        val reapplied = fresh.applyTimingOffset(
+            offsetMedia,
+            1_000L,
+            null,
+            "srt",
+            "application/x-subrip",
+            SubtitleFormat.SRT
+        )
+        assertEquals(
+            listOf(11_000L to 13_000L, 21_000L to 23_000L),
+            parseSrtTimes(reapplied.file.readText())
+        )
+    }
+
+    @Test
+    fun `a normal save resets the offset and removes the origin`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        store.applyTimingOffset(offsetMedia, 2_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        val originName = index.records.getValue(offsetMedia).originFileName!!
+        store.saveCues(
+            mediaUri = offsetMedia,
+            cues = listOf(SubtitleCue(0L, 1_000L, "تازه")),
+            format = SubtitleFormat.SRT
+        )
+        assertEquals(0, index.records.getValue(offsetMedia).appliedOffsetMs)
+        assertNull(index.records.getValue(offsetMedia).originFileName)
+        assertFalse(attachmentFile(originName).isFile)
+    }
+
+    @Test
+    fun `clear removes the origin file`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        store.applyTimingOffset(offsetMedia, 2_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        val originName = index.records.getValue(offsetMedia).originFileName!!
+        assertTrue(store.clear(offsetMedia))
+        assertFalse(attachmentFile(originName).isFile)
+    }
+
     @Test
     fun `generated cues survive a fresh store instance`() {
         val index = MemoryIndex()

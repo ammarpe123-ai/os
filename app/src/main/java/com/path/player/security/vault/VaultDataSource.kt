@@ -8,6 +8,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import com.path.player.core.model.MediaIdentity
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -33,7 +34,8 @@ class VaultAwareDataSource(
         close()
         currentUri = dataSpec.uri
         transferInitializing(dataSpec)
-        if (dataSpec.uri.scheme != VaultRepository.URI_SCHEME) {
+        val uriString = dataSpec.uri.toString()
+        if (!MediaIdentity.isVault(uriString)) {
             vaultMode = false
             val length = delegate.open(dataSpec)
             transferStarted(dataSpec)
@@ -42,8 +44,11 @@ class VaultAwareDataSource(
         }
 
         vaultMode = true
-        val id = dataSpec.uri.lastPathSegment
-            ?: throw IOException("Vault URI does not contain an item id.")
+        // One canonical parser decides both "is this vault media" and "which item is it".
+        // A malformed vault URI is rejected here instead of falling through to the plain
+        // data source, so the two answers can never disagree.
+        val id = MediaIdentity.vaultItemId(uriString)
+            ?: throw IOException("Vault URI does not contain a valid item id.")
         val vaultReader = repository.openReader(id)
             ?: throw FileNotFoundException("Vault item is unavailable: $id")
         try {

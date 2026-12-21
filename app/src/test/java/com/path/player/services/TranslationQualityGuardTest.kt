@@ -50,8 +50,10 @@ class TranslationQualityGuardTest {
         )
         assertEquals(1, blank.size)
 
+        // A whole untranslated sentence is rejected; short tokens and single words are
+        // covered separately by the relaxed checks below.
         val english = TranslationQualityGuard.issues(
-            listOf(TranslatedCue(0L, 1_000L, "hello")),
+            listOf(TranslatedCue(0L, 1_000L, "hello there friend")),
             "fa"
         )
         assertEquals(1, english.size)
@@ -112,6 +114,83 @@ class TranslationQualityGuardTest {
             )
         )
         assertTrue(issues.any { it.contains("تعداد") })
+    }
+
+    @Test
+    fun `numbers acronyms and short latin tokens pass a persian target`() {
+        val cues = listOf(
+            TranslatedCue(0L, 1_000L, "۱۲۳"),
+            TranslatedCue(1_000L, 2_000L, "OK"),
+            TranslatedCue(2_000L, 3_000L, "NASA TV"),
+            TranslatedCue(3_000L, 4_000L, "https://example.com/x")
+        )
+        assertTrue(TranslationQualityGuard.blockingIssues(cues, "fa").isEmpty())
+    }
+
+    @Test
+    fun `a brand name inside a persian sentence passes`() {
+        val issues = TranslationQualityGuard.blockingIssues(
+            listOf(TranslatedCue(0L, 2_000L, "ویندوز Microsoft را باز کن")),
+            "fa"
+        )
+        assertTrue(issues.isEmpty())
+    }
+
+    @Test
+    fun `an untranslated sentence is blocking but a single token is not`() {
+        val sentence = TranslationQualityGuard.blockingIssues(
+            cues = listOf(TranslatedCue(0L, 2_000L, "this line was never translated")),
+            targetLanguageTag = "fa",
+            sourceCues = listOf(SubtitleCue(0L, 2_000L, "this line was never translated"))
+        )
+        assertEquals(1, sentence.size)
+        assertTrue(sentence.first().contains("فارسی نیست"))
+
+        val single = TranslationQualityGuard.blockingIssues(
+            cues = listOf(TranslatedCue(0L, 2_000L, "Christopher")),
+            targetLanguageTag = "fa",
+            sourceCues = listOf(SubtitleCue(0L, 2_000L, "Christopher"))
+        )
+        assertTrue(single.isEmpty())
+    }
+
+    @Test
+    fun `a provider-marked cue is blocking and reported by index`() {
+        val cues = listOf(
+            TranslatedCue(0L, 1_000L, "سلام"),
+            TranslatedCue(1_000L, 2_000L, "hello", untranslated = true)
+        )
+        val source = listOf(
+            SubtitleCue(0L, 1_000L, "hello"),
+            SubtitleCue(1_000L, 2_000L, "hello there")
+        )
+        assertEquals(setOf(1), TranslationQualityGuard.failingCueIndices(cues, "fa", source))
+        assertTrue(TranslationQualityGuard.blockingIssues(cues, "fa", source).single().contains("ترجمه انجام نشد"))
+    }
+
+    @Test
+    fun `only the failing cue is reported so the rest can be delivered`() {
+        val cues = listOf(
+            TranslatedCue(0L, 1_000L, "سلام"),
+            TranslatedCue(1_000L, 2_000L, ""),
+            TranslatedCue(2_000L, 3_000L, "دنیا")
+        )
+        assertEquals(setOf(1), TranslationQualityGuard.failingCueIndices(cues, "fa"))
+    }
+
+    @Test
+    fun `cps is advisory and never blocks an otherwise valid translation`() {
+        val cues = listOf(TranslatedCue(0L, 100L, "س".repeat(20)))
+        assertTrue(TranslationQualityGuard.issues(cues, "fa").any { it.contains("سرعت") })
+        assertTrue(TranslationQualityGuard.blockingIssues(cues, "fa").isEmpty())
+        // requireValid must not throw for a readability warning.
+        TranslationQualityGuard.requireValid(cues, "fa")
+    }
+
+    @Test
+    fun `a non persian target skips the persian letter gate`() {
+        val cues = listOf(TranslatedCue(0L, 2_000L, "this line is english"))
+        assertTrue(TranslationQualityGuard.blockingIssues(cues, "en").isEmpty())
     }
 
     @Test

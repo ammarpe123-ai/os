@@ -74,19 +74,47 @@ object BoundedSentenceBatcher {
 }
 
 /**
- * Hard failures that must reach the user instead of a silently substituted source line.
- * Soft readability warnings remain the job of [com.path.player.subtitles.SubtitleQuality].
+ * Translation output checks.
+ *
+ * [blockingIssues] are correctness failures that must reach the user instead of a silently
+ * substituted source line. [advisoryIssues] are readability problems: they are reported but
+ * never abort a job, because one hard-to-read cue must not discard an otherwise valid
+ * translation. Soft readability scoring for the whole document stays the job of
+ * [com.path.player.subtitles.SubtitleQuality].
  */
 object TranslationQualityGuard {
     const val MAX_CHARACTERS_PER_SECOND = 80.0
     const val MAX_LINE_CHARACTERS = 120
     const val MAX_LINES = 4
     const val MAX_CUE_CHARACTERS = 320
-    private val PERSIAN_LETTER = Regex("[\\u0600-\\u06FF]")
+
+    /**
+     * A Latin-only cue shorter than this can legitimately stay untranslated: numbers,
+     * acronyms, product names and single words such as "OK" or "TV". A whole untranslated
+     * sentence is longer than this.
+     */
+    const val MIN_UNTRANSLATED_LATIN_LETTERS = 12
+
+    /**
+     * Latin letters must outnumber Persian letters by this factor before a mixed cue counts
+     * as "not Persian". Brand names inside a Persian sentence stay valid ("Microsoft ویندوز").
+     */
+    const val LATIN_DOMINANCE_FACTOR = 4
+
+    private val PERSIAN_LETTER = Regex("[\u0600-\u06FF]")
     private val LATIN_LETTER = Regex("[A-Za-z]")
+    private val ANY_LETTER = Regex("\\p{L}")
     private val REPLACEMENT_CHARACTER = '\uFFFD'
 
+    /** All problems, blocking first, for diagnostics and tests. */
     fun issues(
+        cues: List<TranslatedCue>,
+        targetLanguageTag: String,
+        sourceCues: List<SubtitleCue>? = null
+    ): List<String> = blockingIssues(cues, targetLanguageTag, sourceCues) + advisoryIssues(cues)
+
+    /** Correctness failures only; an empty list means the translation may be attached. */
+    fun blockingIssues(
         cues: List<TranslatedCue>,
         targetLanguageTag: String,
         sourceCues: List<SubtitleCue>? = null
@@ -95,30 +123,72 @@ object TranslationQualityGuard {
         if (sourceCues != null && sourceCues.size != cues.size) {
             issues += "تعداد دیالوگ‌های ترجمه با متن اصلی یکی نیست."
         }
+        cues.indices.forEach { index ->
+            issues += cueIssues(index, cues, targetLanguageTag, sourceCues)
+        }
+        return issues
+    }
+
+    /**
+     * Indices whose translation cannot be trusted. Callers keep the valid cues and fall back
+     * to the source line only for these, so one bad cue never discards a whole transcript.
+     */
+    fun failingCueIndices(
+        cues: List<TranslatedCue>,
+        targetLanguageTag: String,
+        sourceCues: List<SubtitleCue>? = null
+    ): Set<Int> {
+        if (sourceCues != null && sourceCues.size != cues.size) return cues.indices.toSet()
+        val failing = LinkedHashSet<Int>()
+        cues.indices.forEach { index ->
+            if (cueIssues(index, cues, targetLanguageTag, sourceCues).isNotEmpty()) failing += index
+        }
+        return failing
+    }
+
+    private fun cueIssues(
+        index: Int,
+        cues: List<TranslatedCue>,
+        targetLanguageTag: String,
+        sourceCues: List<SubtitleCue>?
+    ): List<String> {
+        val cue = cues[index]
+        val text = cue.text.trim()
+        val issues = ArrayList<String>(2)
+        if (cue.untranslated) {
+            issues += "دیالوگ ${index + 1}: ترجمه انجام نشد."
+        }
+        if (text.isEmpty()) {
+            issues += "دیالوگ ${index + 1}: ترجمه خالی است."
+            return issues
+        }
+        if (text.length > MAX_CUE_CHARACTERS) {
+            issues += "دیالوگ ${index + 1}: ترجمه بیش از حد بلند است."
+        }
+        if (text.indexOf(REPLACEMENT_CHARACTER) >= 0) {
+            issues += "دیالوگ ${index + 1}: ترجمه نویسهٔ خراب دارد."
+        }
         val persian = targetLanguageTag.substringBefore('-').lowercase(Locale.ROOT) == "fa"
+        if (persian && !isPersianTargetSatisfied(text, sourceCues?.getOrNull(index))) {
+            issues += "دیالوگ ${index + 1}: خروجی ترجمه به فارسی نیست."
+        }
+        val previous = cues.getOrNull(index - 1)
+        val previousSource = sourceCues?.getOrNull(index - 1)
+        val source = sourceCues?.getOrNull(index)
+        if (previous != null && source != null && previousSource != null &&
+            previous.text.trim() == text && previousSource.text.trim() != source.text.trim()
+        ) {
+            issues += "دیالوگ ${index + 1}: ترجمه تکراری برای متن متفاوت است."
+        }
+        return issues
+    }
+
+    /** Readability warnings; never abort a translation on their own. */
+    fun advisoryIssues(cues: List<TranslatedCue>): List<String> {
+        val issues = ArrayList<String>()
         cues.forEachIndexed { index, cue ->
             val text = cue.text.trim()
-            if (text.isEmpty()) {
-                issues += "دیالوگ ${index + 1}: ترجمه خالی است."
-                return@forEachIndexed
-            }
-            if (text.length > MAX_CUE_CHARACTERS) {
-                issues += "دیالوگ ${index + 1}: ترجمه بیش از حد بلند است."
-            }
-            if (text.indexOf(REPLACEMENT_CHARACTER) >= 0) {
-                issues += "دیالوگ ${index + 1}: ترجمه نویسهٔ خراب دارد."
-            }
-            if (persian) {
-                val persianLetters = PERSIAN_LETTER.findAll(text).count()
-                val latinLetters = LATIN_LETTER.findAll(text).count()
-                if (persianLetters == 0 && latinLetters > 0) {
-                    issues += "دیالوگ ${index + 1}: خروجی ترجمه به فارسی نیست."
-                } else if (persianLetters == 0) {
-                    issues += "دیالوگ ${index + 1}: خروجی ترجمه حروف فارسی ندارد."
-                } else if (latinLetters > persianLetters * 2) {
-                    issues += "دیالوگ ${index + 1}: خروجی ترجمه به فارسی نیست."
-                }
-            }
+            if (text.isEmpty()) return@forEachIndexed
             val durationMs = (cue.endMs - cue.startMs).coerceAtLeast(1L)
             val cps = text.length * 1_000.0 / durationMs
             if (cps > MAX_CHARACTERS_PER_SECOND) {
@@ -128,16 +198,29 @@ object TranslationQualityGuard {
             if (lines.size > MAX_LINES || lines.any { it.length > MAX_LINE_CHARACTERS }) {
                 issues += "دیالوگ ${index + 1}: چیدمان ترجمه برای نمایش خوانا نیست."
             }
-            val previous = cues.getOrNull(index - 1)
-            val previousSource = sourceCues?.getOrNull(index - 1)
-            val source = sourceCues?.getOrNull(index)
-            if (previous != null && source != null && previousSource != null &&
-                previous.text.trim() == text && previousSource.text.trim() != source.text.trim()
-            ) {
-                issues += "دیالوگ ${index + 1}: ترجمه تکراری برای متن متفاوت است."
-            }
         }
         return issues
+    }
+
+    /**
+     * True when [text] is acceptable output for a Persian target. Cues with nothing to
+     * translate (digits, punctuation, emoji) and short Latin tokens pass, so a name, a number
+     * or an acronym never fails the whole job.
+     */
+    private fun isPersianTargetSatisfied(text: String, source: SubtitleCue?): Boolean {
+        val persianLetters = PERSIAN_LETTER.findAll(text).count()
+        if (persianLetters > 0) {
+            val latinLetters = LATIN_LETTER.findAll(text).count()
+            return latinLetters <= persianLetters * LATIN_DOMINANCE_FACTOR
+        }
+        val latinLetters = LATIN_LETTER.findAll(text).count()
+        if (latinLetters == 0) return true
+        if (latinLetters < MIN_UNTRANSLATED_LATIN_LETTERS) return true
+        // Single tokens (acronyms, URLs, identifiers) are legitimately left untouched.
+        if (text.none { it.isWhitespace() }) return true
+        // A long Latin-only phrase is only suspicious when the source contained letters
+        // that should have been translated. Without a source there is nothing to compare.
+        return source?.text?.let { !ANY_LETTER.containsMatchIn(it) } ?: false
     }
 
     fun requireValid(
@@ -145,7 +228,7 @@ object TranslationQualityGuard {
         targetLanguageTag: String,
         sourceCues: List<SubtitleCue>? = null
     ) {
-        val issues = issues(cues, targetLanguageTag, sourceCues)
+        val issues = blockingIssues(cues, targetLanguageTag, sourceCues)
         if (issues.isNotEmpty()) throw IOException(issues.first())
     }
 }

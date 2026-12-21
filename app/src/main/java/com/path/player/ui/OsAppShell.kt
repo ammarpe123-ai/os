@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -155,7 +158,13 @@ internal fun OsAppShell(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val expanded = AuroraNavigationModel.layoutFor(maxWidth.value.toInt()) == AuroraNavLayout.RAIL
         if (!showChrome) {
-            OsAmbientBackground(modifier = Modifier.fillMaxSize()) {
+            // The player paints edge-to-edge and applies its own insets; every other
+            // destination here (history) must stay clear of the system bars on API 35+,
+            // where apps are edge-to-edge by default.
+            val insetModifier =
+                if (isPlayerOpen || isInPictureInPicture) Modifier
+                else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+            OsAmbientBackground(modifier = Modifier.fillMaxSize().then(insetModifier)) {
                 OsDestinationContent(
                     state = state,
                     playerUi = playerUi,
@@ -182,7 +191,7 @@ internal fun OsAppShell(
         }
 
         if (expanded) {
-            Row(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 OsNavigationRail(
                     selected = effectiveDestination,
                     experienceMode = experienceMode,

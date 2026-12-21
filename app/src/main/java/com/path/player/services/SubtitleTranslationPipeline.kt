@@ -28,6 +28,10 @@ class SubtitleTranslationPipeline(
         require(translated.size == document.cues.size) {
             "ترجمه ناقص است؛ فایل خروجی ساخته نشد."
         }
+        val untranslated = translated.count { it.untranslated }
+        require(untranslated == 0) {
+            "ترجمهٔ $untranslated دیالوگ معتبر نبود؛ فایل خروجی ساخته نشد. دوباره تلاش کن."
+        }
         val translatedDocument = document.copy(
             cues = document.cues.mapIndexed { index, cue ->
                 val result = translated[index]

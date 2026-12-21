@@ -64,7 +64,9 @@ internal object AuroraPlayerChromeModel {
         val visible = controlsVisible && !controlsLocked
         val blockedBySurface = sheetOpen || menuOpen
         return AuroraPlayerOverlay(
-            showTopBar = visible && !blockedBySurface,
+            // The top bar owns the overflow menu's anchor. Hiding it while the menu is open
+            // would dispose the popup before it can dismiss itself and strand `menuOpen`.
+            showTopBar = visible && !sheetOpen,
             showTransport = visible && !blockedBySurface,
             showTimeline = visible && !blockedBySurface && hasSmartTimeline,
             showInfo = visible && !blockedBySurface && !isFullscreen,

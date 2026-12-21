@@ -94,7 +94,6 @@ class MlKitTranslationProvider(
                         }
                     }
                 }
-                TranslationQualityGuard.requireValid(output, request.targetLanguageTag, request.cues)
                 output
             } finally {
                 translator.close()
@@ -108,13 +107,21 @@ class MlKitTranslationProvider(
     ): TranslatedCue {
         val chunks = TranslationChunker.chunks(text, MAX_CHARACTERS_PER_CUE)
         val translated = ArrayList<String>(chunks.size)
-        chunks.forEach { chunk ->
-            translated += translateChunkRecovering(cue, chunk, depth = 0)
+        try {
+            chunks.forEach { chunk ->
+                translated += translateChunkRecovering(cue, chunk, depth = 0)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A cue-level failure stays local; the caller repairs this cue only.
+            return TranslatedCue(cue.startMs, cue.endMs, cue.text, untranslated = true)
         }
         val joined = translated.joinToString(" ").trim()
-        val issue = qualityIssue(cue, joined, targetTag)
-        if (issue != null) {
-            throw IOException("ترجمهٔ دیالوگ ${cue.startMs / 1000} ثانیه معتبر نیست: $issue")
+        // One unusable cue is marked, not thrown: the caller repairs it with the source line
+        // and a warning instead of discarding every other translated cue.
+        if (qualityIssue(cue, joined, targetTag) != null || joined.isBlank()) {
+            return TranslatedCue(cue.startMs, cue.endMs, cue.text, untranslated = true)
         }
         return TranslatedCue(cue.startMs, cue.endMs, joined)
     }
@@ -125,7 +132,7 @@ class MlKitTranslationProvider(
         targetTag: String?
     ): String? {
         val tag = targetTag ?: return null
-        return TranslationQualityGuard.issues(
+        return TranslationQualityGuard.blockingIssues(
             listOf(TranslatedCue(cue.startMs, cue.endMs, text)),
             tag,
             listOf(cue)

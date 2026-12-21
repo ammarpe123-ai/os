@@ -18,11 +18,15 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.Player
@@ -187,6 +192,18 @@ internal fun PlayerScreen(
     }
     var sheet by remember { mutableStateOf(PlayerSheetKind.NONE) }
     var menuOpen by remember { mutableStateOf(false) }
+    // Back must close the transient surface the user opened, not the whole player.
+    BackHandler(enabled = sheet != PlayerSheetKind.NONE) { sheet = PlayerSheetKind.NONE }
+    BackHandler(enabled = sheet == PlayerSheetKind.NONE && menuOpen) { menuOpen = false }
+    LaunchedEffect(sheet) {
+        if (sheet != PlayerSheetKind.NONE) menuOpen = false
+    }
+    // The portrait player paints a black video behind the status bar, so light icons are
+    // required in both themes while this screen is visible.
+    DisposableEffect(Unit) {
+        com.path.player.designsystem.OsSystemBarsOverlay.enter()
+        onDispose { com.path.player.designsystem.OsSystemBarsOverlay.exit() }
+    }
     // Touch exploration and switch access need stable targets; do not auto-hide under them.
     val accessibilityEnabled = LocalContext.current
         .getSystemService(android.view.accessibility.AccessibilityManager::class.java)
@@ -332,7 +349,7 @@ internal fun PlayerScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(OsPalette.background)) {
         val landscape = maxWidth > maxHeight
         val videoHeight = if (landscape) maxHeight else maxWidth * 9f / 16f
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -366,7 +383,9 @@ internal fun PlayerScreen(
                     visible = chrome.showTopBar,
                     enter = fadeIn(),
                     exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.statusBars)
                 ) {
                     PlayerTopOverlay(
                         title = ui.displayName,
@@ -515,6 +534,7 @@ internal fun PlayerScreen(
             Box(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = if (landscape) 76.dp else 12.dp)
             ) {
                 OsErrorCard(
@@ -1132,6 +1152,7 @@ private fun PlayerSheet(
                         .fillMaxWidth()
                         .heightIn(max = 560.dp)
                         .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

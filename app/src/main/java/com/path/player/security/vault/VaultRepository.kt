@@ -261,7 +261,7 @@ class VaultRepository(
         name.trim().ifBlank { "video" }.take(MAX_NAME_LENGTH)
 
     companion object {
-        const val URI_SCHEME = "osvault"
+        const val URI_SCHEME = com.path.player.core.model.MediaIdentity.VAULT_SCHEME
         const val INDEX_FILE = "index.json"
         const val INDEX_VERSION = 1
         const val MAX_NAME_LENGTH = 200

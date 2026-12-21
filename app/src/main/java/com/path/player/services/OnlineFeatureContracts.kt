@@ -12,7 +12,17 @@ interface SubtitleProvider {
 }
 
 data class TranslationRequest(val sourceLanguageTag: String, val targetLanguageTag: String, val cues: List<SubtitleCue>)
-data class TranslatedCue(val startMs: Long, val endMs: Long, val text: String)
+/**
+ * One translated cue. [untranslated] marks a cue the provider could not translate and
+ * returned with its source text, so callers can decide between repairing or rejecting it
+ * instead of silently attaching untranslated lines.
+ */
+data class TranslatedCue(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+    val untranslated: Boolean = false
+)
 
 interface SubtitleTranslationProvider {
     suspend fun translate(request: TranslationRequest): List<TranslatedCue>

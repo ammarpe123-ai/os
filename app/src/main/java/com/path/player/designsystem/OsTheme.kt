@@ -14,6 +14,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -391,8 +394,46 @@ private val OsShapes = Shapes(
 data class OsSystemBarStyle(val colorArgb: Int, val useDarkIcons: Boolean)
 
 object OsSystemBars {
-    fun style(colors: OsColors): OsSystemBarStyle =
-        OsSystemBarStyle(colorArgb = colors.background.toArgb(), useDarkIcons = !colors.isDark)
+    /**
+     * [darkContentBehindBars] is raised by screens that paint black content edge-to-edge (the
+     * player). Light icons are then required even in light mode, where the default style would
+     * ask for dark icons on a black surface.
+     */
+    fun style(colors: OsColors, darkContentBehindBars: Boolean = false): OsSystemBarStyle =
+        if (darkContentBehindBars) {
+            OsSystemBarStyle(colorArgb = android.graphics.Color.BLACK, useDarkIcons = false)
+        } else {
+            OsSystemBarStyle(colorArgb = colors.background.toArgb(), useDarkIcons = !colors.isDark)
+        }
+}
+
+/**
+ * Process-wide flag for screens that draw dark content behind the system bars.
+ *
+ * The player is the only such screen. A counter keeps nested hosts (portrait player inside the
+ * shell, fullscreen surface) from clearing the flag while another one is still composed.
+ */
+object OsSystemBarsOverlay {
+    var darkContentBehindBars by mutableStateOf(false)
+        private set
+
+    private var hosts = 0
+
+    fun enter() {
+        hosts += 1
+        darkContentBehindBars = true
+    }
+
+    fun exit() {
+        hosts = (hosts - 1).coerceAtLeast(0)
+        darkContentBehindBars = hosts > 0
+    }
+
+    /** Test-only reset so a leaked host cannot poison later assertions. */
+    internal fun reset() {
+        hosts = 0
+        darkContentBehindBars = false
+    }
 }
 
 @Composable
@@ -485,9 +526,11 @@ fun OsTheme(
     val motion = OsMotion.resolve(appearance.reducedMotion, systemAnimatorScale)
     val view = LocalView.current
     val activityWindow = view.context.findActivity()?.window
-    DisposableEffect(activityWindow, isDark, colors.background) {
+    // Read here so a screen raising the dark-content flag recomposes this effect immediately.
+    val darkContentBehindBars = OsSystemBarsOverlay.darkContentBehindBars
+    DisposableEffect(activityWindow, isDark, colors.background, darkContentBehindBars) {
         activityWindow?.let { window ->
-            val barStyle = OsSystemBars.style(colors)
+            val barStyle = OsSystemBars.style(colors, darkContentBehindBars)
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = barStyle.useDarkIcons
             controller.isAppearanceLightNavigationBars = barStyle.useDarkIcons

@@ -67,6 +67,17 @@ class SleepTimerPolicyTest {
     }
 
     @Test
+    fun `service scheduling delay is clamped at zero`() {
+        assertEquals(60_000L, SleepTimerScheduler.delayUntil(deadlineEpochMs = 60_000L, nowEpochMs = 0L))
+        assertEquals(0L, SleepTimerScheduler.delayUntil(deadlineEpochMs = 60_000L, nowEpochMs = 90_000L))
+        // A timer that already expired while the Activity was stopped must fire immediately.
+        assertEquals(0L, SleepTimerPolicy.remainingMs(
+            SleepTimerPolicy.start(SleepTimerOption.MINUTES_5, 0L),
+            10 * 60_000L
+        )?.let { SleepTimerScheduler.delayUntil(it, 0L) })
+    }
+
+    @Test
     fun `storage values round-trip`() {
         SleepTimerOption.entries.forEach { option ->
             assertEquals(option, SleepTimerOption.fromStorage(option.storageValue))

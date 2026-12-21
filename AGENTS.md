@@ -320,3 +320,31 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `:app:lintDebug` (0 errors), `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug`.
 - Doc: `docs/OS4.5-DEVICE-FEEDBACK-POLISH-2026-12-21.md`. **NOT DEVICE-VERIFIED**; no emulator
   or physical-device QA in this environment. This is not completion of Effortless Experience 2.0.
+
+## OS 5.0 bug-fix rounds (2026-12-21, same branch)
+
+- Ledger: `docs/OS5.0-BUGFIX-LEDGER-2026-12-21.md` (five rounds: defects, root cause, fix,
+  tests, verification, residual risk). Not a bug-free claim.
+- `engine/playback/PlaybackAccessGate.kt` is the process-wide gate shared by the Activity
+  (writer) and `OsPlaybackService` (reader). `PlaybackAccessPolicy` decides which commands are
+  mutating; `OsPlaybackSessionCallback.onPlayerCommandRequest` rejects them and a player
+  listener pauses if a gated item still becomes `playWhenReady`. `COMMAND_STOP` and read-only
+  commands are always allowed. The service seeds the gate from `AppLockStore` on start.
+- Sleep timer: the deadline is armed in `OsPlaybackService` (`SleepTimerScheduler`,
+  handler + `setAndAllowWhileIdle` backup, no extra permission). The Activity only renders the
+  label and keeps a fallback pause. A late alarm still pauses; an early one re-arms.
+- Subtitle timing offset: `SubtitleAttachmentStore.applyTimingOffset` recomputes from an
+  immutable `<digest>.origin.<ext>` copy, records `originFileName` + `appliedOffsetMs`, and is
+  idempotent. Never re-apply an offset to an already shifted attachment.
+- `TranslationQualityGuard` has `blockingIssues` (correctness) and `advisoryIssues`
+  (CPS/layout). An unusable cue is returned as `TranslatedCue.untranslated = true`; the
+  transcription job repairs only those cues with the source line plus a warning. The manual
+  translation pipeline rejects any untranslated cue.
+- Vault URIs: `MediaIdentity.isVault` is true for every `osvault:` URI (well-formed or not),
+  `MediaIdentity.vaultItemId` parses ids canonically, `MediaIdentity.vaultUri(id)` builds them.
+  `VaultDataSource` rejects malformed vault URIs instead of falling through.
+- Edge-to-edge: the player insets itself (status bar for the top overlay, navigation bar for
+  content/sheet/error card). `OsSystemBarsOverlay` makes `OsTheme` use black bars with light
+  icons while the player is composed. History and the expanded rail use `safeDrawing`.
+- Device QA still pending for the session gate, sleep-timer alarm, insets and status-bar
+  polarity; `OsPlaybackSessionGateInstrumentedTest` compiles and must run on a device.

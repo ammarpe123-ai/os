@@ -113,6 +113,8 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.path.player.engine.playback.OsPlaybackService
+import com.path.player.engine.playback.PlaybackAccessGate
+import com.path.player.engine.playback.PlaybackAccessState
 import com.path.player.engine.playback.Media3PlaybackController
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.requestedOrientationFor
@@ -156,7 +158,6 @@ import com.path.player.feature.player.TrackSelectionPanel
 import com.path.player.feature.player.PlaybackSpeedPanel
 import com.path.player.os4.PlaybackEnginePolicy
 import com.path.player.security.vault.VaultItem
-import com.path.player.security.vault.VaultRepository
 import com.path.player.feature.player.PlaybackOverlayActions
 import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackUiState
@@ -212,16 +213,13 @@ import com.path.player.feature.player.SmartTimeline
 import com.path.player.feature.player.SmartTimelineBuilder
 import com.path.player.feature.player.SleepTimerOption
 import com.path.player.feature.player.SleepTimerPolicy
+import com.path.player.feature.player.SleepTimerScheduler
 import com.path.player.feature.player.SleepTimerState
 import com.path.player.feature.onboarding.OnboardingStore
 import com.path.player.services.OnlineSubtitleSearchPanel
 import com.path.player.services.OsSubtitleTranslationPanel
 import com.path.player.services.OsSpeechRecognitionPanel
-import com.path.player.subtitles.SubtitleDocumentParser
 import com.path.player.subtitles.SubtitleFormat
-import com.path.player.subtitles.SubtitleTiming
-import com.path.player.subtitles.SrtWriter
-import com.path.player.subtitles.WebVttWriter
 import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.graphics.Rect
@@ -1052,6 +1050,23 @@ private fun OsPlayerApp(
             }
         }
     }
+    // Publish the live gate state to the playback service. The service applies it to every
+    // controller, so a notification or Bluetooth command cannot resume gated media after
+    // this Activity is stopped or destroyed.
+    fun publishPlaybackGate() {
+        PlaybackAccessGate.update(
+            PlaybackAccessState(
+                vaultGateEnabled = appLock.gatesVault,
+                wholeAppGateEnabled = appLock.gatesEntireApp,
+                vaultAuthorized = !appLock.gatesVault ||
+                    (!vaultPlaybackLocked && !vaultPlaybackSuspended),
+                wholeAppAuthorized = !appLock.gatesEntireApp || !appLocked
+            )
+        )
+    }
+    LaunchedEffect(appLock, appLocked, vaultPlaybackLocked, vaultPlaybackSuspended) {
+        publishPlaybackGate()
+    }
     // A lock gate must also win over a media notification or Bluetooth resume.
     val playbackMustStayPaused = (appLocked && appLock.gatesEntireApp) ||
         (vaultPlaybackSuspended && appLock.gatesVault && isVaultMedia) ||
@@ -1093,12 +1108,16 @@ private fun OsPlayerApp(
         selectedSubtitleSource = attached?.descriptor() ?: configured?.let { subtitle ->
             SubtitleSourceResolver.resolve(subtitle.uri.lastPathSegment, subtitle.mimeType)
         }
-        subtitleOffsetMs = selectedSubtitleUri?.let { subtitleUri ->
-            subtitleDelayPreferences.getInt(
-                SubtitleDelayPreferenceKey.forPair(uriString, subtitleUri.toString()),
+        // The attachment store is authoritative for an offset it baked into its own file;
+        // the per-pair preference only covers externally configured subtitle tracks.
+        subtitleOffsetMs = when {
+            attached != null -> attached.appliedOffsetMs
+            selectedSubtitleUri != null -> subtitleDelayPreferences.getInt(
+                SubtitleDelayPreferenceKey.forPair(uriString, selectedSubtitleUri.toString()),
                 0
             )
-        } ?: 0
+            else -> 0
+        }
         pendingSubtitleAutoSelect = SubtitleVisibilityPolicy.shouldAutoSelect(
             hasSubtitle = selectedSubtitleUri != null,
             userDisabledSubtitles = trackPreferences.getBoolean(
@@ -1147,6 +1166,14 @@ private fun OsPlayerApp(
             SleepTimerPolicy.start(it, System.currentTimeMillis())
         } ?: SleepTimerState.INACTIVE
         sleepTimerClockMs = System.currentTimeMillis()
+        // The service owns the actual pause so the timer survives this Activity being
+        // stopped or destroyed while the media session keeps playing.
+        val deadline = sleepTimer.deadlineEpochMs
+        if (deadline != null) {
+            SleepTimerScheduler.arm(context, deadline)
+        } else {
+            SleepTimerScheduler.cancel(context)
+        }
     }
 
     // Drives the countdown label and pauses playback when a fixed timer expires.
@@ -1155,7 +1182,10 @@ private fun OsPlayerApp(
             val now = System.currentTimeMillis()
             sleepTimerClockMs = now
             if (SleepTimerPolicy.shouldPause(sleepTimer, now)) {
+                // The service pauses at the deadline; this pause is a belt-and-braces
+                // fallback for a session that never received the arm command.
                 dispatchPlaybackCommand(PlaybackCommand.Pause)
+                SleepTimerScheduler.cancel(context)
                 sleepTimer = SleepTimerState.INACTIVE
                 seekFeedback = "تایمر خواب: پخش متوقف شد"
                 seekFeedbackVersion++
@@ -1318,12 +1348,14 @@ private fun OsPlayerApp(
                 val attached = storedSubtitleFor(uri.toString())
                 selectedSubtitleUri = attached?.toUri()
                 selectedSubtitleSource = attached?.descriptor()
-                subtitleOffsetMs = selectedSubtitleUri?.let { subtitleUri ->
-                    subtitleDelayPreferences.getInt(
-                        SubtitleDelayPreferenceKey.forPair(uri.toString(), subtitleUri.toString()),
+                subtitleOffsetMs = when {
+                    attached != null -> attached.appliedOffsetMs
+                    selectedSubtitleUri != null -> subtitleDelayPreferences.getInt(
+                        SubtitleDelayPreferenceKey.forPair(uri.toString(), selectedSubtitleUri.toString()),
                         0
                     )
-                } ?: 0
+                    else -> 0
+                }
                 val subtitleOffPreference =
                     trackPreferences.getBoolean(trackPreferenceDisabledKey(uri.toString()), false)
                 pendingSubtitleAutoSelect = SubtitleVisibilityPolicy.shouldAutoSelect(
@@ -1443,6 +1475,9 @@ private fun OsPlayerApp(
             currentMediaPositionMs = player.currentPosition,
             isSameMedia = currentMediaUri?.let { MediaIdentity.same(it.toString(), mediaUri.toString()) } == true
         )
+        // The unlock callbacks and this call can run before the gate effect recomposes;
+        // publishing here keeps a just-authenticated vault start from being denied.
+        publishPlaybackGate()
         val vaultTarget = MediaIdentity.isVault(mediaUri.toString())
         // Vault playback never reads an unencrypted subtitle from a pending import or an
         // attachment store. A pending subtitle stays queued for the next ordinary video.
@@ -1488,12 +1523,14 @@ private fun OsPlayerApp(
         // target must leave the previous player item and UI untouched; commit happens only
         // when playback is actually accepted.
         val nextActiveMedia = ActiveMedia(mediaUri.toString(), displayNameOverride ?: mediaDisplayName(mediaUri))
-        val nextSubtitleOffsetMs = effectiveSubtitleUri?.let { effectiveUri ->
-            subtitleDelayPreferences.getInt(
-                SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), effectiveUri.toString()),
+        val nextSubtitleOffsetMs = when {
+            storedAttachment != null -> storedAttachment.appliedOffsetMs
+            effectiveSubtitleUri != null -> subtitleDelayPreferences.getInt(
+                SubtitleDelayPreferenceKey.forPair(mediaUri.toString(), effectiveSubtitleUri.toString()),
                 0
             )
-        } ?: 0
+            else -> 0
+        }
         val subtitlesPreferenceDisabled =
             trackPreferences.getBoolean(trackPreferenceDisabledKey(mediaUri.toString()), false)
         val subtitlesWereDisabled = SubtitleVisibilityPolicy.shouldDisableTrack(
@@ -1714,23 +1751,27 @@ private fun OsPlayerApp(
                         "vtt" -> SubtitleFormat.WEBVTT
                         else -> throw IllegalArgumentException("تنظیم زمان فقط برای زیرنویس‌های SRT و VTT فعال است.")
                     }
-                    val input = context.contentResolver.openInputStream(sourceUri)
-                        ?: throw IllegalStateException("فایل زیرنویس قابل خواندن نیست.")
-                    val sourceText = input.use(SubtitleSourceReader::read)
-                    val document = SubtitleDocumentParser.parse(sourceText, format)
-                    val shiftedCues = SubtitleTiming.applyOffset(document.cues, offsetMs)
-                    require(shiftedCues.isNotEmpty()) { "با این میزان جابه‌جایی، هیچ جمله‌ای در بازهٔ زمانی معتبر باقی نمی‌ماند." }
-                    val outputText = when (format) {
-                        SubtitleFormat.SRT -> SrtWriter.write(shiftedCues)
-                        SubtitleFormat.WEBVTT -> WebVttWriter.write(shiftedCues, document.headerBlocks)
+                    // The store keeps the immutable pre-offset text, so the slider value is
+                    // always absolute. Only an external source that was never attached needs
+                    // to be read here as the first origin.
+                    val stored = subtitleAttachments.load(mediaUri.toString())
+                    val isStoredCurrent = stored != null &&
+                        MediaIdentity.same(stored.toUri().toString(), sourceUri.toString())
+                    val fallbackBytes = if (isStoredCurrent) {
+                        null
+                    } else {
+                        context.contentResolver.openInputStream(sourceUri)
+                            ?.use(SubtitleSourceReader::readBytes)
+                            ?: throw IllegalStateException("فایل زیرنویس قابل خواندن نیست.")
                     }
-                    val extension = if (format == SubtitleFormat.WEBVTT) "vtt" else "srt"
-                    subtitleAttachments.saveBytes(
+                    subtitleAttachments.applyTimingOffset(
                         mediaUri = mediaUri.toString(),
-                        bytes = outputText.toByteArray(Charsets.UTF_8),
-                        extension = extension,
-                        mimeType = if (format == SubtitleFormat.WEBVTT) "text/vtt" else "application/x-subrip",
-                        format = format,
+                        offsetMs = offsetMs,
+                        fallbackBytes = fallbackBytes,
+                        fallbackExtension = sourceDescriptor?.extension
+                            ?: sourceUri.lastPathSegment?.substringAfterLast('.', "").orEmpty(),
+                        fallbackMimeType = sourceDescriptor?.media3MimeType ?: "application/x-subrip",
+                        fallbackFormat = format,
                         displayName = "زیرنویس با هماهنگی زمان"
                     )
                 }
@@ -2878,7 +2919,7 @@ private fun OsPlayerApp(
                     isPlayerOpen = true
                     isFullscreen = true
                     startPlayback(
-                        mediaUri = Uri.parse("${VaultRepository.URI_SCHEME}://${item.id}"),
+                        mediaUri = Uri.parse(MediaIdentity.vaultUri(item.id)),
                         subtitleUri = null,
                         description = "گنجینهٔ خصوصی • رمزگشایی در حافظه",
                         displayNameOverride = item.displayName,
