@@ -417,3 +417,30 @@ The vault-playback-lock documentation sat above the sleep-timer saver. Moved to
   callers were updated in the same round.
 - This document does **not** claim the app is bug-free. It records what was found, fixed and
   verified within five rounds, and what remains unverified.
+
+---
+
+## Final verification (after round 5)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| JVM unit tests | `:app:testDebugUnitTest` (clean build) | BUILD SUCCESSFUL — 1199 tests, 0 failures, 0 errors, 0 skipped |
+| Lint | `:app:lintDebug` | BUILD SUCCESSFUL — 0 errors, 93 warnings, 14 hints |
+| Instrumentation compile | `:app:compileDebugAndroidTestKotlin` | BUILD SUCCESSFUL (not executed: no emulator/`/dev/kvm`) |
+| Debug APK | `:app:assembleDebug` | BUILD SUCCESSFUL |
+| Whitespace/secret hygiene | `git diff --check` | clean |
+
+CI on GitHub Actions for the round-5 commit (`18535c7`) completed **success** for the exact
+head SHA. The `os-player-4.1.0-apks` artifact contains:
+
+- `app-debug.apk` — SHA-256 `fcc74a1f320ed551b998f82e089810babe413a6d99b4c9d5040c7d9eceb93441`
+  (matches `apk-metadata.txt`), debug-signed.
+- `app-release-unsigned.apk` — SHA-256
+  `1324d5b5c06a4b4da8a6ffb1a90ce0768ff3e9657b8fc0d55d7584e4fe17fa79`, unsigned.
+- `package=com.path.player`, `versionCode=9`, `versionName=4.1.0`, `minSdk=26`, `targetSdk=36`.
+
+The locally built debug APK has a different hash (`da9bc6f6…`) because debug builds are not
+byte-reproducible across environments; the CI artifact is the authoritative one for the SHA.
+
+Pull request #11 stayed **open, draft, unmerged** throughout all five rounds. No release, tag,
+merge, base-branch change or signing/release-setting change was made.
