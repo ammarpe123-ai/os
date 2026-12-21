@@ -203,7 +203,7 @@ internal fun OsSettingRow(
         horizontalArrangement = Arrangement.spacedBy(11.dp)
     ) {
         Box(
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(OsPalette.surfaceRaised),
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(OsPalette.accentContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(19.dp))
@@ -249,9 +249,9 @@ internal fun <T> OsSegmentedControl(
                         onClick = { onSelect(option) },
                         role = Role.RadioButton
                     ),
-                color = if (isSelected) OsPalette.surfaceElevated else Color.Transparent,
+                color = if (isSelected) OsPalette.accentContainer else Color.Transparent,
                 shape = MaterialTheme.shapes.small,
-                border = if (isSelected) BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.55f)) else null
+                border = if (isSelected) BorderStroke(1.dp, OsPalette.accent.copy(alpha = 0.70f)) else null
             ) {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
@@ -259,7 +259,7 @@ internal fun <T> OsSegmentedControl(
                 ) {
                     Text(
                         label(option),
-                        color = if (isSelected) OsPalette.accent else OsPalette.textSecondary,
+                        color = if (isSelected) OsPalette.textPrimary else OsPalette.textSecondary,
                         style = MaterialTheme.typography.labelLarge,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
@@ -288,7 +288,7 @@ internal fun OsFilterChip(
                 role = Role.Tab
             ),
         shape = CircleShape,
-        color = if (selected) Color.Transparent else OsPalette.surfaceRaised,
+        color = if (selected) Color.Transparent else OsPalette.surfaceElevated,
         border = BorderStroke(1.dp, if (selected) OsPalette.accent else OsPalette.border)
     ) {
         Box(

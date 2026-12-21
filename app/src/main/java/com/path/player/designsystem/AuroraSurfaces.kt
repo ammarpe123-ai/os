@@ -145,8 +145,10 @@ fun OsSpatialSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalOsColors.current
-    val top = if (colors.isDark) lerp(color, Color.White, 0.045f) else color
-    val border = borderColor.copy(alpha = (borderColor.alpha * depth.borderAlpha).coerceIn(0f, 1f))
+    val top = if (colors.isDark) lerp(color, Color.White, 0.05f) else color
+    val bottom = if (colors.isDark) color else lerp(color, colors.background, 0.035f)
+    val borderAlpha = if (colors.isDark) depth.borderAlpha else depth.borderAlpha.coerceAtLeast(0.60f)
+    val border = borderColor.copy(alpha = (borderColor.alpha * borderAlpha).coerceIn(0f, 1f))
     val highlight = colors.edgeHighlight.copy(alpha = colors.edgeHighlight.alpha * depth.highlightAlpha)
     val sheenIntensity = when (depth) {
         OsDepth.SUNKEN, OsDepth.BASE -> 0f
@@ -163,8 +165,8 @@ fun OsSpatialSurface(
                         elevation = depth.elevationDp.dp,
                         shape = shape,
                         clip = false,
-                        ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.16f),
-                        spotColor = colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
+                        ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.10f),
+                        spotColor = colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.07f)
                     )
                 } else {
                     Modifier
@@ -199,17 +201,29 @@ fun OsGlassPanel(
 ) {
     val colors = LocalOsColors.current
     val base = colors.glassSurface.copy(
-        alpha = if (colors.isDark) OsGlass.SURFACE_ALPHA else 0.92f
+        alpha = if (colors.isDark) OsGlass.SURFACE_ALPHA else 0.94f
     )
     val highlight = colors.edgeHighlight.copy(alpha = OsGlass.HIGHLIGHT_ALPHA)
+    val lift = if (colors.isDark) {
+        Modifier
+    } else {
+        Modifier.shadow(
+            elevation = 8.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = 0.10f),
+            spotColor = colors.accent.copy(alpha = 0.08f)
+        )
+    }
     Box(
         modifier = modifier
+            .then(lift)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(lerp(base, Color.White, 0.03f), base)))
             .border(
                 BorderStroke(
                     1.dp,
-                    colors.glassBorder.copy(alpha = if (colors.isDark) OsGlass.BORDER_ALPHA else 0.14f)
+                    colors.glassBorder.copy(alpha = if (colors.isDark) OsGlass.BORDER_ALPHA else 0.18f)
                 ),
                 shape
             )

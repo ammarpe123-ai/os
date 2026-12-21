@@ -35,7 +35,7 @@ internal class OsGesturePlayerView(
 
     var isInteractionLocked: Boolean = false
 
-    /** A confirmed blank-area tap; Compose uses it to toggle its own control overlay. */
+    /** A confirmed blank-area tap; Compose uses it to reveal its own control overlay. */
     var onSurfaceTap: (() -> Unit)? = null
 
     private enum class VerticalGesture { BRIGHTNESS, VOLUME }
@@ -72,7 +72,9 @@ internal class OsGesturePlayerView(
 
             override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
                 if (isInteractionLocked) return false
-                onSurfaceTap?.invoke()
+                // Confirmed taps only: the double-tap window keeps a seek gesture from
+                // revealing controls under the second finger and firing a control.
+                performClick()
                 return true
             }
 
@@ -164,6 +166,9 @@ internal class OsGesturePlayerView(
         super.onDetachedFromWindow()
     }
 
+    // performClick() runs from GestureDetector.onSingleTapConfirmed, after the double-tap
+    // window, so lint cannot trace the accessibility click path from this method.
+    @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -179,7 +184,11 @@ internal class OsGesturePlayerView(
                     )
                 }
                 gestureDetector.onTouchEvent(event)
-                return super.onTouchEvent(event)
+                // PlayerView is not clickable when its native controller is disabled, so
+                // super.onTouchEvent returns false for DOWN. Consuming here is what keeps
+                // the gesture alive: without it Android never delivers MOVE/UP and the tap
+                // detector can never reveal the Compose overlay.
+                return true
             }
 
             MotionEvent.ACTION_MOVE -> {
@@ -198,7 +207,7 @@ internal class OsGesturePlayerView(
                     return true
                 }
                 gestureDetector.onTouchEvent(event)
-                return super.onTouchEvent(event)
+                return true
             }
 
             MotionEvent.ACTION_UP -> {
@@ -209,19 +218,24 @@ internal class OsGesturePlayerView(
                     return true
                 }
                 gestureDetector.onTouchEvent(event)
-                performClick()
-                return super.onTouchEvent(event)
+                return true
             }
 
             MotionEvent.ACTION_CANCEL -> {
                 horizontalSeek.cancel()
                 gestureDetector.onTouchEvent(event)
-                return super.onTouchEvent(event)
+                return true
             }
         }
         gestureDetector.onTouchEvent(event)
-        return super.onTouchEvent(event)
+        return true
     }
 
-    override fun performClick(): Boolean = super.performClick()
+    override fun performClick(): Boolean {
+        val handled = super.performClick()
+        if (isInteractionLocked) return handled
+        val tap = onSurfaceTap ?: return handled
+        tap.invoke()
+        return true
+    }
 }

@@ -2571,6 +2571,7 @@ private fun OsPlayerApp(
             gestureMode = playerBehavior.gestureMode,
             oneHandMode = playerBehavior.oneHandMode,
             autoHideControls = playerBehavior.autoHideControls,
+            autoHideDelayMs = playerBehavior.autoHideDelaySeconds * 1_000L,
             keepScreenOn = playerBehavior.keepScreenOn,
             pipAvailable = !isVaultMedia && !appLock.gatesEntireApp && !appLocked,
             smartTimeline = smartTimeline

@@ -88,6 +88,8 @@ internal data class PlayerUiState(
         com.path.player.feature.player.OsGestureMode.ALL,
     val oneHandMode: Boolean = false,
     val autoHideControls: Boolean = true,
+    val autoHideDelayMs: Long =
+        com.path.player.feature.player.PlayerControlsVisibility.DEFAULT_AUTO_HIDE_DELAY_MS,
     val keepScreenOn: Boolean = true,
     /** Vault playback is never eligible for PiP because the window bypasses the lock gate. */
     val pipAvailable: Boolean = true,

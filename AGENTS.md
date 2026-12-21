@@ -289,3 +289,34 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   progress panel drops its duplicate play-pause in the overlay (`showPlayPause`), and the
   portrait top overlay gains a direct fullscreen button. Tests: `PlayerQuickControlsTest`.
 - Doc: `docs/OS4.4-EFFORTLESS-EXPERIENCE-2.0.md`. Device/emulator QA still pending.
+
+## OS 4.5 — device-feedback polish (2026-12-21)
+
+- Increment on the OS 4.1 branch for three real-device reports. No version, package, schema,
+  permission, dependency, engine or network change. PR #11 stays draft/open/unmerged.
+- Player controls: `OsGesturePlayerView` now consumes its own touch stream while forwarding to
+  the existing `GestureDetector`. The previous `super.onTouchEvent` returned false on DOWN
+  because Media3 `PlayerView` is non-clickable with `useController=false`, so the detector
+  never saw UP and `onSingleTapConfirmed` never revealed the Compose overlay. Confirmed taps go
+  through `performClick()` and `onSurfaceTap`; locked controls/sheets consume the tap.
+- `feature/player/PlayerControlsVisibility.kt` owns `PlayerControlsState`; a valid surface tap
+  always reveals, every interaction increments `interactionNonce` to restart the timer, and
+  auto-hide is suppressed while paused, locked, under a sheet/menu, with accessibility enabled,
+  or while not resumed. Default timeout is 7 s; `PlayerBehaviorPreferences.autoHideDelaySeconds`
+  persists 4/7/10 s (`auto_hide_seconds`) and is exposed in Settings.
+- Theme: `OsTheme.kt` has a deliberately tuned light palette and `OsSystemBars` (background
+  color + icon polarity for both themes; API 29+ nav contrast scrim disabled). `OsTokens.kt`
+  depth elevations are 2/4/10 dp; `AuroraSurfaces.kt` adds light-only surface gradients,
+  borders, shadows and glass lift; shared setting/switch/segmented/chip components use
+  `accentContainer`/`textPrimary` for readable selected states. `OsPaletteTest` covers
+  system bars and muted/accent-container contrast.
+- Subtitles: `SubtitleAppearance` defaults are 10 % bottom inset, 62 % background, bold and
+  outline; new persisted edge-style (outline/shadow/none) and bold controls. Pure
+  `SubtitleStyleSpec` is tested; `PlayerView.applySubtitleAppearance` remains the single
+  renderer path for embedded and external SRT/WebVTT/ASS/SSA tracks. Track selection, timing
+  and sync are untouched; user appearance overrides embedded ASS/SSA styling.
+- Tests: `PlayerControlsVisibilityTest`, `PlayerBehaviorPreferencesTest`,
+  `SubtitleStyleSpecTest`, `OsPaletteTest`. Verification: `:app:testDebugUnitTest`,
+  `:app:lintDebug` (0 errors), `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug`.
+- Doc: `docs/OS4.5-DEVICE-FEEDBACK-POLISH-2026-12-21.md`. **NOT DEVICE-VERIFIED**; no emulator
+  or physical-device QA in this environment. This is not completion of Effortless Experience 2.0.

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
@@ -73,6 +74,7 @@ import com.path.player.BuildConfig
 import com.path.player.DeviceCodecInventoryPanel
 import com.path.player.PlaybackRecoveryEvent
 import com.path.player.SubtitleAppearance
+import com.path.player.SubtitleEdgeStyle
 import com.path.player.SubtitleTextColor
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsAccent
@@ -765,6 +767,23 @@ internal fun SubtitleAppearanceSettings(
                 )
             }
         }
+        Text("سبک خوانایی", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            SubtitleEdgeStyle.entries.forEach { edge ->
+                OsFilterChip(
+                    text = edge.label,
+                    selected = appearance.edgeStyle == edge,
+                    onClick = { onChange(appearance.copy(edgeStyle = edge)) }
+                )
+            }
+        }
+        OsSwitchRow(
+            icon = Icons.Outlined.FormatBold,
+            title = "نوشتهٔ ضخیم",
+            subtitle = "وزن بیشتر برای خوانایی روی تصویر روشن",
+            checked = appearance.bold,
+            onCheckedChange = { onChange(appearance.copy(bold = it)) }
+        )
         Text("شفافیت پس‌زمینه: ${(appearance.backgroundOpacity * 100).toInt()}٪", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
         Slider(
             value = appearance.backgroundOpacity,
@@ -778,7 +797,8 @@ internal fun SubtitleAppearanceSettings(
             valueRange = 0.02f..0.20f
         )
         Text(
-            "این تنظیمات روی زیرنویس‌های تعبیه‌شده و فایل‌های SRT/VTT اعمال می‌شود.",
+            "ظاهر انتخابی روی زیرنویس‌های SRT، WebVTT و ASS/SSA اعمال می‌شود. " +
+                "انتخاب ترک، زمان‌بندی و هم‌زمانی تغییر نمی‌کند.",
             color = OsPalette.textMuted,
             style = MaterialTheme.typography.bodySmall
         )
@@ -895,6 +915,27 @@ private fun PlayerBehaviorCard(
                 )
             }
         )
+        if (behavior.autoHideControls) {
+            Text(
+                "مدت نمایش کنترل‌ها پس از آخرین لمس",
+                color = OsPalette.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                PlayerBehaviorPreferences.autoHideDelayOptionsSeconds.forEach { seconds ->
+                    OsFilterChip(
+                        text = "${OsNumbers.count(seconds)} ثانیه",
+                        selected = behavior.autoHideDelaySeconds == seconds,
+                        onClick = { onBehaviorChange(behavior.copy(autoHideDelaySeconds = seconds)) }
+                    )
+                }
+            }
+            Text(
+                "هر لمس دکمه یا سطح ویدیو، این زمان را از نو شروع می‌کند.",
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         OsSettingRow(
             icon = Icons.Outlined.Settings,
             title = "روشن ماندن صفحه هنگام پخش",

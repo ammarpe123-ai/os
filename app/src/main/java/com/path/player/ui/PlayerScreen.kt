@@ -72,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,6 +85,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import com.path.player.AudioStudioPanel
@@ -104,6 +107,7 @@ import com.path.player.feature.player.ScreenOnPolicy
 import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.PlaybackSpeedPanel
+import com.path.player.feature.player.PlayerControlsState
 import com.path.player.feature.player.PlayerControlsVisibility
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.PlayerQuickAction
@@ -187,37 +191,53 @@ internal fun PlayerScreen(
     val accessibilityEnabled = LocalContext.current
         .getSystemService(android.view.accessibility.AccessibilityManager::class.java)
         ?.isEnabled == true
-    var controlsVisible by remember { mutableStateOf(true) }
-    var interactionNonce by remember { mutableStateOf(0) }
+    var controls by remember { mutableStateOf(PlayerControlsState.INITIAL) }
+    val controlsVisible = controls.visible
     fun markInteraction() {
-        interactionNonce++
-        controlsVisible = true
+        controls = PlayerControlsVisibility.onInteraction(controls)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var lifecycleResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            lifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(ui.mediaUri) { controlsVisible = true }
-    LaunchedEffect(ui.isFullscreen) { controlsVisible = true }
-    LaunchedEffect(ui.playback.isPlaying) { if (!ui.playback.isPlaying) controlsVisible = true }
-    LaunchedEffect(sheet) { if (sheet != PlayerSheetKind.NONE) controlsVisible = true }
+    LaunchedEffect(ui.mediaUri, ui.isFullscreen, pipMode) {
+        controls = PlayerControlsVisibility.reveal(controls)
+    }
+    LaunchedEffect(ui.playback.isPlaying) {
+        if (!ui.playback.isPlaying) controls = PlayerControlsVisibility.reveal(controls)
+    }
+    LaunchedEffect(sheet) {
+        if (sheet != PlayerSheetKind.NONE) controls = PlayerControlsVisibility.reveal(controls)
+    }
     LaunchedEffect(
-        controlsVisible, ui.playback.isPlaying, ui.autoHideControls, sheet, menuOpen,
-        ui.controlsLocked, interactionNonce, accessibilityEnabled
+        controls, ui.playback.isPlaying, ui.autoHideControls, ui.autoHideDelayMs, sheet, menuOpen,
+        ui.controlsLocked, accessibilityEnabled, lifecycleResumed
     ) {
         if (PlayerControlsVisibility.shouldAutoHide(
-                controlsVisible = controlsVisible,
+                controlsVisible = controls.visible,
                 autoHideControls = ui.autoHideControls,
                 controlsLocked = ui.controlsLocked,
                 isPlaying = ui.playback.isPlaying,
                 sheetOpen = sheet != PlayerSheetKind.NONE,
                 menuOpen = menuOpen,
-                accessibilityEnabled = accessibilityEnabled
+                accessibilityEnabled = accessibilityEnabled,
+                lifecycleResumed = lifecycleResumed
             )
         ) {
-            kotlinx.coroutines.delay(4_000L)
-            controlsVisible = false
+            kotlinx.coroutines.delay(PlayerControlsVisibility.autoHideDelayMs(ui.autoHideDelayMs))
+            controls = PlayerControlsVisibility.afterTimeout(controls)
         }
     }
     val showOverlay = PlayerControlsVisibility.showOverlay(
-        controlsVisible = controlsVisible,
+        state = controls,
         controlsLocked = ui.controlsLocked
     )
     val chrome = AuroraPlayerChromeModel.overlay(
@@ -274,20 +294,24 @@ internal fun PlayerScreen(
             player = player,
             ui = ui,
             showOverlay = showOverlay,
-            onToggleControls = {
-                controlsVisible = PlayerControlsVisibility.afterBlankTap(controlsVisible)
+            onSurfaceTap = {
+                controls = PlayerControlsVisibility.onSurfaceTap(
+                    state = controls,
+                    controlsLocked = ui.controlsLocked,
+                    sheetOpen = sheet != PlayerSheetKind.NONE
+                )
             },
             onInteraction = ::markInteraction,
             onOpenTools = {
-                controlsVisible = true
+                markInteraction()
                 sheet = PlayerSheetKind.TOOLS
             },
             onOpenSpeed = {
-                controlsVisible = true
+                markInteraction()
                 sheet = PlayerSheetKind.SPEED
             },
             onOpenSubtitles = {
-                controlsVisible = true
+                markInteraction()
                 sheet = PlayerSheetKind.SUBTITLES
             },
             onTogglePlay = onTogglePlay,
@@ -320,7 +344,11 @@ internal fun PlayerScreen(
                     ui = ui,
                     onSeekGesture = onSeekGesture,
                     onSurfaceTap = {
-                        controlsVisible = PlayerControlsVisibility.afterBlankTap(controlsVisible)
+                        controls = PlayerControlsVisibility.onSurfaceTap(
+                            state = controls,
+                            controlsLocked = ui.controlsLocked,
+                            sheetOpen = sheet != PlayerSheetKind.NONE
+                        )
                     },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -390,11 +418,11 @@ internal fun PlayerScreen(
                             onRewind = { markInteraction(); onSeekBy(-ui.seekStepMs) },
                             onForward = { markInteraction(); onSeekBy(ui.seekStepMs) },
                             onSpeedClick = {
-                                controlsVisible = true
+                                markInteraction()
                                 sheet = PlayerSheetKind.SPEED
                             },
                             onSubtitleClick = {
-                                controlsVisible = true
+                                markInteraction()
                                 sheet = PlayerSheetKind.SUBTITLES
                             }
                         )
@@ -403,7 +431,7 @@ internal fun PlayerScreen(
                 if (chrome.showTools) {
                     PlayerToolsChevron(
                         onClick = {
-                            controlsVisible = true
+                            markInteraction()
                             sheet = PlayerSheetKind.TOOLS
                         },
                         modifier = Modifier
@@ -1274,7 +1302,7 @@ private fun FullscreenPlayer(
     player: Player,
     ui: PlayerUiState,
     showOverlay: Boolean,
-    onToggleControls: () -> Unit,
+    onSurfaceTap: () -> Unit,
     onInteraction: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenSpeed: () -> Unit,
@@ -1295,7 +1323,7 @@ private fun FullscreenPlayer(
             player = player,
             ui = ui,
             onSeekGesture = onSeekGesture,
-            onSurfaceTap = onToggleControls,
+            onSurfaceTap = onSurfaceTap,
             modifier = Modifier.fillMaxSize()
         )
         if (ui.seekFeedback != null) {

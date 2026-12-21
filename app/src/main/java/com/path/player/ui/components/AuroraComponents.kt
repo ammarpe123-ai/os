@@ -361,7 +361,7 @@ internal fun OsSwitchRow(
         horizontalArrangement = Arrangement.spacedBy(11.dp)
     ) {
         Box(
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(OsPalette.surfaceRaised),
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(OsPalette.accentContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -615,7 +615,7 @@ internal fun OsSelectableRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 title,
-                color = if (selected) OsPalette.accent else OsPalette.textPrimary,
+                color = OsPalette.textPrimary,
                 style = MaterialTheme.typography.titleSmall
             )
             if (subtitle != null) {
