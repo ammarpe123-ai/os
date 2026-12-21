@@ -76,9 +76,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
@@ -103,6 +106,12 @@ import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.PlaybackSpeedPanel
 import com.path.player.feature.player.PlayerControlsVisibility
 import com.path.player.feature.player.PlayerOrientationMode
+import com.path.player.feature.player.PlayerQuickAction
+import com.path.player.feature.player.PlayerQuickControlPlan
+import com.path.player.feature.player.PlayerQuickControls
+import com.path.player.feature.player.PlayerQuickControlsInput
+import com.path.player.feature.player.PlayerTouchTarget
+import com.path.player.feature.player.OsPlayerControlScale
 import com.path.player.feature.player.SleepTimerOption
 import com.path.player.feature.player.TrackOption
 import com.path.player.feature.player.TrackSelectionPanel
@@ -219,6 +228,9 @@ internal fun PlayerScreen(
         menuOpen = menuOpen,
         hasSmartTimeline = !ui.smartTimeline.isEmpty
     )
+    val effectiveControlScale =
+        if (ui.oneHandMode) OsPlayerControlScale.LARGE else ui.controlScale
+    val quickControls = quickControlsFor(ui)
 
     if (pipMode) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
@@ -269,6 +281,14 @@ internal fun PlayerScreen(
             onOpenTools = {
                 controlsVisible = true
                 sheet = PlayerSheetKind.TOOLS
+            },
+            onOpenSpeed = {
+                controlsVisible = true
+                sheet = PlayerSheetKind.SPEED
+            },
+            onOpenSubtitles = {
+                controlsVisible = true
+                sheet = PlayerSheetKind.SUBTITLES
             },
             onTogglePlay = onTogglePlay,
             onSeek = onSeek,
@@ -359,17 +379,24 @@ internal fun PlayerScreen(
                             isBuffering = ui.playback.isBuffering,
                             onSeek = { markInteraction(); onSeek(it) },
                             onTogglePlayback = { markInteraction(); onTogglePlay() },
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            showPlayPause = false
                         )
-                        PlayerControlRow(
-                            seekStepMs = ui.seekStepMs,
-                            controlScale = if (ui.oneHandMode) {
-                                com.path.player.feature.player.OsPlayerControlScale.LARGE
-                            } else {
-                                ui.controlScale
-                            },
+                        PlayerQuickControlRow(
+                            controls = quickControls,
+                            isPlaying = ui.playback.isPlaying,
+                            controlScale = effectiveControlScale,
+                            onPlayPause = { markInteraction(); onTogglePlay() },
                             onRewind = { markInteraction(); onSeekBy(-ui.seekStepMs) },
-                            onForward = { markInteraction(); onSeekBy(ui.seekStepMs) }
+                            onForward = { markInteraction(); onSeekBy(ui.seekStepMs) },
+                            onSpeedClick = {
+                                controlsVisible = true
+                                sheet = PlayerSheetKind.SPEED
+                            },
+                            onSubtitleClick = {
+                                controlsVisible = true
+                                sheet = PlayerSheetKind.SUBTITLES
+                            }
                         )
                     }
                 }
@@ -792,9 +819,12 @@ private fun PlayerTopOverlay(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xAA11111A))
-                    .clickable(onClick = onOpenSleepTimer)
+                    .clickable(role = Role.Button, onClick = onOpenSleepTimer)
                     .heightIn(min = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                     .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .semantics {
+                        contentDescription = "تایمر خواب فعال؛ $sleepTimerLabel. تغییر تایمر خواب"
+                    }
             )
         }
         IconButton(onClick = onToggleFavorite, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
@@ -802,6 +832,13 @@ private fun PlayerTopOverlay(
                 if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                 contentDescription = if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
                 tint = if (isFavorite) OsPalette.accent else Color.White
+            )
+        }
+        IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
+            Icon(
+                Icons.Filled.Fullscreen,
+                contentDescription = "ورود به تمام صفحه",
+                tint = Color.White
             )
         }
         Box {
@@ -839,27 +876,155 @@ private fun PlayerTopOverlay(
     }
 }
 
+/** Single source of the quick-control plan shared by portrait and fullscreen overlays. */
+private fun quickControlsFor(ui: PlayerUiState): PlayerQuickControlPlan =
+    PlayerQuickControls.plan(
+        PlayerQuickControlsInput(
+            hasMedia = ui.hasMedia,
+            isPlaying = ui.playback.isPlaying,
+            isSeekable = ui.playback.durationMs > 0L,
+            speed = ui.speed,
+            subtitleActive = ui.subtitleUri != null || ui.subtitleTracks.any { it.selected },
+            seekStepMs = ui.seekStepMs
+        )
+    )
+
+/**
+ * The overlay's frequent actions: a centred rewind / play-pause / forward cluster flanked by a
+ * speed chip and a subtitle chip. Play/pause is the largest target so it is reachable one-handed.
+ */
 @Composable
-private fun PlayerControlRow(
-    seekStepMs: Long,
-    controlScale: com.path.player.feature.player.OsPlayerControlScale,
+private fun PlayerQuickControlRow(
+    controls: PlayerQuickControlPlan,
+    isPlaying: Boolean,
+    controlScale: OsPlayerControlScale,
+    onPlayPause: () -> Unit,
     onRewind: () -> Unit,
-    onForward: () -> Unit
+    onForward: () -> Unit,
+    onSpeedClick: () -> Unit,
+    onSubtitleClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val targetSize = (OsLayoutMetrics.MIN_TOUCH_TARGET_DP * controlScale.factor).dp
-    val seekLabel = OsBidiText.isolateLtr((seekStepMs / 1000L).toString())
+    val controlSize = PlayerTouchTarget.controlHeightDp(controlScale).dp
+    val primarySize = PlayerTouchTarget.primaryHeightDp(controlScale).dp
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onRewind, modifier = Modifier.weight(1f).height(targetSize)) {
-            Icon(Icons.Outlined.FastRewind, contentDescription = "عقب رفتن $seekLabel ثانیه", tint = Color.White)
+        PlayerQuickChip(
+            text = controls.speed.label,
+            description = controls.speed.contentDescription,
+            active = controls.speed.active,
+            enabled = controls.speed.enabled,
+            minHeight = controlSize,
+            onClick = onSpeedClick
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PlayerTransportButton(
+                action = controls.rewind,
+                size = controlSize,
+                icon = Icons.Outlined.FastRewind,
+                primary = false,
+                onClick = onRewind
+            )
+            PlayerTransportButton(
+                action = controls.playPause,
+                size = primarySize,
+                icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                primary = true,
+                onClick = onPlayPause
+            )
+            PlayerTransportButton(
+                action = controls.forward,
+                size = controlSize,
+                icon = Icons.Outlined.FastForward,
+                primary = false,
+                onClick = onForward
+            )
         }
-        IconButton(onClick = onForward, modifier = Modifier.weight(1f).height(targetSize)) {
-            Icon(Icons.Outlined.FastForward, contentDescription = "جلو رفتن $seekLabel ثانیه", tint = Color.White)
+        PlayerQuickChip(
+            text = controls.subtitle.label,
+            description = controls.subtitle.contentDescription,
+            active = controls.subtitle.active,
+            enabled = controls.subtitle.enabled,
+            minHeight = controlSize,
+            onClick = onSubtitleClick
+        )
+    }
+}
+
+@Composable
+private fun PlayerTransportButton(
+    action: PlayerQuickAction,
+    size: Dp,
+    icon: ImageVector,
+    primary: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(enabled = action.enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                if (!action.enabled) disabled()
+                contentDescription = action.contentDescription
+            },
+        shape = CircleShape,
+        color = if (primary) OsPalette.accent.copy(alpha = 0.22f) else Color.Transparent
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (action.enabled) Color.White else Color.White.copy(alpha = 0.38f),
+                modifier = Modifier.size(if (primary) 30.dp else 24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerQuickChip(
+    text: String,
+    description: String,
+    active: Boolean,
+    enabled: Boolean,
+    minHeight: Dp,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .heightIn(min = minHeight)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                if (!enabled) disabled()
+                contentDescription = description
+            },
+        shape = RoundedCornerShape(12.dp),
+        color = if (active) OsPalette.accent.copy(alpha = 0.28f) else OsPalette.scrim,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (active) OsPalette.accent else OsPalette.accent.copy(alpha = 0.4f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text,
+                color = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1112,6 +1277,8 @@ private fun FullscreenPlayer(
     onToggleControls: () -> Unit,
     onInteraction: () -> Unit,
     onOpenTools: () -> Unit,
+    onOpenSpeed: () -> Unit,
+    onOpenSubtitles: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -1208,13 +1375,18 @@ private fun FullscreenPlayer(
                     isBuffering = ui.playback.isBuffering,
                     onSeek = { onInteraction(); onSeek(it) },
                     onTogglePlayback = { onInteraction(); onTogglePlay() },
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    showPlayPause = false
                 )
-                PlayerControlRow(
-                    seekStepMs = ui.seekStepMs,
+                PlayerQuickControlRow(
+                    controls = quickControlsFor(ui),
+                    isPlaying = ui.playback.isPlaying,
                     controlScale = ui.controlScale,
+                    onPlayPause = { onInteraction(); onTogglePlay() },
                     onRewind = { onInteraction(); onSeekBy(-ui.seekStepMs) },
-                    onForward = { onInteraction(); onSeekBy(ui.seekStepMs) }
+                    onForward = { onInteraction(); onSeekBy(ui.seekStepMs) },
+                    onSpeedClick = onOpenSpeed,
+                    onSubtitleClick = onOpenSubtitles
                 )
             }
         }

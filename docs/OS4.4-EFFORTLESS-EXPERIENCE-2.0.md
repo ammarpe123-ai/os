@@ -121,3 +121,82 @@ export GRADLE_USER_HOME=/workspace/tools/gradle-home
 - No emulator or device is available in this environment. Verification is compilation, JVM
   unit tests, lint, `assembleDebug` and androidTest compilation. Visual/RTL, TalkBack and
   one-hand ergonomics still need device QA.
+
+---
+
+# Increment 2 — Player effortless controls (2026-12-21)
+
+Second increment of Effortless Experience 2.0. Presentation only: no package, version, schema,
+permission, dependency or engine change. Playback behaviour, gestures, lock, fullscreen, PiP,
+track selection, saved preferences and data are unchanged. The transient overlay still appears
+only on tap and auto-hides as before, so the player stays video-first.
+
+## Source-grounded friction
+
+- The portrait/fullscreen overlay transport was only rewind / forward; **play-pause lived inside
+  the progress panel** on the far edge, small and away from the seek controls.
+- **Speed** and **subtitle/audio track** management were reachable only through the tools
+  chevron → sheet, so the two most common non-seek actions were buried.
+- **Fullscreen** was only in the overflow menu.
+- Transport buttons used `IconButton` rows with weak, inconsistent semantics and no explicit
+  minimum touch target that survives a compact control scale.
+
+## Changes
+
+- `feature/player/PlayerQuickControls.kt` (new, pure): `PlayerQuickControls.plan(...)` decides
+  enablement, truthful `contentDescription`, and `active` highlight for play-pause, rewind,
+  forward, speed and subtitle. `PlayerTouchTarget` keeps the tappable height at or above
+  `OsLayoutMetrics.MIN_TOUCH_TARGET_DP` regardless of `OsPlayerControlScale`, and makes the
+  primary play-pause target larger than the side controls. Persian digits and the Persian
+  decimal separator are used for the speed label and its spoken description.
+- `ui/PlayerScreen.kt`:
+  - One `PlayerQuickControlRow` shared by the portrait and fullscreen overlays: a centred
+    rewind / play-pause / forward cluster (play-pause largest) flanked by a speed chip and a
+    subtitle chip. Chips open the existing speed / subtitle sheets; nothing is inert.
+  - The progress panel no longer duplicates play-pause in the overlay (`showPlayPause = false`)
+    so there is one authoritative control; sheets keep their own play-pause.
+  - Portrait top overlay gains a direct fullscreen button (the menu entry remains).
+  - Controls are single merged semantics nodes with state-aware labels ("توقف موقت"/"پخش",
+    "زیرنویس روشن/خاموش؛ مدیریت زیرنویس", "سرعت پخش …؛ تغییر سرعت") and are announced disabled
+    when unavailable. The sleep-timer chip also announces its remaining time.
+  - Chips use `heightIn(min = …)` so larger font scales grow them instead of clipping.
+- `feature/player/PlaybackProgressPanel.kt`: new `showPlayPause` parameter (default `true`).
+
+## Tests
+
+- `feature/player/PlayerQuickControlsTest.kt` (new, 13 cases): play-pause state/announcement and
+  enablement, seek enablement and step-in-description, transport order, speed label digits and
+  default-active logic, subtitle on/off state, media requirement, touch-target floor across all
+  control scales, and primary-target ≥ side-target.
+
+## Verification (2026-12-21)
+
+```bash
+export JAVA_HOME=/workspace/jdk17
+export ANDROID_HOME=/workspace/android-sdk
+export GRADLE_USER_HOME=/workspace/gradle-home
+./gradlew --no-daemon test testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+- BUILD SUCCESSFUL. `:app:testDebugUnitTest` 1,153 tests (0 failures), `:app:testReleaseUnitTest`
+  1,153, module `test` 35 — 2,341 executions, 0 failures. Includes the new 13.
+- `:app:lintDebug`: 0 errors, 93 warnings + 15 hints (all pre-existing). The only hit in a touched
+  file is the pre-existing `AutoboxingStateCreation` hint at `PlayerScreen.kt:191`, unrelated to
+  this change.
+- `:app:assembleDebug`: `app/build/outputs/apk/debug/app-debug.apk`, 179,172,370 bytes, SHA-256
+  `27f27ed8ee2712eb0bef92a03d78305ae275fa34946de9dbb652693478e8aae8`, debug-signed
+  (`CN=Android Debug`), `com.path.player` versionCode 9 / 4.1.0, minSdk 26, targetSdk 36 —
+  identity unchanged.
+- `:app:assembleDebugAndroidTest`: compiles (not executed; no device/emulator).
+- `git diff --check`: clean.
+
+The CI-delivered APK from run 50795119468 (PR #11 head `fff0f32`, the first increment) is a
+separate, immutable artifact and is **not** replaced or re-described by this local build.
+
+## Known limitations
+
+- NOT DEVICE-VERIFIED: no emulator or device is available here. The new cluster's spacing, RTL
+  mirroring, TalkBack focus order and one-hand reach still need device QA.
+- The overlay still reveals only the frequent actions; audio-track, subtitle-style, orientation,
+  speed presets and sleep timer remain in the existing tools/speed/subtitle sheets and overflow,
+  which is intentional progressive disclosure, not removal.

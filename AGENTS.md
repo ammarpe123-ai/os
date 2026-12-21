@@ -282,4 +282,10 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   skip). Step list and `os_onboarding` persistence are unchanged; replay stays in Settings.
 - Tests: `EffortlessHomeModelTest`, `AuroraSettingsModelTest` (disclosure),
   `OnboardingModelTest` (home plan), `AuroraPlayerChromeModelTest` (subtitle hint).
+- Increment 2 (player): `feature/player/PlayerQuickControls.kt` is the pure plan for the
+  overlay's frequent actions (rewind / play-pause / forward + speed and subtitle chips) and
+  `PlayerTouchTarget` keeps tappable height ≥ `MIN_TOUCH_TARGET_DP` across control scales.
+  `ui/PlayerScreen.kt` renders one shared quick-control row in portrait and fullscreen; the
+  progress panel drops its duplicate play-pause in the overlay (`showPlayPause`), and the
+  portrait top overlay gains a direct fullscreen button. Tests: `PlayerQuickControlsTest`.
 - Doc: `docs/OS4.4-EFFORTLESS-EXPERIENCE-2.0.md`. Device/emulator QA still pending.
