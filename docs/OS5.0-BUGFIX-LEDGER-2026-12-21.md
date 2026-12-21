@@ -295,3 +295,61 @@ so an armed gate cannot keep audio running.
   by another activity covering the app is still treated as backgrounding, which is correct.
 - The `ACTION_PAUSE` path is exercised by the service on a device; only compilation is verified
   here.
+
+---
+
+## Round 4
+
+Round 4 audited the translation pipeline, subtitle writers, plugin/sync crypto, vault chunk
+format and library persistence.
+
+### Confirmed defects and fixes
+
+**S. One untranslatable cue discarded a whole manually translated file.**
+Root cause: `SubtitleTranslationPipeline.translate` required `untranslated == 0`, so the manual
+"translate this file" tool threw away every valid cue when a single line was rejected, while
+the one-tap flow already degraded per cue.
+Fix: the pipeline now returns `SubtitleTranslationOutcome(text, untranslatedCues)`. Rejected
+cues keep their source line (timeline preserved) and the panel shows
+«ترجمهٔ N دیالوگ معتبر نبود؛ متن اصلی برای آن‌ها نگه داشته شد». A *fully* failed translation is
+still refused, so a file is never presented as translated when nothing was translated.
+Tests: `oneUntranslatableCueKeepsEveryOtherCueAndTheTimeline` (timing, kept cues, no
+"translated" text for the rejected cue) and `aFullyFailedTranslationIsRefused`.
+
+**T. A cue containing a blank line corrupted the exported SRT/VTT.**
+Root cause: `SrtWriter`/`WebVttWriter` validated cue ranges, ordering and line length but wrote
+the text verbatim. In SRT/VTT a blank line terminates a cue, so `"خط اول\n\nخط دوم"` split the
+file and shifted every later cue. Translation output (ML Kit, and especially a remote server
+provider) is untrusted input that can contain one.
+Fix: new pure `SubtitleCueTextExport.sanitize` normalises CRLF/CR and drops blank lines before
+validation and writing. Blank lines carry no subtitle content, so nothing readable is lost.
+Tests: `writerDropsBlankLinesInsideCueTextSoLaterCuesStayIntact` (reparses to exactly two cues
+with the expected text) and `webVttWriterAlsoDropsBlankLinesInsideCueText`.
+
+### Audited and found sound (no change)
+
+- `PluginSignature` / `PluginRegistry`: signature checked against a trusted key before install
+  and again on every load; a broken signature drops the record.
+- `SecureChannel`: random 96-bit IV per frame, authenticated monotonic counter, replay and
+  version rejection, tag failure surfaced as `SecurityException`.
+- `VaultCrypto`: per-chunk AAD binds file id + chunk index, nonce = base nonce XOR index.
+- `StudioStore`: transcript file names are SHA-256 of the full URI (no collision), vault URIs
+  rejected on read and write, atomic writes.
+
+### Verification (round 4)
+
+- `:app:testDebugUnitTest` — BUILD SUCCESSFUL, 1198 tests, 0 failures, 0 errors, 0 skipped.
+- `:app:lintDebug` — BUILD SUCCESSFUL, 0 errors, 93 warnings, 14 hints.
+- `:app:compileDebugAndroidTestKotlin` — BUILD SUCCESSFUL.
+- `:app:assembleDebug` — BUILD SUCCESSFUL; `app-debug.apk` rebuilt after the round-4 edits
+  (SHA-256 `7ce7f276c7ac9e3b65c624782283c3a04a95969312357650fb487caead2a54bd`).
+- `git diff --check` — clean.
+
+### Residual risk (round 4)
+
+- `SubtitleTranslationOutcome` changes an internal API; the only caller is the manual panel and
+  it was updated together with its tests.
+- Sanitising export text changes bytes for cues that contained blank lines. No display-visible
+  content is removed, but a user who deliberately exported blank lines will no longer get them.
+- The remote translation server path is still a user-supplied endpoint; it stays bounded to
+  512 KiB per response and 256 KiB per request.

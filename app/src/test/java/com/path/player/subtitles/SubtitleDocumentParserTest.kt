@@ -154,6 +154,28 @@ class SubtitleDocumentParserTest {
         }.isFailure)
     }
 
+    @Test fun writerDropsBlankLinesInsideCueTextSoLaterCuesStayIntact() {
+        val cues = listOf(
+            SubtitleCue(1_000L, 2_000L, "خط اول\r\n\nخط دوم"),
+            SubtitleCue(3_000L, 4_000L, "بعدی")
+        )
+        val written = SrtWriter.write(cues)
+        assertTrue(written.contains("خط اول\nخط دوم"))
+        assertTrue(!written.contains("\n\n\n"))
+        val reparsed = SubtitleDocumentParser.parse(written, SubtitleFormat.SRT)
+        assertEquals(2, reparsed.cues.size)
+        assertEquals("خط اول\nخط دوم", reparsed.cues[0].text)
+        assertEquals("بعدی", reparsed.cues[1].text)
+    }
+
+    @Test fun webVttWriterAlsoDropsBlankLinesInsideCueText() {
+        val written = WebVttWriter.write(listOf(SubtitleCue(1_000L, 2_000L, "یک\n\nدو")))
+        assertTrue(written.contains("یک\nدو"))
+        val reparsed = SubtitleDocumentParser.parse(written, SubtitleFormat.WEBVTT)
+        assertEquals(1, reparsed.cues.size)
+        assertEquals("یک\nدو", reparsed.cues[0].text)
+    }
+
     @Test fun writerRejectsOutOfOrderCues() {
         val cues = listOf(SubtitleCue(2000L, 3000L, "second"), SubtitleCue(1000L, 1500L, "first"))
         assertTrue(runCatching { SrtWriter.write(cues) }.isFailure)

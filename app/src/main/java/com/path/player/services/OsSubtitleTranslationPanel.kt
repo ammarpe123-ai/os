@@ -43,6 +43,12 @@ import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsSpatialSurface
 
 
+private data class TranslatedFile(
+    val name: String,
+    val bytes: ByteArray,
+    val untranslatedCues: Int
+)
+
 @Composable
 fun OsSubtitleTranslationPanel(
     sourceUri: Uri?,
@@ -56,7 +62,7 @@ fun OsSubtitleTranslationPanel(
     var targetLanguage by remember { mutableStateOf("fa") }
     var isTranslating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var translated by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    var translated by remember { mutableStateOf<TranslatedFile?>(null) }
     val scope = rememberCoroutineScope()
 
     OsSpatialSurface(
@@ -162,7 +168,11 @@ fun OsSubtitleTranslationPanel(
                                 val output = pipeline.translate(sourceText, format, sourceLanguage, targetLanguage)
                                 val suffix = if (format == SubtitleFormat.WEBVTT) "vtt" else "srt"
                                 val stem = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(80) ?: "subtitle"
-                                "${stem}-${targetLanguage.trim()}.$suffix" to output.toByteArray(Charsets.UTF_8)
+                                TranslatedFile(
+                                    name = "${stem}-${targetLanguage.trim()}.$suffix",
+                                    bytes = output.text.toByteArray(Charsets.UTF_8),
+                                    untranslatedCues = output.untranslatedCues
+                                )
                             }
                             translated = result
                         } catch (cancelled: CancellationException) {
@@ -187,8 +197,15 @@ fun OsSubtitleTranslationPanel(
             error?.let { Text(it, color = OsPalette.error, fontSize = 11.sp) }
             translated?.let { result ->
                 Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = OsPalette.success, fontSize = 11.sp)
+                if (result.untranslatedCues > 0) {
+                    Text(
+                        "ترجمهٔ ${result.untranslatedCues} دیالوگ معتبر نبود؛ متن اصلی برای آن‌ها نگه داشته شد.",
+                        color = OsPalette.warning,
+                        fontSize = 11.sp
+                    )
+                }
                 Button(
-                    onClick = { onSave(result.first, result.second) },
+                    onClick = { onSave(result.name, result.bytes) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = OsPalette.surfaceRaised)
                 ) { Text("ذخیرهٔ زیرنویس ترجمه‌شده", color = OsPalette.textPrimary) }

@@ -134,6 +134,23 @@ object SubtitleTiming {
         }
 }
 
+/**
+ * A blank line terminates an SRT/VTT cue, so cue text that contains one would split the file
+ * and shift every later cue. Blank lines carry no subtitle content, so export drops them and
+ * normalises the line endings instead of refusing the whole file.
+ */
+object SubtitleCueTextExport {
+    fun sanitize(text: String): String = text
+        .replace("\r\n", "\n")
+        .replace('\r', '\n')
+        .lineSequence()
+        .filter { it.isNotBlank() }
+        .joinToString("\n") { it.trimEnd() }
+}
+
+private fun exportableCues(cues: List<SubtitleCue>): List<SubtitleCue> =
+    cues.map { cue -> cue.copy(text = SubtitleCueTextExport.sanitize(cue.text)) }
+
 private fun validateSubtitleCuesForExport(cues: List<SubtitleCue>) {
     require(cues.size <= SubtitleDocumentLimits.MAX_CUES) { "Subtitle document contains too many cues." }
     require(cues.zipWithNext().all { (first, second) -> first.startMs <= second.startMs }) {
@@ -153,11 +170,12 @@ private fun validateSubtitleCuesForExport(cues: List<SubtitleCue>) {
 
 object WebVttWriter {
     fun write(cues: List<SubtitleCue>, headerBlocks: List<String> = emptyList()): String {
-        validateSubtitleCuesForExport(cues)
+        val safeCues = exportableCues(cues)
+        validateSubtitleCuesForExport(safeCues)
         return buildString {
             append("WEBVTT\n\n")
             headerBlocks.forEach { append(it).append("\n\n") }
-            cues.forEach { cue ->
+            safeCues.forEach { cue ->
                 cue.identifier?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }
                 append(format(cue.startMs)).append(" --> ").append(format(cue.endMs))
                 cue.settings?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
@@ -178,10 +196,11 @@ object WebVttWriter {
 
 object SrtWriter {
     fun write(cues: List<SubtitleCue>): String {
-        validateSubtitleCuesForExport(cues)
-        return cues.mapIndexed { index, cue ->
+        val safeCues = exportableCues(cues)
+        validateSubtitleCuesForExport(safeCues)
+        return safeCues.mapIndexed { index, cue ->
             "${index + 1}\n${format(cue.startMs)} --> ${format(cue.endMs)}\n${cue.text}"
-        }.joinToString("\n\n", postfix = if (cues.isEmpty()) "" else "\n")
+        }.joinToString("\n\n", postfix = if (safeCues.isEmpty()) "" else "\n")
     }
 
     private fun format(value: Long): String {
