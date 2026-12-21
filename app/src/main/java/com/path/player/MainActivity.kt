@@ -273,6 +273,21 @@ private val AppLockedStateSaver = listSaver<Boolean, Any>(
  * Vault playback lock survives rotation but not process death: a restored process must
  * re-authenticate before a vault item can be reopened or resumed.
  */
+/**
+ * A sleep timer is wall-clock state, so it must survive rotation and a restored process.
+ * The service keeps its own deadline; this saver keeps the label and the option in sync.
+ */
+private val SleepTimerStateSaver = listSaver<SleepTimerState, Any>(
+    save = { state ->
+        listOf(state.option?.storageValue ?: "", state.deadlineEpochMs ?: -1L)
+    },
+    restore = { saved ->
+        val option = SleepTimerOption.fromStorage(saved.getOrNull(0) as? String)
+            ?: return@listSaver SleepTimerState.INACTIVE
+        SleepTimerState(option = option, deadlineEpochMs = (saved.getOrNull(1) as? Long)?.takeIf { it > 0L })
+    }
+)
+
 private val VaultLockedStateSaver = listSaver<Boolean, Any>(
     save = { listOf(it, ProcessSession.id) },
     restore = { saved ->
@@ -690,7 +705,9 @@ private fun OsPlayerApp(
     var playbackProfile by remember {
         mutableStateOf(PlaybackProfile.fromStorage(playerPreferences.getString("playback_profile", null)))
     }
-    var sleepTimer by remember { mutableStateOf(SleepTimerState.INACTIVE) }
+    var sleepTimer by rememberSaveable(stateSaver = SleepTimerStateSaver) {
+        mutableStateOf(SleepTimerState.INACTIVE)
+    }
     var sleepTimerClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
     SideEffect {
@@ -1166,13 +1183,23 @@ private fun OsPlayerApp(
             SleepTimerPolicy.start(it, System.currentTimeMillis())
         } ?: SleepTimerState.INACTIVE
         sleepTimerClockMs = System.currentTimeMillis()
-        // The service owns the actual pause so the timer survives this Activity being
-        // stopped or destroyed while the media session keeps playing.
+    }
+
+    // The service owns the actual pause so the timer survives this Activity being stopped or
+    // destroyed. Re-arming on every state change also covers a restored rotation/process.
+    // Nothing is sent before the first timer exists, so app start never wakes the service.
+    var sleepTimerArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(sleepTimer) {
         val deadline = sleepTimer.deadlineEpochMs
-        if (deadline != null) {
-            SleepTimerScheduler.arm(context, deadline)
-        } else {
-            SleepTimerScheduler.cancel(context)
+        when {
+            deadline != null -> {
+                sleepTimerArmed = true
+                SleepTimerScheduler.arm(context, deadline)
+            }
+            sleepTimerArmed -> {
+                sleepTimerArmed = false
+                SleepTimerScheduler.cancel(context)
+            }
         }
     }
 

@@ -54,10 +54,23 @@ class OsPlaybackService : MediaSessionService() {
     private val playbackGateListener: Player.Listener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (!playWhenReady) return
-            if (PlaybackAccessGate.isMediaBlocked(currentMediaUri())) {
-                mainHandler.post { playbackEngine?.player?.pause() }
-            }
+            if (PlaybackAccessGate.isMediaBlocked(currentMediaUri())) pauseForGate()
         }
+
+        // An automatic queue transition into gated media sends no controller command, so
+        // the command gate cannot see it. Check the media that actually started playing.
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val uri = mediaItem?.localConfiguration?.uri?.toString() ?: mediaItem?.mediaId
+            if (PlaybackAccessGate.isMediaBlocked(uri)) pauseForGate()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying && PlaybackAccessGate.isMediaBlocked(currentMediaUri())) pauseForGate()
+        }
+    }
+
+    private fun pauseForGate() {
+        mainHandler.post { playbackEngine?.player?.pause() }
     }
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {

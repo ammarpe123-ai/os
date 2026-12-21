@@ -150,6 +150,9 @@ class SubtitleAttachmentStore(
                 return@synchronized null
             }
             val fallbackFile = safeAttachmentFile(fallback.fileName) ?: return@synchronized null
+            // The recovered file is a version snapshot, not a derivative of the origin, so
+            // the recorded offset no longer describes it. Keeping it would make the UI claim
+            // an offset the file does not have.
             val recovered = record.copy(
                 fileName = fallback.fileName,
                 mimeType = fallback.mimeType,
@@ -157,7 +160,8 @@ class SubtitleAttachmentStore(
                 displayName = fallback.displayName,
                 updatedAtMs = fallback.updatedAtMs,
                 languageTag = fallback.languageTag,
-                versions = record.versions.filterNot { it.id == fallback.id }
+                versions = record.versions.filterNot { it.id == fallback.id },
+                appliedOffsetMs = 0
             )
             if (!index.save(records + (key to recovered))) return@synchronized null
             return@synchronized AttachedSubtitle(
@@ -378,11 +382,21 @@ class SubtitleAttachmentStore(
         val originBytes: ByteArray
         val originExtension: String
         val format: SubtitleFormat
+        // A new external source replaces the previous origin. Reusing it would silently
+        // rewrite the new file with the old file's text.
+        val keepStoredOrigin: Boolean
         when {
+            fallbackBytes != null -> {
+                originBytes = fallbackBytes
+                originExtension = fallbackExtension
+                format = fallbackFormat
+                keepStoredOrigin = false
+            }
             originFile != null && originFile.isFile && originFile.length() > 0L -> {
                 originBytes = originFile.readBytes()
                 originExtension = originFile.extension
                 format = record.format ?: fallbackFormat
+                keepStoredOrigin = true
             }
             // No origin yet (older index, or the origin file vanished): the current file is
             // the best available base. Any offset already baked into it becomes part of it.
@@ -390,12 +404,14 @@ class SubtitleAttachmentStore(
                 originBytes = currentFile.readBytes()
                 originExtension = currentFile.extension
                 format = record.format ?: fallbackFormat
+                keepStoredOrigin = false
             }
             else -> {
                 originBytes = fallbackBytes
                     ?: throw IllegalStateException("متن اصلی زیرنویس برای اعمال زمان در دسترس نیست.")
                 originExtension = fallbackExtension
                 format = fallbackFormat
+                keepStoredOrigin = false
             }
         }
         require(originBytes.isNotEmpty()) { "Subtitle file is empty." }
@@ -413,7 +429,7 @@ class SubtitleAttachmentStore(
             SubtitleFormat.WEBVTT -> WebVttWriter.write(shifted, document.headerBlocks)
         }
         val extension = extensionFor(format)
-        val existingOrigin = record?.originFileName
+        val existingOrigin = record?.originFileName?.takeIf { keepStoredOrigin }
         var createdOrigin: File? = null
         val originFileName = existingOrigin ?: run {
             attachmentsDirectory.mkdirs()
@@ -571,7 +587,14 @@ class SubtitleAttachmentStore(
 
     private fun uniqueOriginFile(mediaUri: String, extension: String): String {
         val safeExtension = extension.lowercase().removePrefix(".").ifBlank { "srt" }
-        return "${digest(mediaUri)}.origin.$safeExtension"
+        val base = "${digest(mediaUri)}.origin"
+        var stamp = System.nanoTime()
+        var candidate = File(attachmentsDirectory, "$base-$stamp.$safeExtension")
+        while (candidate.exists()) {
+            stamp += 1
+            candidate = File(attachmentsDirectory, "$base-$stamp.$safeExtension")
+        }
+        return candidate.name
     }
 
     private fun copyDurable(source: File, target: File) {

@@ -34,6 +34,9 @@ class OsPlayerEngine(context: Context) {
         )
         .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
         .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
+        // Local media only. Holding a wake lock while playing keeps screen-off audio
+        // running and lets the sleep timer fire on time instead of after a deep sleep.
+        .setWakeMode(C.WAKE_MODE_LOCAL)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)

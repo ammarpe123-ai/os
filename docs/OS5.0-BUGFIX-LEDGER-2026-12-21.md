@@ -146,3 +146,92 @@ open sheet first, then the overflow menu.
   documented rather than hidden.
 - `AlarmManager.setAndAllowWhileIdle` may fire late under Doze; the handler covers an awake
   device and the deadline comparison prevents early pauses.
+
+---
+
+## Round 2
+
+Round 2 re-audited the round-1 changes and their neighbours. Every defect below was
+reproduced against the round-1 code before it was changed.
+
+### Confirmed defects and fixes
+
+**H. A different external subtitle was silently overwritten with the previous one.**
+Root cause: `applyTimingOffset` reused the stored origin whenever one existed. The origin is
+created for the *first* offset source only, so offsetting a second, different external file
+(B) applied the offset to the text of the first file (A) and saved A's text as B.
+Fix: a non-null `fallbackBytes` (the caller's "this selection is not the current attachment")
+always becomes the new base and a new origin; the previous origin is deleted after the index
+commit. `uniqueOriginFile` now stamps the name so a replacement never reuses a name that an
+older record still points at. Regression test: `a different external source replaces the
+stored origin` asserts B's text wins, A's text does not leak in, the times are absolute and a
+later offset is still measured from B.
+
+**I. A recovered attachment claimed an offset it did not have.**
+Root cause: when the current file was missing and the store fell back to a version snapshot,
+the record kept `appliedOffsetMs` while the returned `AttachedSubtitle` reported 0, so the
+slider lied and the next apply stacked an offset onto an already-shifted file.
+Fix: the recovery record resets `appliedOffsetMs` to 0. Covered indirectly by the store tests
+plus the codec test below.
+
+**J. The attachment index could not be trusted to keep the new fields.**
+Risk: `originFileName` and `appliedOffsetMs` are new; a codec that drops them on save would
+silently turn every offset into a cumulative one after a restart.
+Verification: added `offsetOriginRoundTripsAndOlderIndexesStillLoad` (round trip plus an
+older index without the fields) and `unsafeOriginFileNameIsDroppedOnDecode`
+(`../../databases/x.srt` is rejected on decode while the numeric offset is kept).
+
+**K. Back in picture-in-picture could be swallowed by a stale sheet state.**
+Root cause: the round-1 `BackHandler`s were installed before the PiP early return, so a sheet
+that was open when the app entered PiP kept consuming Back in a window that has no sheets.
+Fix: both handlers (and the sheet/menu coupling effect) are declared below the PiP return.
+
+**L. Landscape video was inset by the navigation bar.**
+Root cause: the round-1 `navigationBarsPadding()` was applied to the whole player column in
+both orientations, so a landscape player lost a strip of video to the gesture bar.
+Fix: portrait keeps the navigation-bar inset; landscape stays full-bleed and relies on its own
+overlay insets.
+
+**M. The sleep timer did not survive rotation and woke the playback service at app start.**
+Root cause: `sleepTimer` was plain `remember` state, so a rotation cleared the label while the
+service kept the deadline and paused playback with no visible timer. A first attempt to
+re-arm from a `LaunchedEffect` also sent a cancel to the service on every app start, creating
+the playback engine and a MediaSession for nothing.
+Fix: `SleepTimerStateSaver` (`rememberSaveable`) keeps the option and the wall-clock deadline
+across rotation and process restore, and a single `LaunchedEffect(sleepTimer)` arms or cancels
+the service. The effect only talks to the service after a timer has been armed in this screen,
+so a normal launch never starts the playback service.
+
+**N. Screen-off playback had no wake lock.**
+Root cause: `WAKE_LOCK` was declared in the manifest but `ExoPlayer` never had a wake mode, so
+background audio could stall when the device slept, which also delayed the sleep timer.
+Fix: `setWakeMode(C.WAKE_MODE_LOCAL)` on the engine (all media is local: `content://`,
+`file://`, `osvault://`).
+
+**O. An automatic queue transition into gated media bypassed the command gate.**
+Root cause: `PlaybackAccessGate` is enforced in `onPlayerCommandRequest` and in
+`onPlayWhenReadyChanged`. A queue that moves from a normal item to a gated item sends no
+command and does not change `playWhenReady`, so the gate never saw it.
+Fix: the service listener also checks `onMediaItemTransition` and `onIsPlayingChanged` and
+pauses through the same posted `pause()` path.
+
+### Verification (round 2)
+
+- `:app:compileDebugKotlin` — BUILD SUCCESSFUL.
+- `:app:testDebugUnitTest --rerun-tasks` — BUILD SUCCESSFUL, 1193 tests, 0 failures,
+  0 errors, 0 skipped (1190 after round 1 + 3 new).
+- `:app:lintDebug` — BUILD SUCCESSFUL, 0 errors, 93 warnings, 14 hints.
+- `:app:assembleDebug` — BUILD SUCCESSFUL; `app-debug.apk` rebuilt after the round-2 edits
+  (SHA-256 `21f5c33eeadaf1131e45693d8c89d6c67d38480ff647b15dc53f5728c29b883d`).
+- `:app:compileDebugAndroidTestKotlin` — BUILD SUCCESSFUL.
+- `git diff --check` — clean.
+
+### Residual risk (round 2)
+
+- The origin/origin-name change is backward compatible (older indexes load with
+  `originFileName = null`), but an attachment saved by round 1 with an origin shared by two
+  different sources cannot be repaired automatically; the next offset apply rebuilds it from
+  the file the user picks.
+- `C.WAKE_MODE_LOCAL` is device-verifiable only: confirm that screen-off audio keeps playing
+  and that the sleep timer pauses at the deadline.
+- The transition/isPlaying gate is device-only for the same reason as round 1.

@@ -236,6 +236,35 @@ class SubtitleAttachmentStoreTest {
     }
 
     @Test
+    fun `a different external source replaces the stored origin`() {
+        val index = MemoryIndex()
+        val store = seedOffsetSource(index)
+        store.applyTimingOffset(offsetMedia, 2_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        val otherSource = """
+            1
+            00:00:30,000 --> 00:00:31,000
+            خط تازه
+        """.trimIndent() + "\n"
+
+        val shifted = store.applyTimingOffset(
+            mediaUri = offsetMedia,
+            offsetMs = 1_000L,
+            fallbackBytes = otherSource.toByteArray(Charsets.UTF_8),
+            fallbackExtension = "srt",
+            fallbackMimeType = "application/x-subrip",
+            fallbackFormat = SubtitleFormat.SRT
+        )
+        val text = shifted.file.readText()
+        assertTrue("the new source text must win", text.contains("خط تازه"))
+        assertFalse("the previous source must not leak in", text.contains("خط اول"))
+        assertEquals(listOf(31_000L to 32_000L), parseSrtTimes(text))
+
+        // The replacement origin is now the absolute base for later offsets.
+        val again = store.applyTimingOffset(offsetMedia, 0L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        assertEquals(listOf(30_000L to 31_000L), parseSrtTimes(again.file.readText()))
+    }
+
+    @Test
     fun `clear removes the origin file`() {
         val index = MemoryIndex()
         val store = seedOffsetSource(index)

@@ -192,9 +192,6 @@ internal fun PlayerScreen(
     }
     var sheet by remember { mutableStateOf(PlayerSheetKind.NONE) }
     var menuOpen by remember { mutableStateOf(false) }
-    // Back must close the transient surface the user opened, not the whole player.
-    BackHandler(enabled = sheet != PlayerSheetKind.NONE) { sheet = PlayerSheetKind.NONE }
-    BackHandler(enabled = sheet == PlayerSheetKind.NONE && menuOpen) { menuOpen = false }
     LaunchedEffect(sheet) {
         if (sheet != PlayerSheetKind.NONE) menuOpen = false
     }
@@ -280,6 +277,10 @@ internal fun PlayerScreen(
         }
         return
     }
+    // Back must close the transient surface the user opened, not the whole player. PiP has
+    // no surfaces, so the handlers stay below the PiP early return.
+    BackHandler(enabled = sheet != PlayerSheetKind.NONE) { sheet = PlayerSheetKind.NONE }
+    BackHandler(enabled = sheet == PlayerSheetKind.NONE && menuOpen) { menuOpen = false }
 
     val sheetHost: @Composable () -> Unit = {
         PlayerSheetHost(
@@ -349,7 +350,11 @@ internal fun PlayerScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(OsPalette.background)) {
         val landscape = maxWidth > maxHeight
         val videoHeight = if (landscape) maxHeight else maxWidth * 9f / 16f
-        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        // Portrait keeps its controls clear of the gesture bar. Landscape video stays
+        // full-bleed; its overlays apply their own insets.
+        val contentModifier =
+            if (landscape) Modifier.fillMaxSize() else Modifier.fillMaxSize().navigationBarsPadding()
+        Column(contentModifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
