@@ -1,6 +1,7 @@
 package com.path.player.subtitles
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubtitleQualityFixerTest {
@@ -115,5 +116,22 @@ class SubtitleQualityFixerTest {
         assertEquals(0, result.resolved)
         assertEquals(0, result.unresolved)
         assertEquals(cues, result.cues)
+    }
+
+    @Test
+    fun `shifting a start never reorders cues past the next one`() {
+        // P must be trimmed but is too short; C can only be fixed by shifting its start to
+        // P.end. Doing so would move C past N, so the repair must leave the pair unresolved
+        // and keep the list ordered and writable.
+        val cues = listOf(
+            SubtitleCue(0, 1_000, "P"),
+            SubtitleCue(100, 2_500, "C"),
+            SubtitleCue(200, 2_600, "N")
+        )
+        val result = SubtitleQualityFixer.resolveOverlaps(cues)
+        assertEquals(listOf(0L, 100L, 200L), result.cues.map { it.startMs })
+        assertTrue(result.cues.zipWithNext().all { (a, b) -> a.startMs <= b.startMs })
+        // SrtWriter rejects unordered cues, so this must not throw.
+        SrtWriter.write(result.cues)
     }
 }
