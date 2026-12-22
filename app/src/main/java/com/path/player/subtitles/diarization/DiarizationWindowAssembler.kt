@@ -50,7 +50,7 @@ class DiarizationWindowAssembler(
      */
     fun pushPcm16(samples: ShortArray, count: Int, bufferStartMs: Long): Boolean {
         require(count in 0..samples.size)
-        if (count == 0) return windows.size < maxWindows
+        if (count == 0) return windowCapNotReached()
         var offset = 0
         while (offset < count) {
             if (windows.size >= maxWindows) {
@@ -79,7 +79,18 @@ class DiarizationWindowAssembler(
                 windowStartMs = -1L
             }
         }
-        return windows.size < maxWindows
+        // Reaching the cap means the caller must stop decoding. Mark it as truncation here too:
+        // the exact-boundary case used to return false without flagging, so the service stopped
+        // early while still reporting a complete analysis.
+        return windowCapNotReached()
+    }
+
+    private fun windowCapNotReached(): Boolean {
+        if (windows.size >= maxWindows) {
+            truncated = true
+            return false
+        }
+        return true
     }
 
     /** Flushes a long-enough trailing window. A very short tail is discarded, not guessed. */

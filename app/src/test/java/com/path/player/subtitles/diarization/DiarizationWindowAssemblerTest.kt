@@ -105,4 +105,18 @@ class DiarizationWindowAssemblerTest {
         assertEquals(2, assembler.windowCount)
         assertTrue(assembler.truncated)
     }
+
+    @Test
+    fun `hitting the window cap exactly still reports truncation`() {
+        val assembler = DiarizationWindowAssembler(
+            windowSamples = 1_000,
+            sampleRateHz = 16_000,
+            maxWindows = 2
+        )
+        val more = assembler.pushPcm16(samples(2_000), 2_000, bufferStartMs = 0L)
+
+        assertFalse(more)
+        assertEquals(2, assembler.windowCount)
+        assertTrue(assembler.truncated)
+    }
 }

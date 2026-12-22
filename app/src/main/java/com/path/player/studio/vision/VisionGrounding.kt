@@ -136,9 +136,11 @@ object VisionGrounding {
                 when {
                     text == keyword -> score += 2.0 * confidenceFactor
                     keyword in tokens -> score += 1.5 * confidenceFactor
-                    // Allow a short Persian plural/derivational suffix, but not arbitrary prefixes.
+                    // Allow a short Persian plural/derivational suffix, but not arbitrary prefixes:
+                    // the label may extend the keyword ("ماشینها" → "ماشین"), never the reverse
+                    // ("scar" must not match "car").
                     keyword.length >= 3 &&
-                        (text.startsWith(keyword) || text.endsWith(keyword)) &&
+                        text.startsWith(keyword) &&
                         text.length - keyword.length <= 2 -> score += 0.75 * confidenceFactor
                 }
             }

@@ -257,6 +257,59 @@ class ModelInstallTest {
         }
     }
 
+    // ---- bounded download copy ----
+
+    @Test
+    fun `bounded copy stops at the byte ceiling instead of filling storage`() {
+        val body = ByteArray(100_000) { 1 }
+        val output = java.io.ByteArrayOutputStream()
+        assertThrows(IOException::class.java) {
+            copyBoundedDownload(
+                input = java.io.ByteArrayInputStream(body),
+                output = output,
+                initialBytes = 0L,
+                maxBytes = 10_000L,
+                shouldCancel = { false },
+                onProgress = {}
+            )
+        }
+        assertTrue(output.size() <= 10_000)
+    }
+
+    @Test
+    fun `bounded copy completes within the ceiling and reports the final size`() {
+        val body = ByteArray(4_096) { 2 }
+        val output = java.io.ByteArrayOutputStream()
+        var last = -1L
+        val written = copyBoundedDownload(
+            input = java.io.ByteArrayInputStream(body),
+            output = output,
+            initialBytes = 0L,
+            maxBytes = 10_000L,
+            shouldCancel = { false },
+            onProgress = { last = it }
+        )
+        assertEquals(4_096L, written)
+        assertEquals(4_096L, last)
+        assertEquals(4_096, output.size())
+    }
+
+    @Test
+    fun `bounded copy honours cancellation`() {
+        val output = java.io.ByteArrayOutputStream()
+        assertThrows(CancellationException::class.java) {
+            copyBoundedDownload(
+                input = java.io.ByteArrayInputStream(ByteArray(1_024) { 1 }),
+                output = output,
+                initialBytes = 0L,
+                maxBytes = 10_000L,
+                shouldCancel = { true },
+                onProgress = {}
+            )
+        }
+        assertEquals(0, output.size())
+    }
+
     private class FakeSource(private val writer: (File) -> Unit) : ModelArchiveSource {
         override suspend fun download(
             definition: ModelDefinition,
