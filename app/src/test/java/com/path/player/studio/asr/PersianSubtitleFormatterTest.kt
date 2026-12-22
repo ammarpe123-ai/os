@@ -49,6 +49,25 @@ class PersianSubtitleFormatterTest {
     }
 
     @Test
+    fun `mixed script persian text still gets persian punctuation`() {
+        val result = PersianSubtitleFormatter.format(
+            "Microsoft Word را باز کن, و Save را بزن?",
+            PersianSubtitleStyle.FORMAL
+        )
+        assertEquals("Microsoft Word را باز کن، و Save را بزن؟", result.text)
+    }
+
+    @Test
+    fun `a latin brand keeps its own comma inside persian text`() {
+        val result = PersianSubtitleFormatter.format(
+            "شرکت Microsoft, Inc. را ببین.",
+            PersianSubtitleStyle.FORMAL
+        )
+        assertTrue(result.text.contains("Microsoft, Inc."))
+        assertTrue(result.text.contains("را ببین."))
+    }
+
+    @Test
     fun `diacritics are removed without changing letters`() {
         assertEquals("کتاب", PersianSubtitleFormatter.format("كَتاب").text)
     }

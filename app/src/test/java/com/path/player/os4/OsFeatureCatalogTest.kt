@@ -68,7 +68,16 @@ class OsFeatureCatalogTest {
 
     @Test
     fun `advanced engine entries reflect real implementations`() {
-        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.translation")!!.status)
+        // ML Kit runs offline after the model download, but its quality is not benchmarked on a
+        // device in this environment and no alternative neural engine ships. Claiming
+        // "implemented" would overstate it.
+        assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("subtitles.translation")!!.status)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.translation.glossary")!!.status)
+        assertEquals(OsFeatureStatus.UNAVAILABLE, OsFeatureCatalog.find("subtitles.translation.local.neural")!!.status)
+        assertFalse(OsFeatureCatalog.find("subtitles.translation.local.neural")!!.blocker.isNullOrBlank())
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("subtitles.translation.bilingual")!!.status)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("playback.dialogue.search")!!.status)
+        assertEquals(OsFeatureStatus.IMPLEMENTED, OsFeatureCatalog.find("playback.queue.repeat")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("subtitles.diarization")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("playback.hdr")!!.status)
         assertEquals(OsFeatureStatus.PARTIAL, OsFeatureCatalog.find("ecosystem.second.device")!!.status)

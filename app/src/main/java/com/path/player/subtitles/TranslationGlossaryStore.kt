@@ -24,9 +24,19 @@ class TranslationGlossaryStore private constructor(
         return next
     }
 
-    fun remove(source: String): TranslationGlossary {
+    fun remove(
+        source: String,
+        sourceLanguageTag: String? = null,
+        targetLanguageTag: String? = null
+    ): TranslationGlossary {
+        val sourceTag = TranslationTerm.normalizeTag(sourceLanguageTag)
+        val targetTag = TranslationTerm.normalizeTag(targetLanguageTag)
         val next = TranslationGlossary.of(
-            load().entries.filterNot { it.source.equals(source.trim(), ignoreCase = true) }
+            load().entries.filterNot { entry ->
+                entry.source.equals(source.trim(), ignoreCase = true) &&
+                    entry.sourceLanguageTag == sourceTag &&
+                    entry.targetLanguageTag == targetTag
+            }
         )
         save(next)
         return next
@@ -54,12 +64,13 @@ class TranslationGlossaryStore private constructor(
         internal fun serialize(entries: List<TranslationTerm>): String {
             val array = JSONArray()
             entries.take(TranslationTerm.MAX_ENTRIES).forEach { entry ->
-                array.put(
-                    JSONObject()
-                        .put("source", entry.source)
-                        .put("target", entry.target)
-                        .put("required", entry.required)
-                )
+                val row = JSONObject()
+                    .put("source", entry.source)
+                    .put("target", entry.target)
+                    .put("required", entry.required)
+                entry.sourceLanguageTag?.let { row.put("sourceLanguage", it) }
+                entry.targetLanguageTag?.let { row.put("targetLanguage", it) }
+                array.put(row)
             }
             return array.toString()
         }
@@ -75,11 +86,16 @@ class TranslationGlossaryStore private constructor(
                         TranslationTerm(
                             source = row.optString("source"),
                             target = row.optString("target"),
-                            required = row.optBoolean("required", true)
+                            required = row.optBoolean("required", true),
+                            sourceLanguageTag = row.optStringOrNull("sourceLanguage"),
+                            targetLanguageTag = row.optStringOrNull("targetLanguage")
                         )
                     )
                 }
             }
         }
+
+        private fun JSONObject.optStringOrNull(key: String): String? =
+            if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
     }
 }

@@ -67,10 +67,11 @@ class TranslationQualityGuardTest {
 
     @Test
     fun `guard rejects duplicated output for different source cues`() {
+        val repeated = "این یک ترجمهٔ تکراری و کاملاً یکسان است"
         val issues = TranslationQualityGuard.issues(
             cues = listOf(
-                TranslatedCue(0L, 1_000L, "سلام"),
-                TranslatedCue(1_000L, 2_000L, "سلام")
+                TranslatedCue(0L, 1_000L, repeated),
+                TranslatedCue(1_000L, 2_000L, repeated)
             ),
             targetLanguageTag = "fa",
             sourceCues = listOf(
@@ -79,6 +80,31 @@ class TranslationQualityGuardTest {
             )
         )
         assertTrue(issues.any { it.contains("تکراری") })
+    }
+
+    @Test
+    fun `guard allows a short repeated answer for different source cues`() {
+        val issues = TranslationQualityGuard.issues(
+            cues = listOf(
+                TranslatedCue(0L, 1_000L, "بله."),
+                TranslatedCue(1_000L, 2_000L, "بله.")
+            ),
+            targetLanguageTag = "fa",
+            sourceCues = listOf(
+                SubtitleCue(0L, 1_000L, "Yes."),
+                SubtitleCue(1_000L, 2_000L, "Yeah.")
+            )
+        )
+        assertTrue(issues.none { it.contains("تکراری") })
+    }
+
+    @Test
+    fun `guard warns when a source number is missing from the translation`() {
+        val issues = TranslationQualityGuard.advisoryIssues(
+            cues = listOf(TranslatedCue(0L, 2_000L, "قطار حرکت می‌کند.")),
+            sourceCues = listOf(SubtitleCue(0L, 2_000L, "The train leaves at 7:45."))
+        )
+        assertTrue(issues.any { it.contains("عدد") })
     }
 
     @Test
@@ -114,6 +140,16 @@ class TranslationQualityGuardTest {
             )
         )
         assertTrue(issues.any { it.contains("تعداد") })
+    }
+
+    @Test
+    fun `a short untranslated sentence is still blocking`() {
+        val issues = TranslationQualityGuard.blockingIssues(
+            cues = listOf(TranslatedCue(0L, 2_000L, "Hello world")),
+            targetLanguageTag = "fa",
+            sourceCues = listOf(SubtitleCue(0L, 2_000L, "سلام دنیا"))
+        )
+        assertTrue(issues.any { it.contains("فارسی نیست") })
     }
 
     @Test

@@ -101,6 +101,18 @@ object OsFeatureCatalog {
             "feature/player/SmartTimeline.kt + SmartTimelineTest + ui/SmartTimelineBar.kt"
         ),
         feature(
+            "playback.dialogue.search", "پرش به دیالوگ", OsFeaturePillar.PLAYBACK,
+            OsFeatureStatus.IMPLEMENTED,
+            "جست‌وجوی واژگانی در cueهای زیرنویس همین ویدیو و پرش مستقیم به زمان دیالوگ. جست‌وجو ZWNJ/فاصله و بزرگی/کوچکی لاتین را نادیده می‌گیرد و ترتیب/زمان اصلی را حفظ می‌کند. بدون زیرنویس، ابزار با دلیل غیرفعال است.",
+            "feature/player/DialogueSearch.kt + DialogueSearchTest + ui/PlayerScreen.kt"
+        ),
+        feature(
+            "playback.queue.repeat", "تکرار و پخش تصادفی صف", OsFeaturePillar.PLAYBACK,
+            OsFeatureStatus.IMPLEMENTED,
+            "حالت تکرار خاموش/همه/یکی و پخش تصادفی روی Player واقعی Media3 اعمال و در تنظیمات پخش ذخیره می‌شود. تصادفی فقط ترتیب صف را تغییر می‌دهد و رسانه‌ای اضافه نمی‌کند.",
+            "MainActivity.kt + ui/PlayerScreen.kt + ui/OsUiModels.kt"
+        ),
+        feature(
             "library.scan", "اسکن کتابخانه", OsFeaturePillar.LIBRARY,
             OsFeatureStatus.IMPLEMENTED,
             "MediaStore، پوشه و SAF با اسکن افزایشی.",
@@ -260,10 +272,30 @@ object OsFeatureCatalog {
         ),
         feature(
             "subtitles.translation", "ترجمهٔ عصبی روی‌دستگاه", OsFeaturePillar.SUBTITLES,
-            OsFeatureStatus.IMPLEMENTED,
-            "ترجمهٔ عصبی واقعی با ML Kit برای ۵۹ زبان از جمله فارسی؛ مدل هر جفت‌زبان با رضایت کاربر یک‌بار دانلود و سپس آفلاین اجرا می‌شود. زمان‌بندی و تعداد دیالوگ‌ها تغییر نمی‌کند.",
-            "services/MlKitTranslationProvider.kt + services/TranslationLanguages.kt + TranslationLanguagesTest",
+            OsFeatureStatus.PARTIAL,
+            "ترجمهٔ عصبی واقعی با ML Kit برای ۵۹ زبان از جمله فارسی؛ مدل هر جفت‌زبان با رضایت کاربر یک‌بار دانلود و سپس آفلاین اجرا می‌شود. زمان‌بندی و تعداد دیالوگ‌ها تغییر نمی‌کند. کیفیت به مدل ML Kit وابسته است و موتور عصبی جایگزین (NLLB/M2M100) در این نسخه همراه برنامه نیست؛ QA انسانی و دستگاه هنوز انجام نشده است.",
+            "services/MlKitTranslationProvider.kt + services/SubtitleTranslationEngine.kt + TranslationLanguagesTest + SubtitleTranslationEngineContextTest",
             dependencies = listOf("com.google.mlkit:translate")
+        ),
+        feature(
+            "subtitles.translation.local.neural", "موتور عصبی جایگزین (NLLB/M2M100)", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.UNAVAILABLE,
+            "NLLB-200 distilled 600M (مجوز CC-BY-NC-4.0، چک‌پوینت fp32 ۲٫۴۶GB) و M2M100 418M (MIT، ۱٫۹۴GB) جفت فارسی/انگلیسی دارند، اما هیچ‌کدام با ONNX/توکنایزر و مسیر نصب در برنامه نیستند. OPUS-MT در این محیط تأیید نشد.",
+            "services/TranslationEngineCatalog.kt + TranslationEngineCatalogTest",
+            blocker = "آرتیفکت ONNX، توکنایزر و مسیر دانلود/نصب قابل‌ادامه برای هیچ مدل عصبی جایگزینی در مخزن نیست؛ NLLB مجوز غیرتجاری دارد و M2M100 حدود ۱٫۹۴GB است. موتور فعال همچنان ML Kit است.",
+            dependencies = listOf("onnxruntime-android", "model download/install path")
+        ),
+        feature(
+            "subtitles.translation.glossary", "واژه‌نامهٔ ترجمهٔ محلی", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "واژه‌های نام/مکان به‌صورت محلی و قابل محدودکردن به جفت‌زبان ذخیره می‌شوند. واژه‌نامه مدل را مجبور به انتخاب واژه نمی‌کند؛ اگر مدل واژهٔ الزامی را کنار بگذارد، همان دیالوگ با متن اصلی و هشدار نگه داشته می‌شود. حذف هر واژه فقط همان جفت‌زبان را تغییر می‌دهد.",
+            "subtitles/TranslationGlossary.kt + subtitles/TranslationGlossaryStore.kt + TranslationGlossaryStoreTest + ui/studio/TranslationGlossaryEditor.kt"
+        ),
+        feature(
+            "subtitles.translation.bilingual", "زیرنویس دوزبانه", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "متن اصلی و ترجمه در یک cue با ترتیب قابل انتخاب (ترجمه اول/متن اصلی اول) ترکیب می‌شوند و زمان‌بندی هر دو یکی می‌ماند. Media3/فرمت SRT سبک جداگانه برای هر خط نمی‌دهد، بنابراین اندازهٔ جداگانه برای هر زبان ارائه نمی‌شود.",
+            "subtitles/BilingualSubtitleComposer.kt + BilingualSubtitleComposerTest + studio/asr/TranscriptionService.kt"
         ),
         feature(
             "subtitles.diarization", "تشخیص هویت گوینده (MFCC + خوشه‌بندی)", OsFeaturePillar.SUBTITLES,

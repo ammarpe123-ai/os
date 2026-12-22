@@ -44,6 +44,8 @@ import com.path.player.plugin.PluginBundleReader
 import com.path.player.plugin.PluginRegistry
 import com.path.player.plugin.PluginSandbox
 import com.path.player.services.TranscodeCapabilities
+import com.path.player.services.TranslationEngineAvailability
+import com.path.player.services.TranslationEngineCatalog
 import com.path.player.services.VideoTranscoder
 import com.path.player.studio.TranscodeCapability
 import com.path.player.studio.TranscodeRequest
@@ -123,6 +125,7 @@ internal fun AdvancedEnginesScreen(
         item { PluginCard(context) }
         item { HdrStatusCard(context, selected) }
         item { EmbeddingStatusCard() }
+        item { TranslationEnginesCard() }
     }
 }
 
@@ -782,6 +785,33 @@ private fun EmbeddingStatusCard() {
                 "هیچ نتیجهٔ «معنایی» جعلی نمایش داده نمی‌شود.",
             color = OsPalette.textMuted
         )
+    }
+}
+
+@Composable
+private fun TranslationEnginesCard() {
+    OsSectionCard(
+        title = "موتورهای ترجمه",
+        subtitle = "وضعیت واقعی موتور فعال و نامزدهای بررسی‌شده؛ هیچ موتور نصب‌نشده‌ای فعال نشان داده نمی‌شود."
+    ) {
+        TranslationEngineCatalog.all.forEach { spec ->
+            val label = when (spec.availability) {
+                TranslationEngineAvailability.READY -> "فعال"
+                TranslationEngineAvailability.OPTIONAL_DOWNLOAD_NOT_INTEGRATED -> "نامزد؛ نصب و اتصال ندارد"
+                TranslationEngineAvailability.LICENSE_BLOCKED -> "مسدود؛ مجوز غیرتجاری"
+                TranslationEngineAvailability.UNVERIFIED -> "تأییدنشده"
+            }
+            Text(
+                "${spec.displayName}: $label",
+                color = if (spec.availability == TranslationEngineAvailability.READY) {
+                    OsPalette.success
+                } else {
+                    OsPalette.warning
+                }
+            )
+            spec.license?.let { Text("مجوز: $it", color = OsPalette.textMuted) }
+            Text(spec.notes, color = OsPalette.textMuted)
+        }
     }
 }
 

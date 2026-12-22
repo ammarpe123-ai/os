@@ -1,6 +1,7 @@
 package com.path.player.services
 
 import com.path.player.subtitles.SrtWriter
+import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleDocument
 import com.path.player.subtitles.SubtitleDocumentParser
 import com.path.player.subtitles.SubtitleFormat
@@ -15,7 +16,11 @@ import com.path.player.subtitles.WebVttWriter
  */
 data class SubtitleTranslationOutcome(
     val text: String,
-    val untranslatedCues: Int
+    val untranslatedCues: Int,
+    /** Source cues exactly as parsed, for bilingual composition. */
+    val sourceCues: List<SubtitleCue> = emptyList(),
+    /** Delivered cues (translated, or source text for rejected cues), timing unchanged. */
+    val translatedCues: List<SubtitleCue> = emptyList()
 )
 
 /**
@@ -26,23 +31,31 @@ class SubtitleTranslationPipeline(
     provider: SubtitleTranslationProvider,
     maxCuesPerBatch: Int = SubtitleTranslationEngine.DEFAULT_MAX_CUES_PER_BATCH,
     maxCharactersPerBatch: Int = SubtitleTranslationEngine.DEFAULT_MAX_CHARACTERS_PER_BATCH,
-    glossary: TranslationGlossary = TranslationGlossary.EMPTY
+    glossary: TranslationGlossary = TranslationGlossary.EMPTY,
+    cache: TranslationCache? = null
 ) {
     private val engine = SubtitleTranslationEngine(
         provider,
         maxCuesPerBatch,
         maxCharactersPerBatch,
-        glossary
+        glossary,
+        cache
     )
 
     suspend fun translate(
         sourceText: String,
         format: SubtitleFormat,
         sourceLanguageTag: String,
-        targetLanguageTag: String
+        targetLanguageTag: String,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
     ): SubtitleTranslationOutcome {
         val document = SubtitleDocumentParser.parse(sourceText, format)
-        val translated = engine.translate(sourceLanguageTag, targetLanguageTag, document.cues)
+        val translated = engine.translate(
+            sourceLanguageTag,
+            targetLanguageTag,
+            document.cues,
+            onProgress
+        )
         require(translated.size == document.cues.size) {
             "ترجمه ناقص است؛ فایل خروجی ساخته نشد."
         }
@@ -69,6 +82,11 @@ class SubtitleTranslationPipeline(
                 translatedDocument.headerBlocks
             )
         }
-        return SubtitleTranslationOutcome(text = text, untranslatedCues = untranslated)
+        return SubtitleTranslationOutcome(
+            text = text,
+            untranslatedCues = untranslated,
+            sourceCues = document.cues,
+            translatedCues = translatedDocument.cues
+        )
     }
 }

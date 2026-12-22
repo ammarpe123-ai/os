@@ -19,6 +19,23 @@ class OsTranslationProvider(
 ) : SubtitleTranslationProvider {
     private val endpoint = normalizeBaseUrl(baseUrl) + "/v1/translate"
 
+    override val id: String = PROVIDER_ID
+
+    override val displayName: String = "سرور شخصی OS"
+
+    override val capabilities: TranslationCapabilities = TranslationCapabilities(
+        providerId = PROVIDER_ID,
+        displayName = "سرور شخصی OS",
+        offlineAfterDownload = false,
+        requiresNetworkForFirstUse = true,
+        requiresNetworkAlways = true,
+        contextWindowCues = 1,
+        supportsGlossaryVerification = true,
+        modelDownloadBytes = null,
+        notes = "متن زیرنویس به سرور HTTPS شخصی خودت فرستاده می‌شود؛ کلید سرویس داخل برنامه نیست و " +
+            "آدرس باید HTTPS معتبر باشد (HTTP فقط برای localhost)."
+    )
+
     override suspend fun translate(request: TranslationRequest): List<TranslatedCue> =
         withContext(Dispatchers.IO) {
             val payload = JSONObject()
@@ -62,6 +79,7 @@ class OsTranslationProvider(
         }
 
     companion object {
+        const val PROVIDER_ID = "os-server"
         private const val CONNECT_TIMEOUT_MS = 12_000
         private const val READ_TIMEOUT_MS = 30_000
         private const val MAX_REQUEST_BYTES = 256 * 1024

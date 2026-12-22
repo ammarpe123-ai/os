@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -23,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.core.model.MediaIdentity
+import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.InstalledLocalModel
@@ -54,6 +57,7 @@ import com.path.player.studio.SubtitleLanguagePreference
 import com.path.player.studio.SubtitleTranslationConsent
 import com.path.player.services.MlKitTranslationProvider
 import com.path.player.services.TranslationLanguages
+import com.path.player.subtitles.BilingualLineOrder
 import com.path.player.studio.asr.AsrEnginePreference
 import com.path.player.studio.asr.AsrEngineRegistry
 import com.path.player.studio.asr.AsrLanguagePolicy
@@ -107,7 +111,9 @@ private data class PendingStart(
     val resume: Boolean,
     val modelId: String? = null,
     val modelLanguageTag: String? = null,
-    val style: PersianSubtitleStyle
+    val style: PersianSubtitleStyle,
+    val bilingual: Boolean = false,
+    val bilingualOrder: BilingualLineOrder = BilingualLineOrder.TRANSLATION_FIRST
 )
 
 /**
@@ -173,6 +179,8 @@ internal fun AutoSubtitlePanel(
     }
     var sourceMode by rememberSaveable { mutableStateOf(SourceLanguageMode.AUTO) }
     var persianStyle by rememberSaveable { mutableStateOf(PersianSubtitleStyle.FORMAL) }
+    var bilingual by rememberSaveable { mutableStateOf(false) }
+    var bilingualOrder by remember { mutableStateOf(BilingualLineOrder.TRANSLATION_FIRST) }
     var consentPending by remember { mutableStateOf<PendingStart?>(null) }
     val targetLanguageName = targetLanguageTag?.let(TranslationLanguages::displayName)
     val sourceLanguageTag = installed?.languageTag ?: definition?.languageTag
@@ -304,7 +312,9 @@ internal fun AutoSubtitlePanel(
                 manualSourceLanguageTag = pending.manualSourceTag,
                 translationConsent = consent,
                 persianStyle = pending.style,
-                resume = pending.resume
+                resume = pending.resume,
+                bilingual = pending.bilingual,
+                bilingualOrder = pending.bilingualOrder
             )
         } else {
             val modelId = pending.modelId ?: return
@@ -316,7 +326,9 @@ internal fun AutoSubtitlePanel(
                 languageTag = pending.modelLanguageTag,
                 targetLanguageTag = pending.targetLanguageTag,
                 translationConsent = consent,
-                persianStyle = pending.style
+                persianStyle = pending.style,
+                bilingual = pending.bilingual,
+                bilingualOrder = pending.bilingualOrder
             )
         }
     }
@@ -354,7 +366,9 @@ internal fun AutoSubtitlePanel(
                     manualSourceTag = manual,
                     auto = true,
                     resume = resume,
-                    style = persianStyle
+                    style = persianStyle,
+                    bilingual = bilingual && targetLanguageTag != null,
+                    bilingualOrder = bilingualOrder
                 )
                 if (SubtitleTranslationConsent.requiresConsent(targetLanguageTag, manual)) {
                     consentPending = pending
@@ -396,7 +410,9 @@ internal fun AutoSubtitlePanel(
                     resume = resume,
                     modelId = model.id,
                     modelLanguageTag = definition?.languageTag ?: model.languageTag,
-                    style = persianStyle
+                    style = persianStyle,
+                    bilingual = bilingual && targetLanguageTag != null,
+                    bilingualOrder = bilingualOrder
                 )
                 if (SubtitleTranslationConsent.requiresConsent(targetLanguageTag, sourceBase)) {
                     consentPending = pending
@@ -642,6 +658,20 @@ internal fun AutoSubtitlePanel(
                 )
             }
         }
+        if (targetLanguageTag != null) {
+            val caps = MlKitTranslationProvider.CAPABILITIES
+            Text(
+                "موتور: ${caps.displayName} • " +
+                    (if (caps.worksOffline) "آفلاین پس از دانلود مدل" else "نیازمند شبکه") +
+                    " • " + (if (caps.contextWindowCues <= 1) {
+                        "هر دیالوگ جدا ترجمه می‌شود"
+                    } else {
+                        "حداکثر ${OsNumbers.count(caps.contextWindowCues)} دیالوگ با هم"
+                    }),
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
         if (modelsLoaded && targetLanguageTag != null && !translationReady) {
             Text(
                 if (sourceLanguageTag == null) {
@@ -672,8 +702,45 @@ internal fun AutoSubtitlePanel(
             style = MaterialTheme.typography.labelSmall
         )
 
+        if (targetLanguageTag != null && targetLanguageTag != sourceBase) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                    checked = bilingual,
+                    onCheckedChange = { if (!isTranscribing) bilingual = it }
+                )
+                Text(
+                    "زیرنویس دوزبانه (متن اصلی و ترجمه در یک دیالوگ)",
+                    color = OsPalette.textSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+            if (bilingual) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(BilingualLineOrder.entries, key = { it.name }) { order ->
+                        OsFilterChip(
+                            text = when (order) {
+                                BilingualLineOrder.TRANSLATION_FIRST -> "ترجمه اول"
+                                BilingualLineOrder.SOURCE_FIRST -> "متن اصلی اول"
+                            },
+                            selected = bilingualOrder == order,
+                            onClick = { if (!isTranscribing) bilingualOrder = order }
+                        )
+                    }
+                }
+                Text(
+                    "هر دیالوگ دو خط می‌شود؛ زمان‌بندی و ترتیب دیالوگ‌ها تغییر نمی‌کند.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+
         if (targetLanguageTag != null) {
-            TranslationGlossaryEditor()
+            TranslationGlossaryEditor(
+                sourceLanguageTag = sourceLanguageTag,
+                targetLanguageTag = targetLanguageTag
+            )
         }
 
         if (runningForThisVideo) {

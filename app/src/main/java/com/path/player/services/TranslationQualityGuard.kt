@@ -89,11 +89,11 @@ object TranslationQualityGuard {
     const val MAX_CUE_CHARACTERS = 320
 
     /**
-     * A Latin-only cue shorter than this can legitimately stay untranslated: numbers,
-     * acronyms, product names and single words such as "OK" or "TV". A whole untranslated
-     * sentence is longer than this.
+     * A Latin-only cue with no whitespace can legitimately stay untranslated: numbers, URLs,
+     * acronyms and single words such as "OK" or "TV". A multi-word Latin phrase is accepted
+     * only when every word is an acronym or product label ("NASA TV", "PDF Word").
      */
-    const val MIN_UNTRANSLATED_LATIN_LETTERS = 12
+    const val MAX_ACRONYM_LETTERS = 6
 
     /**
      * Latin letters must outnumber Persian letters by this factor before a mixed cue counts
@@ -101,9 +101,16 @@ object TranslationQualityGuard {
      */
     const val LATIN_DOMINANCE_FACTOR = 4
 
+    /**
+     * Identical output for different source cues is only suspicious when it is a whole
+     * sentence. Short repeated answers ("Yes." / "Yeah." → «بله.») are legitimate.
+     */
+    const val MIN_DUPLICATE_TRANSLATION_CHARACTERS = 20
+
     private val PERSIAN_LETTER = Regex("[\u0600-\u06FF]")
     private val LATIN_LETTER = Regex("[A-Za-z]")
     private val ANY_LETTER = Regex("\\p{L}")
+    private val DIGIT_RUN = Regex("[0-9\u06F0-\u06F9\u0660-\u0669]+")
     private val REPLACEMENT_CHARACTER = '\uFFFD'
 
     /** All problems, blocking first, for diagnostics and tests. */
@@ -111,7 +118,8 @@ object TranslationQualityGuard {
         cues: List<TranslatedCue>,
         targetLanguageTag: String,
         sourceCues: List<SubtitleCue>? = null
-    ): List<String> = blockingIssues(cues, targetLanguageTag, sourceCues) + advisoryIssues(cues)
+    ): List<String> = blockingIssues(cues, targetLanguageTag, sourceCues) +
+        advisoryIssues(cues, sourceCues)
 
     /** Correctness failures only; an empty list means the translation may be attached. */
     fun blockingIssues(
@@ -176,6 +184,7 @@ object TranslationQualityGuard {
         val previousSource = sourceCues?.getOrNull(index - 1)
         val source = sourceCues?.getOrNull(index)
         if (previous != null && source != null && previousSource != null &&
+            text.length >= MIN_DUPLICATE_TRANSLATION_CHARACTERS &&
             previous.text.trim() == text && previousSource.text.trim() != source.text.trim()
         ) {
             issues += "دیالوگ ${index + 1}: ترجمه تکراری برای متن متفاوت است."
@@ -184,7 +193,10 @@ object TranslationQualityGuard {
     }
 
     /** Readability warnings; never abort a translation on their own. */
-    fun advisoryIssues(cues: List<TranslatedCue>): List<String> {
+    fun advisoryIssues(
+        cues: List<TranslatedCue>,
+        sourceCues: List<SubtitleCue>? = null
+    ): List<String> {
         val issues = ArrayList<String>()
         cues.forEachIndexed { index, cue ->
             val text = cue.text.trim()
@@ -198,9 +210,30 @@ object TranslationQualityGuard {
             if (lines.size > MAX_LINES || lines.any { it.length > MAX_LINE_CHARACTERS }) {
                 issues += "دیالوگ ${index + 1}: چیدمان ترجمه برای نمایش خوانا نیست."
             }
+            val source = sourceCues?.getOrNull(index)
+            if (source != null && text.any { it.isLetter() }) {
+                val sourceNumbers = digitRuns(source.text)
+                if (sourceNumbers.isNotEmpty() && digitRuns(text).isEmpty()) {
+                    // Advisory, not blocking: a number written as a word is a legitimate
+                    // translation, and replacing the line with English would be worse.
+                    issues += "دیالوگ ${index + 1}: عدد متن اصلی در ترجمه دیده نمی‌شود."
+                }
+            }
         }
         return issues
     }
+
+    private fun digitRuns(text: String): List<String> =
+        DIGIT_RUN.findAll(text).map { match ->
+            match.value.map { character ->
+                when (character) {
+                    in '\u06F0'..'\u06F9' -> ('0' + (character - '\u06F0'))
+                    in '\u0660'..'\u0669' -> ('0' + (character - '\u0660'))
+                    else -> character
+                }
+            }.joinToString("")
+        }.toList()
+
 
     /**
      * True when [text] is acceptable output for a Persian target. Cues with nothing to
@@ -215,13 +248,21 @@ object TranslationQualityGuard {
         }
         val latinLetters = LATIN_LETTER.findAll(text).count()
         if (latinLetters == 0) return true
-        if (latinLetters < MIN_UNTRANSLATED_LATIN_LETTERS) return true
         // Single tokens (acronyms, URLs, identifiers) are legitimately left untouched.
         if (text.none { it.isWhitespace() }) return true
+        if (isAcronymPhrase(text)) return true
         // A long Latin-only phrase is only suspicious when the source contained letters
         // that should have been translated. Without a source there is nothing to compare.
         return source?.text?.let { !ANY_LETTER.containsMatchIn(it) } ?: false
     }
+
+    private fun isAcronymPhrase(text: String): Boolean =
+        text.split(Regex("\\s+")).filter { it.isNotEmpty() }.all { token ->
+            val letters = token.filter { it.isLetter() }
+            letters.isNotEmpty() &&
+                letters.length <= MAX_ACRONYM_LETTERS &&
+                letters.all { it.isUpperCase() }
+        }
 
     fun requireValid(
         cues: List<TranslatedCue>,

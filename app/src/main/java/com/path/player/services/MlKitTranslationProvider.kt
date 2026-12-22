@@ -10,7 +10,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.Closeable
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -29,7 +31,17 @@ import kotlin.coroutines.resumeWithException
 class MlKitTranslationProvider(
     @Suppress("UNUSED_PARAMETER") context: Context,
     private val allowMeteredDownload: Boolean = false
-) : SubtitleTranslationProvider {
+) : SubtitleTranslationProvider, Closeable {
+
+    private val translators = ConcurrentHashMap<String, Translator>()
+
+    override val id: String = PROVIDER_ID
+
+    override val displayName: String = "ML Kit روی‌دستگاه"
+
+    override val modelVersion: String = "mlkit-translate-17.0.3"
+
+    override val capabilities: TranslationCapabilities = CAPABILITIES
 
     override suspend fun translate(request: TranslationRequest): List<TranslatedCue> =
         withContext(Dispatchers.IO) {
@@ -39,67 +51,28 @@ class MlKitTranslationProvider(
                 ?: throw IOException("زبان مقصد برای موتور روی‌دستگاه پشتیبانی نمی‌شود: ${request.targetLanguageTag}")
             if (source == target) throw IOException("زبان مبدأ و مقصد یکسان است.")
 
-            val translator = Translation.getClient(
-                TranslatorOptions.Builder()
-                    .setSourceLanguage(source)
-                    .setTargetLanguage(target)
-                    .build()
-            )
+            val translator = translatorFor(source, target)
+            val output = ArrayList<TranslatedCue>(request.cues.size)
             try {
                 translator.ensureModel()
-                val texts = request.cues.map { it.text.trim() }
-                texts.forEachIndexed { index, text ->
+                request.cues.forEach { cue ->
+                    val text = cue.text.trim()
                     if (text.isEmpty()) {
-                        throw IOException("دیالوگ ${index + 1} برای ترجمه خالی است.")
+                        throw IOException("یکی از دیالوگ‌ها برای ترجمه خالی است.")
                     }
+                    // Context grouping lives in SubtitleTranslationEngine so every provider
+                    // shares the same bounded, validated behaviour.
+                    output += translator.translateCueRecovering(cue, text, request.targetLanguageTag)
                 }
-                val output = ArrayList<TranslatedCue>(request.cues.size)
-                val groups = BoundedSentenceBatcher.groups(
-                    texts = texts,
-                    maxCharacters = MAX_CONTEXT_CHARACTERS,
-                    maxCues = MAX_CONTEXT_CUES
-                )
-                for (group in groups) {
-                    if (group.size == 1) {
-                        val index = group.single()
-                        output += translator.translateCueRecovering(request.cues[index], texts[index], request.targetLanguageTag)
-                        continue
-                    }
-                    val joined = group.joinToString(" ") { texts[it] }
-                    val parts = try {
-                        val translated = translator.translate(joined).awaitText().trim()
-                        if (translated.isBlank()) {
-                            null
-                        } else {
-                            TranslatedCueAligner.align(translated, group.map { texts[it] })?.takeIf { aligned ->
-                                aligned.indices.all { offset ->
-                                    qualityIssue(request.cues[group[offset]], aligned[offset], request.targetLanguageTag) == null
-                                }
-                            }
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (parts == null) {
-                        // One group-level failure must not discard the other valid groups.
-                        group.forEach { index ->
-                            output += translator.translateCueRecovering(request.cues[index], texts[index], request.targetLanguageTag)
-                        }
-                    } else {
-                        group.forEachIndexed { offset, index ->
-                            val cue = request.cues[index]
-                            output += TranslatedCue(cue.startMs, cue.endMs, parts[offset])
-                        }
-                    }
-                }
-                output
-            } finally {
-                translator.close()
+            } catch (failure: Exception) {
+                // A failed client can be stuck in a broken state; drop it so a later job
+                // creates a fresh one instead of reusing the failure forever.
+                translators.remove(translatorKey(source, target), translator)
+                runCatching { translator.close() }
+                throw failure
             }
+            output
         }
-
     private suspend fun Translator.translateCueRecovering(
         cue: com.path.player.subtitles.SubtitleCue,
         text: String,
@@ -179,18 +152,34 @@ class MlKitTranslationProvider(
                 ?: throw IOException("زبان مبدأ پشتیبانی نمی‌شود.")
             val target = TranslationLanguages.mlKitCode(targetLanguageTag)
                 ?: throw IOException("زبان مقصد پشتیبانی نمی‌شود.")
-            val translator = Translation.getClient(
+            if (source == target) throw IOException("زبان مبدأ و مقصد یکسان است.")
+            val translator = translatorFor(source, target)
+            try {
+                translator.ensureModel()
+            } catch (failure: Exception) {
+                translators.remove(translatorKey(source, target), translator)
+                runCatching { translator.close() }
+                throw failure
+            }
+        }
+
+    private fun translatorFor(source: String, target: String): Translator =
+        translators.computeIfAbsent(translatorKey(source, target)) {
+            Translation.getClient(
                 TranslatorOptions.Builder()
                     .setSourceLanguage(source)
                     .setTargetLanguage(target)
                     .build()
             )
-            try {
-                translator.ensureModel()
-            } finally {
-                translator.close()
-            }
         }
+
+    private fun translatorKey(source: String, target: String): String = "$source>$target"
+
+    /** Releases every cached ML Kit client. Call when the owning service is destroyed. */
+    override fun close() {
+        translators.values.forEach { runCatching { it.close() } }
+        translators.clear()
+    }
 
     private suspend fun Translator.ensureModel() {
         val conditions = DownloadConditions.Builder().apply {
@@ -199,24 +188,42 @@ class MlKitTranslationProvider(
         downloadModelIfNeeded(conditions).awaitUnit()
     }
 
-    private suspend fun Task<*>.awaitUnit() = suspendCancellableCoroutine<Unit> { continuation ->
-        addOnSuccessListener { continuation.resume(Unit) }
-        addOnFailureListener { continuation.resumeWithException(it) }
-        addOnCanceledListener { continuation.cancel() }
+    private suspend fun Task<*>.awaitUnit(): Unit {
+        suspendCancellableCoroutine<Unit> { continuation ->
+            addOnSuccessListener { continuation.resume(Unit) }
+            addOnFailureListener { continuation.resumeWithException(it) }
+            addOnCanceledListener { continuation.cancel() }
+        }
     }
 
-    private suspend fun Task<String>.awaitText(): String =
-        suspendCancellableCoroutine { continuation ->
+    private suspend fun Task<String>.awaitText(): String {
+        return suspendCancellableCoroutine { continuation ->
             addOnSuccessListener { value -> continuation.resume(value) }
             addOnFailureListener { continuation.resumeWithException(it) }
             addOnCanceledListener { continuation.cancel() }
         }
+    }
 
     companion object {
+        const val PROVIDER_ID = "mlkit-ondevice"
+
+        val CAPABILITIES: TranslationCapabilities = TranslationCapabilities(
+            providerId = PROVIDER_ID,
+            displayName = "ML Kit روی‌دستگاه",
+            offlineAfterDownload = true,
+            requiresNetworkForFirstUse = true,
+            requiresNetworkAlways = false,
+            contextWindowCues = 1,
+            supportsGlossaryVerification = true,
+            modelDownloadBytes = null,
+            notes = "مدل هر جفت‌زبان را ML Kit مدیریت و یک‌بار با اجازهٔ کاربر دانلود می‌کند؛ " +
+                "اندازهٔ دقیق کش از SDK خوانده نمی‌شود. ML Kit API زمینهٔ چند دیالوگی ندارد، " +
+                "بنابراین هر دیالوگ جدا ترجمه می‌شود و ترتیب/زمان‌بندی دست‌نخورده می‌ماند. " +
+                "پس از دانلود، ترجمه آفلاین است."
+        )
+
         private const val MAX_CHARACTERS_PER_CUE = 4_000
         private const val MAX_CHUNK_SPLIT_DEPTH = 3
-        private const val MAX_CONTEXT_CHARACTERS = 600
-        private const val MAX_CONTEXT_CUES = 4
 
         /** ML Kit translation is bundled; the model download needs network on first use. */
         fun isSupported(sourceLanguageTag: String, targetLanguageTag: String): Boolean =

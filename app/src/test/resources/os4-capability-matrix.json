@@ -70,6 +70,28 @@
       "dependencies": []
     },
     {
+      "id": "playback.dialogue.search",
+      "title": "پرش به دیالوگ",
+      "pillar": "PLAYBACK",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "جست\u200cوجوی واژگانی در cueهای زیرنویس همین ویدیو و پرش مستقیم به زمان دیالوگ. جست\u200cوجو ZWNJ/فاصله و بزرگی/کوچکی لاتین را نادیده می\u200cگیرد و ترتیب/زمان اصلی را حفظ می\u200cکند. بدون زیرنویس، ابزار با دلیل غیرفعال است.",
+      "evidence": "feature/player/DialogueSearch.kt + DialogueSearchTest + ui/PlayerScreen.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
+      "id": "playback.queue.repeat",
+      "title": "تکرار و پخش تصادفی صف",
+      "pillar": "PLAYBACK",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "حالت تکرار خاموش/همه/یکی و پخش تصادفی روی Player واقعی Media3 اعمال و در تنظیمات پخش ذخیره می\u200cشود. تصادفی فقط ترتیب صف را تغییر می\u200cدهد و رسانه\u200cای اضافه نمی\u200cکند.",
+      "evidence": "MainActivity.kt + ui/PlayerScreen.kt + ui/OsUiModels.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
       "id": "library.scan",
       "title": "اسکن کتابخانه",
       "pillar": "LIBRARY",
@@ -348,12 +370,45 @@
       "id": "subtitles.translation",
       "title": "ترجمهٔ عصبی روی\u200cدستگاه",
       "pillar": "SUBTITLES",
-      "status": "IMPLEMENTED",
+      "status": "PARTIAL",
       "runnable": true,
-      "summary": "ترجمهٔ عصبی واقعی با ML Kit برای ۵۹ زبان از جمله فارسی؛ مدل هر جفت\u200cزبان با رضایت کاربر یک\u200cبار دانلود و سپس آفلاین اجرا می\u200cشود. زمان\u200cبندی و تعداد دیالوگ\u200cها تغییر نمی\u200cکند.",
-      "evidence": "services/MlKitTranslationProvider.kt + services/TranslationLanguages.kt + TranslationLanguagesTest",
+      "summary": "ترجمهٔ عصبی واقعی با ML Kit برای ۵۹ زبان از جمله فارسی؛ مدل هر جفت\u200cزبان با رضایت کاربر یک\u200cبار دانلود و سپس آفلاین اجرا می\u200cشود. زمان\u200cبندی و تعداد دیالوگ\u200cها تغییر نمی\u200cکند. کیفیت به مدل ML Kit وابسته است و موتور عصبی جایگزین (NLLB/M2M100) در این نسخه همراه برنامه نیست؛ QA انسانی و دستگاه هنوز انجام نشده است.",
+      "evidence": "services/MlKitTranslationProvider.kt + services/SubtitleTranslationEngine.kt + TranslationLanguagesTest + SubtitleTranslationEngineContextTest",
       "blocker": null,
       "dependencies": ["com.google.mlkit:translate"]
+    },
+    {
+      "id": "subtitles.translation.local.neural",
+      "title": "موتور عصبی جایگزین (NLLB/M2M100)",
+      "pillar": "SUBTITLES",
+      "status": "UNAVAILABLE",
+      "runnable": false,
+      "summary": "NLLB-200 distilled 600M (مجوز CC-BY-NC-4.0، چک\u200cپوینت fp32 ۲٫۴۶GB) و M2M100 418M (MIT، ۱٫۹۴GB) جفت فارسی/انگلیسی دارند، اما هیچ\u200cکدام با ONNX/توکنایزر و مسیر نصب در برنامه نیستند. OPUS-MT در این محیط تأیید نشد.",
+      "evidence": "services/TranslationEngineCatalog.kt + TranslationEngineCatalogTest",
+      "blocker": "آرتیفکت ONNX، توکنایزر و مسیر دانلود/نصب قابل\u200cادامه برای هیچ مدل عصبی جایگزینی در مخزن نیست؛ NLLB مجوز غیرتجاری دارد و M2M100 حدود ۱٫۹۴GB است. موتور فعال همچنان ML Kit است.",
+      "dependencies": ["onnxruntime-android","model download/install path"]
+    },
+    {
+      "id": "subtitles.translation.glossary",
+      "title": "واژه\u200cنامهٔ ترجمهٔ محلی",
+      "pillar": "SUBTITLES",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "واژه\u200cهای نام/مکان به\u200cصورت محلی و قابل محدودکردن به جفت\u200cزبان ذخیره می\u200cشوند. واژه\u200cنامه مدل را مجبور به انتخاب واژه نمی\u200cکند؛ اگر مدل واژهٔ الزامی را کنار بگذارد، همان دیالوگ با متن اصلی و هشدار نگه داشته می\u200cشود. حذف هر واژه فقط همان جفت\u200cزبان را تغییر می\u200cدهد.",
+      "evidence": "subtitles/TranslationGlossary.kt + subtitles/TranslationGlossaryStore.kt + TranslationGlossaryStoreTest + ui/studio/TranslationGlossaryEditor.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
+      "id": "subtitles.translation.bilingual",
+      "title": "زیرنویس دوزبانه",
+      "pillar": "SUBTITLES",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "متن اصلی و ترجمه در یک cue با ترتیب قابل انتخاب (ترجمه اول/متن اصلی اول) ترکیب می\u200cشوند و زمان\u200cبندی هر دو یکی می\u200cماند. Media3/فرمت SRT سبک جداگانه برای هر خط نمی\u200cدهد، بنابراین اندازهٔ جداگانه برای هر زبان ارائه نمی\u200cشود.",
+      "evidence": "subtitles/BilingualSubtitleComposer.kt + BilingualSubtitleComposerTest + studio/asr/TranscriptionService.kt",
+      "blocker": null,
+      "dependencies": []
     },
     {
       "id": "subtitles.diarization",

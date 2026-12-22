@@ -21,7 +21,10 @@ import com.path.player.core.model.MediaIdentity
 import com.path.player.feature.player.trackPreferenceDisabledKey
 import com.path.player.services.MlKitTranslationProvider
 import com.path.player.services.SubtitleTranslationEngine
+import com.path.player.services.TranslationCache
 import com.path.player.services.TranslationQualityGuard
+import com.path.player.subtitles.BilingualLineOrder
+import com.path.player.subtitles.BilingualSubtitleComposer
 import com.path.player.studio.InstalledLocalModel
 import com.path.player.studio.LocalAiProviders
 import com.path.player.studio.LocalModelCatalog
@@ -120,6 +123,9 @@ class TranscriptionService : Service() {
     private var job: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var pauseRequested = false
+    /** Process-local, bounded cache; no subtitle text is written to disk. */
+    private val translationCache = TranslationCache()
+    private val translationProvider by lazy { MlKitTranslationProvider(this) }
     private val notificationManager by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onCreate() {
@@ -168,6 +174,7 @@ class TranscriptionService : Service() {
         stopForegroundCompat()
         releaseWakeLock()
         scope.cancel()
+        runCatching { translationProvider.close() }
         super.onDestroy()
     }
 
@@ -222,6 +229,8 @@ class TranscriptionService : Service() {
         val consent = intent.getBooleanExtra(EXTRA_TRANSLATION_CONSENT, false)
         val style = persianStyle(intent)
         val resume = intent.getBooleanExtra(EXTRA_RESUME, false)
+        val bilingual = intent.getBooleanExtra(EXTRA_BILINGUAL, false)
+        val bilingualOrder = bilingualOrder(intent)
         val sourceTag = SpokenLanguageDetector.normalizeTag(compatibility.modelLanguageTag)
         _state.value = TranscriptionUiState.Running(
             mediaUri = mediaUri,
@@ -241,7 +250,9 @@ class TranscriptionService : Service() {
                 translationConsent = consent,
                 style = style,
                 detectionWarnings = emptyList(),
-                detectionEvidence = sourceTag?.let { "manual-model:$it" }
+                detectionEvidence = sourceTag?.let { "manual-model:$it" },
+                bilingual = bilingual,
+                bilingualOrder = bilingualOrder
             )
         }
     }
@@ -264,6 +275,8 @@ class TranscriptionService : Service() {
         val consent = intent.getBooleanExtra(EXTRA_TRANSLATION_CONSENT, false)
         val style = persianStyle(intent)
         val resume = intent.getBooleanExtra(EXTRA_RESUME, false)
+        val bilingual = intent.getBooleanExtra(EXTRA_BILINGUAL, false)
+        val bilingualOrder = bilingualOrder(intent)
         acquireWakeLock()
         _state.value = TranscriptionUiState.Running(
             mediaUri = mediaUri,
@@ -326,7 +339,9 @@ class TranscriptionService : Service() {
                         translationConsent = consent,
                         style = style,
                         detectionWarnings = detectionWarnings + routing.warnings,
-                        detectionEvidence = evidence
+                        detectionEvidence = evidence,
+                        bilingual = bilingual,
+                        bilingualOrder = bilingualOrder
                     )
                 }
             }
@@ -411,7 +426,9 @@ class TranscriptionService : Service() {
         translationConsent: Boolean,
         style: PersianSubtitleStyle,
         detectionWarnings: List<String>,
-        detectionEvidence: String?
+        detectionEvidence: String?,
+        bilingual: Boolean = false,
+        bilingualOrder: BilingualLineOrder = BilingualLineOrder.TRANSLATION_FIRST
     ): String {
         val definition = LocalModelCatalog.definition(model.id)
         val effectiveModel = if (model.languageTag == null && definition?.languageTag != null) {
@@ -539,8 +556,9 @@ class TranscriptionService : Service() {
             updateProgressNotification(0, wordCount, "ترجمه")
             val glossary = TranslationGlossaryStore.create(this@TranscriptionService).load()
             val translated = SubtitleTranslationEngine(
-                MlKitTranslationProvider(this@TranscriptionService),
-                glossary = glossary
+                translationProvider,
+                glossary = glossary,
+                cache = translationCache
             )
                 .translate(sourceLanguage, targetBase, result.cues) { done, total ->
                     _state.value = TranscriptionUiState.Running(
@@ -622,15 +640,20 @@ class TranscriptionService : Service() {
             ?.displayName
             ?: "Vosk"
         val deliveredLanguage = if (translationApplied) targetBase else sourceLanguage
-        val displayName = if (translationApplied) {
-            "زیرنویس ترجمه‌شده ($translatedFrom→$targetBase)"
+        val displayName = when {
+            translationApplied && bilingual -> "زیرنویس دوزبانه ($translatedFrom→$targetBase)"
+            translationApplied -> "زیرنویس ترجمه‌شده ($translatedFrom→$targetBase)"
+            else -> "زیرنویس خودکار ($engineName)"
+        }
+        val attachmentCues = if (translationApplied && bilingual) {
+            BilingualSubtitleComposer.compose(result.cues, deliveredCues, bilingualOrder)
         } else {
-            "زیرنویس خودکار ($engineName)"
+            deliveredCues
         }
         val attachmentOutcome = runCatching {
             SubtitleAttachmentStore.create(this@TranscriptionService).saveCues(
                 mediaUri = mediaUri,
-                cues = deliveredCues,
+                cues = attachmentCues,
                 format = SubtitleFormat.SRT,
                 displayName = displayName,
                 languageTag = deliveredLanguage ?: sourceLanguage
@@ -710,6 +733,13 @@ class TranscriptionService : Service() {
         when (intent.getStringExtra(EXTRA_PERSIAN_STYLE)) {
             "colloquial" -> PersianSubtitleStyle.COLLOQUIAL
             else -> PersianSubtitleStyle.FORMAL
+        }
+
+    private fun bilingualOrder(intent: Intent): BilingualLineOrder =
+        if (intent.getStringExtra(EXTRA_BILINGUAL_ORDER) == "source_first") {
+            BilingualLineOrder.SOURCE_FIRST
+        } else {
+            BilingualLineOrder.TRANSLATION_FIRST
         }
 
     private fun finishWithError(mediaUri: String, modelId: String, message: String) {
@@ -834,7 +864,7 @@ class TranscriptionService : Service() {
         private const val FINAL_NOTIFICATION_ID = 4102
         private const val UI_UPDATE_INTERVAL_MS = 600L
         private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
-        private const val TRANSLATION_PROVIDER_ID = "mlkit-translate"
+        private const val TRANSLATION_PROVIDER_ID = MlKitTranslationProvider.PROVIDER_ID
         const val ACTION_START = "com.path.player.action.START_TRANSCRIPTION"
         const val ACTION_START_AUTO = "com.path.player.action.START_AUTO_SUBTITLE"
         const val ACTION_CANCEL = "com.path.player.action.CANCEL_TRANSCRIPTION"
@@ -847,6 +877,8 @@ class TranscriptionService : Service() {
         private const val EXTRA_MANUAL_SOURCE_LANGUAGE = "manual_source_language"
         private const val EXTRA_TRANSLATION_CONSENT = "translation_consent"
         private const val EXTRA_PERSIAN_STYLE = "persian_style"
+        private const val EXTRA_BILINGUAL = "bilingual"
+        private const val EXTRA_BILINGUAL_ORDER = "bilingual_order"
 
         private val _state = MutableStateFlow<TranscriptionUiState>(TranscriptionUiState.Idle)
         val state: StateFlow<TranscriptionUiState> = _state.asStateFlow()
@@ -859,7 +891,9 @@ class TranscriptionService : Service() {
             languageTag: String? = null,
             targetLanguageTag: String? = null,
             translationConsent: Boolean = false,
-            persianStyle: PersianSubtitleStyle = PersianSubtitleStyle.FORMAL
+            persianStyle: PersianSubtitleStyle = PersianSubtitleStyle.FORMAL,
+            bilingual: Boolean = false,
+            bilingualOrder: BilingualLineOrder = BilingualLineOrder.TRANSLATION_FIRST
         ) {
             if (rejectVault(context, mediaUri, modelId)) return
             val intent = Intent(context, TranscriptionService::class.java).apply {
@@ -871,6 +905,8 @@ class TranscriptionService : Service() {
                 putExtra(EXTRA_TARGET_LANGUAGE_TAG, targetLanguageTag)
                 putExtra(EXTRA_TRANSLATION_CONSENT, translationConsent)
                 putExtra(EXTRA_PERSIAN_STYLE, styleValue(persianStyle))
+                putExtra(EXTRA_BILINGUAL, bilingual)
+                putExtra(EXTRA_BILINGUAL_ORDER, orderValue(bilingualOrder))
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -886,7 +922,9 @@ class TranscriptionService : Service() {
             manualSourceLanguageTag: String? = null,
             translationConsent: Boolean = false,
             persianStyle: PersianSubtitleStyle = PersianSubtitleStyle.FORMAL,
-            resume: Boolean = false
+            resume: Boolean = false,
+            bilingual: Boolean = false,
+            bilingualOrder: BilingualLineOrder = BilingualLineOrder.TRANSLATION_FIRST
         ) {
             if (rejectVault(context, mediaUri, "")) return
             val intent = Intent(context, TranscriptionService::class.java).apply {
@@ -897,6 +935,8 @@ class TranscriptionService : Service() {
                 putExtra(EXTRA_TRANSLATION_CONSENT, translationConsent)
                 putExtra(EXTRA_PERSIAN_STYLE, styleValue(persianStyle))
                 putExtra(EXTRA_RESUME, resume)
+                putExtra(EXTRA_BILINGUAL, bilingual)
+                putExtra(EXTRA_BILINGUAL_ORDER, orderValue(bilingualOrder))
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -931,5 +971,8 @@ class TranscriptionService : Service() {
 
         private fun styleValue(style: PersianSubtitleStyle): String =
             if (style == PersianSubtitleStyle.COLLOQUIAL) "colloquial" else "formal"
+
+        private fun orderValue(order: BilingualLineOrder): String =
+            if (order == BilingualLineOrder.SOURCE_FIRST) "source_first" else "translation_first"
     }
 }

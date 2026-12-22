@@ -25,6 +25,18 @@ data class TranslatedCue(
 )
 
 interface SubtitleTranslationProvider {
+    /** Stable identifier used in cache keys and provider status reporting. */
+    val id: String get() = "provider"
+
+    /** Human-readable provider name for honest UI status. */
+    val displayName: String get() = id
+
+    /** Model/runtime revision; bump it when output for the same input may change. */
+    val modelVersion: String get() = "1"
+
+    /** Honest capabilities. The default is a single-cue provider with no special claims. */
+    val capabilities: TranslationCapabilities get() = TranslationCapabilities.singleCue(id)
+
     suspend fun translate(request: TranslationRequest): List<TranslatedCue>
 }
 

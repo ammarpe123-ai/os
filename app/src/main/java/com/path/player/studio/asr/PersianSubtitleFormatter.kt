@@ -44,11 +44,8 @@ object PersianSubtitleFormatter {
             text = withZwnj
         }
 
-        if (style == PersianSubtitleStyle.FORMAL && ScriptDetector.classify(text) == TextScript.PERSIAN_ARABIC) {
-            val punctuated = ELLIPSIS.replace(text, "…")
-                .replace(',', '،')
-                .replace(';', '؛')
-                .replace('?', '؟')
+        if (style == PersianSubtitleStyle.FORMAL && containsPersianLetter(text)) {
+            val punctuated = convertPersianPunctuation(ELLIPSIS.replace(text, "…"))
             if (punctuated != text) {
                 changes += PersianFormatChange.PUNCTUATION
                 text = PersianTextNormalizer.normalize(punctuated).normalized
@@ -56,6 +53,57 @@ object PersianSubtitleFormatter {
         }
         return PersianFormatResult(text.trim(), changes)
     }
+
+    private fun containsPersianLetter(text: String): Boolean =
+        text.any { it.isLetter() && it.code in 0x0600..0x06FF }
+
+    /**
+     * Converts Latin comma/semicolon/question mark only where Persian text is involved.
+     * A fully Latin token such as "Microsoft," keeps its punctuation, so a brand or a
+     * Latin phrase inside a Persian cue is not rewritten.
+     */
+    private fun convertPersianPunctuation(text: String): String {
+        val tokens = Regex("\\S+|\\s+").findAll(text).map { it.value }.toList()
+        if (tokens.isEmpty()) return text
+        val persianToken = BooleanArray(tokens.size) { index ->
+            tokens[index].any { it.isLetter() && it.code in 0x0600..0x06FF }
+        }
+        fun nearestNonSpace(from: Int, step: Int): Int? {
+            var index = from
+            while (index in tokens.indices) {
+                if (tokens[index].isNotBlank()) return index
+                index += step
+            }
+            return null
+        }
+        val output = StringBuilder(text.length)
+        tokens.forEachIndexed { index, token ->
+            if (token.isBlank()) {
+                output.append(token)
+                return@forEachIndexed
+            }
+            val punctuationOnly = token.none { it.isLetterOrDigit() }
+            val persian = persianToken[index] || (punctuationOnly &&
+                (nearestNonSpace(index - 1, -1)?.let { persianToken[it] } == true ||
+                    nearestNonSpace(index + 1, 1)?.let { persianToken[it] } == true))
+            if (!persian) {
+                output.append(token)
+                return@forEachIndexed
+            }
+            token.forEach { character ->
+                output.append(
+                    when (character) {
+                        ',' -> '،'
+                        ';' -> '؛'
+                        '?' -> '؟'
+                        else -> character
+                    }
+                )
+            }
+        }
+        return output.toString()
+    }
+
 
     private fun attachZwnj(text: String): String {
         var result = MI_PREFIX.replace(text) { match ->

@@ -1,0 +1,19 @@
+# id	category	sourceLang	targetLang	source	reference	requiredNumbers	requiredTerms
+amb-01	AMBIGUITY	en	fa	I saw her duck.	او را دیدم که خم شد.	-	-
+amb-02	AMBIGUITY	fa	en	او با تلفن صحبت کرد.	He spoke on the phone.	-	-
+idiom-01	IDIOM	en	fa	Break a leg!	موفق باشی!	-	-
+idiom-02	IDIOM	fa	en	دلم برایت تنگ شده.	I miss you.	-	-
+coll-01	COLLOQUIAL	en	fa	Gonna grab a bite.	میرم یه چیزی بخورم.	-	-
+coll-02	COLLOQUIAL	fa	en	بریم یه چایی بخوریم.	Let's go grab some tea.	-	-
+coll-03	COLLOQUIAL	en	fa	What's up, man?	چه خبر، رفیق؟	-	-
+name-01	NAMES	en	fa	Harry met Hermione at Hogwarts.	هری در هاگوارتز با هرمیون دیدار کرد.	-	هری,هاگوارتز,هرمیون
+name-02	NAMES	fa	en	علی و مریم به تهران رفتند.	Ali and Maryam went to Tehran.	-	Ali,Maryam,Tehran
+num-01	NUMBERS	en	fa	The train leaves at 7:45 from platform 3.	قطار ساعت ۷:۴۵ از سکوی ۳ حرکت می‌کند.	7:45,3	-
+num-02	NUMBERS	fa	en	ساعت ۹:۳۰ دقیقه بیا.	Come at 9:30.	9:30	-
+multi-01	MULTI_CUE	en	fa	I wanted to tell you that the meeting moved to Monday.	می‌خواستم بگویم که جلسه به دوشنبه منتقل شد.	-	-
+punct-01	PUNCTUATION	en	fa	Wait, what? Are you serious?	صبر کن، چی؟ جدی می‌گویی؟	-	-
+punct-02	PUNCTUATION	fa	en	واقعاً؟ نمی‌توانم باور کنم!	Really? I can't believe it!	-	-
+mixed-01	MIXED_SCRIPT	en	fa	Open Microsoft Word and click Save.	Microsoft Word را باز کن و Save را بزن.	-	Microsoft,Word,Save
+mixed-02	MIXED_SCRIPT	fa	en	لطفاً فایل PDF را با Word باز کن.	Please open the PDF file with Word.	-	PDF,Word
+long-01	LONG_CAPTION	en	fa	If you keep ignoring the warning lights, the engine will eventually fail and you will be stranded on the road.	اگر چراغ‌های هشدار را نادیده بگیری، موتور در نهایت از کار می‌افتد و در جاده گیر می‌افتی.	-	-
+long-02	LONG_CAPTION	fa	en	وقتی باران شدید شروع شد، همه به سمت ایستگاه دویدند تا قطار آخر را از دست ندهند.	When the heavy rain started, everyone ran toward the station so they would not miss the last train.	-	-
