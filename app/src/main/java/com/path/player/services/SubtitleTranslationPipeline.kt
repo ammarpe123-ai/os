@@ -20,7 +20,9 @@ data class SubtitleTranslationOutcome(
     /** Source cues exactly as parsed, for bilingual composition. */
     val sourceCues: List<SubtitleCue> = emptyList(),
     /** Delivered cues (translated, or source text for rejected cues), timing unchanged. */
-    val translatedCues: List<SubtitleCue> = emptyList()
+    val translatedCues: List<SubtitleCue> = emptyList(),
+    /** Original WebVTT STYLE/REGION/NOTE blocks, preserved for bilingual re-serialization. */
+    val headerBlocks: List<String> = emptyList()
 )
 
 /**
@@ -59,7 +61,21 @@ class SubtitleTranslationPipeline(
         require(translated.size == document.cues.size) {
             "ترجمه ناقص است؛ فایل خروجی ساخته نشد."
         }
-        val untranslated = translated.count { it.untranslated }
+        // Validate every cue, not only the flags a provider chose to set. A provider that
+        // echoes the source or returns the wrong script must not be saved as a translation.
+        val failing = TranslationQualityGuard.failingCueIndices(
+            translated,
+            targetLanguageTag,
+            document.cues
+        )
+        val delivered = translated.mapIndexed { index, result ->
+            if (index in failing && !result.untranslated) {
+                result.copy(text = document.cues[index].text, untranslated = true)
+            } else {
+                result
+            }
+        }
+        val untranslated = delivered.count { it.untranslated }
         // A cue the provider could not translate keeps its source line, exactly like the
         // one-tap flow. Only a fully failed translation is refused, so a translated file is
         // never presented as complete when nothing in it was actually translated.
@@ -68,7 +84,7 @@ class SubtitleTranslationPipeline(
         }
         val translatedDocument = document.copy(
             cues = document.cues.mapIndexed { index, cue ->
-                val result = translated[index]
+                val result = delivered[index]
                 require(result.startMs == cue.startMs && result.endMs == cue.endMs) {
                     "زمان‌بندی زیرنویس تغییر کرده است؛ فایل خروجی ساخته نشد."
                 }
@@ -86,7 +102,8 @@ class SubtitleTranslationPipeline(
             text = text,
             untranslatedCues = untranslated,
             sourceCues = document.cues,
-            translatedCues = translatedDocument.cues
+            translatedCues = translatedDocument.cues,
+            headerBlocks = translatedDocument.headerBlocks
         )
     }
 }
