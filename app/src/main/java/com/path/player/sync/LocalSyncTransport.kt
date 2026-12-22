@@ -48,7 +48,7 @@ internal object SyncHandshake {
         val clientId = clientHello.fields["deviceId"].orEmpty()
         if (clientId.isBlank() || clientId.length > 128) throw IOException("Client device id is invalid.")
         val key = secret.deriveSessionKey(deviceId, clientId, salt)
-        return SecureChannel(key) to clientId
+        return SecureChannel(key, SecureChannel.Direction.HOST) to clientId
     }
 
     fun client(socket: Socket, secret: PairingSecret, deviceId: String, deviceName: String): Pair<SecureChannel, String> {
@@ -63,7 +63,7 @@ internal object SyncHandshake {
             SyncProtocol.hello(deviceId, deviceName, "client", hostHello.fields["salt"].orEmpty())
         ))
         val key = secret.deriveSessionKey(hostId, deviceId, salt)
-        return SecureChannel(key) to hostId
+        return SecureChannel(key, SecureChannel.Direction.CLIENT) to hostId
     }
 }
 

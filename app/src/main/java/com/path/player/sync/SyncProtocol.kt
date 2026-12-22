@@ -21,7 +21,13 @@ object SyncProtocol {
     const val MAX_FRAME_BYTES = 256 * 1024
     private const val MAX_FIELDS = 32
     private const val MAX_KEY_BYTES = 64
-    private const val MAX_VALUE_BYTES = 8 * 1024
+
+    /**
+     * Hard ceiling for a single field value. The length prefix is a 16-bit unsigned short, so this
+     * must stay well below 65 535 bytes; [SyncSettingsSnapshot] validates its payload against it so
+     * a snapshot the model accepts can always be encoded.
+     */
+    internal const val MAX_VALUE_BYTES = 8 * 1024
 
     enum class MessageType { HELLO, COMMAND, STATE, ACK, REVOKE, ERROR }
 

@@ -1,6 +1,12 @@
 package com.path.player.sync
 
-/** A versioned, opaque settings payload exchanged between paired devices. */
+/**
+ * A versioned, opaque settings payload exchanged between paired devices.
+ *
+ * The payload is bounded by the sync protocol's per-field byte limit (not a looser character
+ * count) so that every snapshot the model accepts can actually be encoded onto the wire instead of
+ * throwing later when the connection is already open.
+ */
 data class SyncSettingsSnapshot(
     val version: Long,
     val updatedAtMs: Long,
@@ -9,11 +15,14 @@ data class SyncSettingsSnapshot(
     init {
         require(version >= 0L) { "Version must not be negative." }
         require(updatedAtMs >= 0L) { "Timestamp must not be negative." }
-        require(payload.length <= MAX_PAYLOAD_CHARACTERS) { "Settings payload is too large." }
+        require(payload.toByteArray(Charsets.UTF_8).size <= SyncProtocol.MAX_VALUE_BYTES) {
+            "Settings payload is too large."
+        }
     }
 
     companion object {
-        const val MAX_PAYLOAD_CHARACTERS = 64 * 1024
+        /** Maximum payload size in UTF-8 bytes; equals the protocol's per-field ceiling. */
+        const val MAX_PAYLOAD_BYTES = SyncProtocol.MAX_VALUE_BYTES
     }
 }
 

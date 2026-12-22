@@ -11,6 +11,9 @@ class SyncCryptoTest {
 
     private val key = ByteArray(32) { (it * 7).toByte() }
 
+    private fun host(key: ByteArray = this.key) = SecureChannel(key, SecureChannel.Direction.HOST)
+    private fun client(key: ByteArray = this.key) = SecureChannel(key, SecureChannel.Direction.CLIENT)
+
     @Test
     fun `hkdf is deterministic and length-correct`() {
         val a = SyncCrypto.hkdfSha256(key, "salt".toByteArray(), "info".toByteArray(), 32)
@@ -27,21 +30,64 @@ class SyncCryptoTest {
     }
 
     @Test
-    fun `seal and open round-trips`() {
-        val channel = SecureChannel(key)
+    fun `host seal and client open round-trips`() {
+        val sender = host()
+        val receiver = client()
         val plaintext = "سلام دنیا".toByteArray()
-        val frame = channel.seal(plaintext, "aad".toByteArray())
-        assertArrayEquals(plaintext, channel.open(frame, "aad".toByteArray()))
+        val frame = sender.seal(plaintext, "aad".toByteArray())
+        assertArrayEquals(plaintext, receiver.open(frame, "aad".toByteArray()))
+    }
+
+    @Test
+    fun `client seal and host open round-trips`() {
+        val sender = client()
+        val receiver = host()
+        val plaintext = "play".toByteArray()
+        val frame = sender.seal(plaintext)
+        assertArrayEquals(plaintext, receiver.open(frame))
+    }
+
+    @Test
+    fun `a channel rejects its own sealed frame to block reflection`() {
+        // Both peers share the same session key, so without a direction tag a captured frame could
+        // be reflected back to the side that produced it and accepted as an inbound frame.
+        val channel = host()
+        val frame = channel.seal("command".toByteArray())
+        var failed = false
+        try {
+            channel.open(frame)
+        } catch (expected: SecurityException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `a host frame is rejected when reflected back to the host`() {
+        val hostChannel = host()
+        val clientChannel = client()
+        val frame = hostChannel.seal("state".toByteArray())
+        // The legitimate receiver (client) accepts it.
+        assertArrayEquals("state".toByteArray(), clientChannel.open(frame))
+        // But the host must never accept its own frame as an inbound client message.
+        var failed = false
+        try {
+            hostChannel.open(frame)
+        } catch (expected: SecurityException) {
+            failed = true
+        }
+        assertTrue(failed)
     }
 
     @Test
     fun `tampered ciphertext is rejected`() {
-        val channel = SecureChannel(key)
-        val frame = channel.seal("secret".toByteArray())
+        val sender = host()
+        val receiver = client()
+        val frame = sender.seal("secret".toByteArray())
         frame[frame.size - 1] = (frame[frame.size - 1].toInt() xor 0x01).toByte()
         var failed = false
         try {
-            channel.open(frame)
+            receiver.open(frame)
         } catch (expected: SecurityException) {
             failed = true
         }
@@ -50,12 +96,13 @@ class SyncCryptoTest {
 
     @Test
     fun `replayed frame is rejected`() {
-        val channel = SecureChannel(key)
-        val frame = channel.seal("once".toByteArray())
-        channel.open(frame)
+        val sender = host()
+        val receiver = client()
+        val frame = sender.seal("once".toByteArray())
+        receiver.open(frame)
         var failed = false
         try {
-            channel.open(frame)
+            receiver.open(frame)
         } catch (expected: SecurityException) {
             failed = true
         }
@@ -64,7 +111,7 @@ class SyncCryptoTest {
 
     @Test
     fun `every sealed frame uses a distinct nonce`() {
-        val channel = SecureChannel(key)
+        val channel = host()
         val nonces = (0 until 500).map { index ->
             val frame = channel.seal("frame-$index".toByteArray())
             frame.copyOfRange(9, 21).toList()
@@ -74,7 +121,7 @@ class SyncCryptoTest {
 
     @Test
     fun `concurrent sealing produces distinct counters and nonces`() {
-        val channel = SecureChannel(key)
+        val channel = host()
         val frames = java.util.Collections.synchronizedList(ArrayList<ByteArray>())
         val threads = (0 until 8).map {
             Thread {
@@ -91,9 +138,9 @@ class SyncCryptoTest {
 
     @Test
     fun `wrong key cannot open a frame`() {
-        val sender = SecureChannel(key)
+        val sender = host()
         val frame = sender.seal("data".toByteArray())
-        val receiver = SecureChannel(ByteArray(32) { 1 })
+        val receiver = client(ByteArray(32) { 1 })
         var failed = false
         try {
             receiver.open(frame)
@@ -146,8 +193,8 @@ class SyncCryptoTest {
         val sessionTwoKey = secret.deriveSessionKey("host", "client", sessionTwoSalt)
         assertFalse(sessionOneKey.contentEquals(sessionTwoKey))
 
-        val captured = SecureChannel(sessionOneKey).seal("play".toByteArray())
-        val nextSession = SecureChannel(sessionTwoKey)
+        val captured = host(sessionOneKey).seal("play".toByteArray())
+        val nextSession = client(sessionTwoKey)
         var failed = false
         try {
             nextSession.open(captured)
@@ -159,14 +206,15 @@ class SyncCryptoTest {
 
     @Test
     fun `counters are scoped to a single session channel`() {
-        val firstSession = SecureChannel(key)
-        val secondSession = SecureChannel(key)
-        val firstFrame = firstSession.seal("a".toByteArray())
-        val secondFrame = secondSession.seal("b".toByteArray())
-        // A fresh channel starts at the same counter; that is safe because the session key
-        // changes per handshake and the counter is authenticated as AAD.
+        // A fresh channel starts its counter at 0. That is safe because the session key changes per
+        // handshake and the counter is authenticated as AAD. Each channel still interoperates only
+        // with the opposite direction of the same session.
+        val firstHost = host()
+        val secondHost = host()
+        val firstFrame = firstHost.seal("a".toByteArray())
+        val secondFrame = secondHost.seal("b".toByteArray())
         assertEquals(firstFrame.copyOfRange(1, 9).toList(), secondFrame.copyOfRange(1, 9).toList())
-        assertArrayEquals("a".toByteArray(), firstSession.open(firstFrame))
-        assertArrayEquals("b".toByteArray(), secondSession.open(secondFrame))
+        assertArrayEquals("a".toByteArray(), client().open(firstFrame))
+        assertArrayEquals("b".toByteArray(), client().open(secondFrame))
     }
 }
