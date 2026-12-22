@@ -78,6 +78,56 @@ class SleepTimerPolicyTest {
     }
 
     @Test
+    fun `end of video timer stops when a queue auto advances`() {
+        val state = SleepTimerPolicy.start(SleepTimerOption.END_OF_VIDEO, 0L)
+
+        // A non-final item never reports STATE_ENDED; the auto-advance must still stop it.
+        assertTrue(
+            SleepTimerPolicy.shouldStopAtEndOfVideo(
+                state,
+                autoAdvanced = true,
+                playbackEnded = false
+            )
+        )
+        // The final item reaching STATE_ENDED also stops.
+        assertTrue(
+            SleepTimerPolicy.shouldStopAtEndOfVideo(
+                state,
+                autoAdvanced = false,
+                playbackEnded = true
+            )
+        )
+    }
+
+    @Test
+    fun `end of video timer ignores transitions it did not trigger`() {
+        val state = SleepTimerPolicy.start(SleepTimerOption.END_OF_VIDEO, 0L)
+        // Neither an auto-advance nor a real end has happened yet.
+        assertFalse(
+            SleepTimerPolicy.shouldStopAtEndOfVideo(
+                state,
+                autoAdvanced = false,
+                playbackEnded = false
+            )
+        )
+    }
+
+    @Test
+    fun `fixed and cancelled timers never stop on a queue advance`() {
+        val fixed = SleepTimerPolicy.start(SleepTimerOption.MINUTES_5, 0L)
+        assertFalse(
+            SleepTimerPolicy.shouldStopAtEndOfVideo(fixed, autoAdvanced = true, playbackEnded = true)
+        )
+        assertFalse(
+            SleepTimerPolicy.shouldStopAtEndOfVideo(
+                SleepTimerState.INACTIVE,
+                autoAdvanced = true,
+                playbackEnded = true
+            )
+        )
+    }
+
+    @Test
     fun `storage values round-trip`() {
         SleepTimerOption.entries.forEach { option ->
             assertEquals(option, SleepTimerOption.fromStorage(option.storageValue))

@@ -151,6 +151,7 @@ import ir.masir.os.core.playback.PlaybackCommand
 import ir.masir.os.core.library.MediaLibraryRepository as CoreMediaLibraryRepository
 import com.path.player.feature.player.AttachedSubtitleMatcher
 import com.path.player.feature.player.PipAspectRatioPolicy
+import com.path.player.feature.player.PipEligibilityPolicy
 import com.path.player.feature.player.PlaybackErrorClassifier
 import com.path.player.feature.player.SubtitleTrackIdentity
 import com.path.player.feature.player.TrackOption
@@ -718,13 +719,25 @@ private fun OsPlayerApp(
     }
     var sleepTimerClockMs by remember { mutableStateOf(System.currentTimeMillis()) }
     var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    // Devices without PiP (notably Android TV) must not be offered a "floating window"
+    // action that silently fails; `enterPictureInPictureMode` returns false there.
+    val hasPipFeature = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
     SideEffect {
         // Vault media and an app-locked session are never eligible for PiP: a PiP window
         // would keep protected video visible outside the lock gate.
-        val pipBlockedByLock = appLocked || appLock.gatesEntireApp ||
-            (appLock.gatesVault && isVaultMedia)
-        PipController.eligible = !pipBlockedByLock && isPlayerOpen && playbackUiState.isPlaying &&
-            currentMediaUri != null && !MediaIdentity.isVault(currentMediaUri.toString())
+        PipController.eligible = PipEligibilityPolicy.eligible(
+            available = PipEligibilityPolicy.available(
+                hasPipFeature = hasPipFeature,
+                isVaultMedia = isVaultMedia,
+                gatesEntireApp = appLock.gatesEntireApp,
+                appLocked = appLocked
+            ),
+            isPlayerOpen = isPlayerOpen,
+            isPlaying = playbackUiState.isPlaying,
+            hasMedia = currentMediaUri != null
+        )
     }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     val favoritesPreferences = remember {
@@ -1233,9 +1246,15 @@ private fun OsPlayerApp(
         }
     }
 
-    // An end-of-video timer clears itself once the media actually ends.
+    // An end-of-video timer clears itself once the final media item actually ends. Queue
+    // auto-advance is handled in the player listener, which also pauses the next item.
     LaunchedEffect(playbackUiState.hasEnded) {
-        if (playbackUiState.hasEnded && sleepTimer.isEndOfVideo) {
+        if (SleepTimerPolicy.shouldStopAtEndOfVideo(
+                state = sleepTimer,
+                autoAdvanced = false,
+                playbackEnded = playbackUiState.hasEnded
+            )
+        ) {
             sleepTimer = SleepTimerState.INACTIVE
         }
     }
@@ -1379,6 +1398,22 @@ private fun OsPlayerApp(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // "Stop at the end of this video" must also fire when a queue auto-advances:
+                // ExoPlayer moves to the next item and never reports STATE_ENDED for the one
+                // that just finished, so a STATE_ENDED-only check would play the whole queue.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                    SleepTimerPolicy.shouldStopAtEndOfVideo(
+                        state = sleepTimer,
+                        autoAdvanced = true,
+                        playbackEnded = false
+                    )
+                ) {
+                    sleepTimer = SleepTimerState.INACTIVE
+                    sleepTimerClockMs = System.currentTimeMillis()
+                    runCatching { player.pause() }
+                    seekFeedback = "تایمر خواب: پایان ویدیو؛ پخش متوقف شد"
+                    seekFeedbackVersion++
+                }
                 val uri = mediaItem?.localConfiguration?.uri ?: return
                 if (activeMedia?.uri?.let { MediaIdentity.same(it, uri.toString()) } == true) return
                 activeMedia = ActiveMedia(uri.toString(), mediaDisplayName(uri))
@@ -2654,7 +2689,12 @@ private fun OsPlayerApp(
             autoHideControls = playerBehavior.autoHideControls,
             autoHideDelayMs = playerBehavior.autoHideDelaySeconds * 1_000L,
             keepScreenOn = playerBehavior.keepScreenOn,
-            pipAvailable = !isVaultMedia && !appLock.gatesEntireApp && !appLocked,
+            pipAvailable = PipEligibilityPolicy.available(
+                hasPipFeature = hasPipFeature,
+                isVaultMedia = isVaultMedia,
+                gatesEntireApp = appLock.gatesEntireApp,
+                appLocked = appLocked
+            ),
             smartTimeline = smartTimeline
         )
         val vaultGateVisible = vaultPlaybackLocked && appLock.gatesVault && isVaultMedia

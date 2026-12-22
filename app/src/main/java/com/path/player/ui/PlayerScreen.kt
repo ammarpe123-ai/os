@@ -1319,7 +1319,11 @@ private fun VideoSurface(
             )
             view.applySubtitleAppearance(ui.subtitleAppearance)
             view.onSurfaceTap = onSurfaceTap
-        }
+        },
+        // Detach the PlayerView from the long-lived MediaController when the surface leaves
+        // composition (portrait↔fullscreen, PiP). Otherwise every switch leaves the old
+        // PlayerView registered as a listener on the controller — a growing listener leak.
+        onRelease = { view -> view.player = null }
     )
 }
 

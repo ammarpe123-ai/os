@@ -61,6 +61,20 @@ object SleepTimerPolicy {
         return nowEpochMs >= deadline
     }
 
+    /**
+     * True when an end-of-video timer must stop playback at the current item's boundary.
+     *
+     * [autoAdvanced] is true when the player moved to the next queue item on its own. A
+     * finished item that is not the last one never reports `STATE_ENDED` — ExoPlayer
+     * auto-advances instead — so a `STATE_ENDED`-only check would let a whole playlist keep
+     * playing. [playbackEnded] is true when the final item reaches `STATE_ENDED`.
+     */
+    fun shouldStopAtEndOfVideo(
+        state: SleepTimerState,
+        autoAdvanced: Boolean,
+        playbackEnded: Boolean
+    ): Boolean = state.isEndOfVideo && (autoAdvanced || playbackEnded)
+
     /** Compact Persian label for the active timer, e.g. "خواب: ۱۲:۳۴". */
     fun statusLabel(state: SleepTimerState, nowEpochMs: Long): String? {
         val option = state.option ?: return null
