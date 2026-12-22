@@ -52,6 +52,22 @@ class AudioStudioSettingsTest {
     }
 
     @Test
+    fun savedBandLevelsSurviveNormalizationBeforeEffectsAreAvailable() {
+        val saved = AudioStudioSettings(
+            enabled = true,
+            bandLevelsMb = listOf(-250, 0, 350, 100, -100),
+            bassStrength = 200,
+            loudnessGainMb = 150
+        )
+        val beforeSession = saved.normalized(emptyList())
+
+        assertEquals(saved.bandLevelsMb, beforeSession.bandLevelsMb)
+        assertEquals(saved.bassStrength, beforeSession.bassStrength)
+        assertEquals(saved.loudnessGainMb, beforeSession.loudnessGainMb)
+        assertEquals(saved.bandLevelsMb, beforeSession.normalized(bands).bandLevelsMb)
+    }
+
+    @Test
     fun disabledStateIsPreservedByNormalization() {
         val disabled = AudioStudioSettings(enabled = false).normalized(bands)
         assertFalse(disabled.enabled)

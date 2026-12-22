@@ -23,8 +23,15 @@ data class AudioStudioSettings(
     val loudnessGainMb: Int = 0
 ) {
     fun normalized(bands: List<AudioStudioBand>): AudioStudioSettings {
-        val levels = bands.mapIndexed { index, band ->
-            (bandLevelsMb.getOrNull(index) ?: 0).coerceIn(band.minLevelMb, band.maxLevelMb)
+        // An audio session without a usable equalizer exposes no bands. Collapsing the saved
+        // levels to an empty list here would then be persisted back and destroy the user's
+        // per-media settings before the effects become available.
+        val levels = if (bands.isEmpty()) {
+            bandLevelsMb
+        } else {
+            bands.mapIndexed { index, band ->
+                (bandLevelsMb.getOrNull(index) ?: 0).coerceIn(band.minLevelMb, band.maxLevelMb)
+            }
         }
         return copy(
             bandLevelsMb = levels,

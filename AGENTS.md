@@ -395,6 +395,6 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   600M: CC-BY-NC-4.0, ~2.46 GB fp32; M2M100 418M: MIT, ~1.94 GB fp32; OPUS-MT licence/size not
   verified) is recorded in `docs/OS5.1-TRANSLATION-AND-UX-ROADMAP.md`. ONNX Runtime exists but has
   no translation model/tokenizer/install path. Do not claim offline translation beyond ML Kit.
-- Verification for this branch: 1258 JVM tests, 0 failures; lint 0 errors; `compileDebugAndroidTestKotlin`
-  and `assembleDebug` pass; debug APK SHA-256 `c03ec1ce62717b5a6f0c4c6c559f50e980697cc1d90d3e92354ff51ccf377070`.
+- Verification for this branch: 1259 JVM tests, 0 failures; lint 0 errors; `compileDebugAndroidTestKotlin`
+  and `assembleDebug` pass; debug APK SHA-256 `3155503b2f83acb6077a38c8e2dba6a5b0e06e2ea09206f83be639aa91e2ec36`.
   No emulator/device QA.

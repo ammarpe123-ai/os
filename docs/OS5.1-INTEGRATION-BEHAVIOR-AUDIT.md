@@ -116,6 +116,20 @@ has a root-cause change and a regression test.
 - **Tests:** `SyncCryptoTest` (max sealed frame fits, oversize rejected), plus existing protocol
   round-trips.
 
+### I-7 (Medium, audio) — per-media equalizer settings could be erased before the audio session existed
+
+- **Journey:** enable an EQ preset for a video, close and reopen the app, start the same video.
+- **Reproduction:** the first composition can run before the player has an audio session id, so
+  `AudioStudioController` exposes no bands. `AudioStudioSettings.normalized(emptyList())` collapsed
+  the saved band levels to an empty list; the `LaunchedEffect` then wrote that empty list back to
+  `os_audio_studio`, destroying the saved preset. When the real session arrived, there was nothing
+  left to restore.
+- **Root cause:** normalization treated "no bands available yet" the same as "all bands at zero".
+- **Fix:** `AudioStudioSettings.normalized` preserves saved levels when the band list is empty; it
+  still clamps them once real bands arrive. The existing per-media persistence and controller wiring
+  are unchanged.
+- **Tests:** `AudioStudioSettingsTest.savedBandLevelsSurviveNormalizationBeforeEffectsAreAvailable`.
+
 ### I-6 (Low, network) — pairing code accepted a padded five-digit prefix
 
 - **Journey:** entering the six-digit pairing code by hand.
@@ -218,13 +232,13 @@ Command (single Gradle invocation after all fixes):
 
 Result: **BUILD SUCCESSFUL in 2m 32s**, 75 actionable tasks (final run after the word-boundary glossary fix; an earlier identical chain also passed).
 
-- `:app:testDebugUnitTest` — **176 suites, 1258 tests, 0 failures, 0 errors, 0 skipped**
+- `:app:testDebugUnitTest` — **176 suites, 1259 tests, 0 failures, 0 errors, 0 skipped**
   (parsed from `app/build/test-results/testDebugUnitTest/*.xml`). Baseline before this pass was
-  172 suites / 1234 tests / 0 failures; the 24 added tests are the integration regressions and
+  172 suites / 1234 tests / 0 failures; the 25 added tests are the integration regressions and
   translation-glossary tests.
-- `:app:testReleaseUnitTest` — **176 suites, 1258 tests, 0 failures, 0 errors, 0 skipped**.
+- `:app:testReleaseUnitTest` — **176 suites, 1259 tests, 0 failures, 0 errors, 0 skipped**.
 - `:app:assembleRelease` — success; unsigned APK `app/build/outputs/apk/release/app-release-unsigned.apk`
-  (170,443,427 bytes, SHA-256 `5106237e4a3a9f7bf438cd50eec1577d5e849db5640b4e1fedba432a9389f36a`).
+  (170,443,427 bytes, SHA-256 `b4c73f23f4579bec518d74a2c5ecc3963a3ffd8132a177059ccef2b5f29aeaec`).
   No production signing key exists and none was added.
 - `:app:lintDebug` — **0 errors** (`app/build/reports/lint-results-debug.xml` has no
   `severity="Error"`); warnings/hints are in the HTML report.
@@ -235,7 +249,7 @@ APK inspected:
 
 - Path: `app/build/outputs/apk/debug/app-debug.apk`
 - Size: 180,023,079 bytes (≈ 171.7 MiB)
-- SHA-256: `c03ec1ce62717b5a6f0c4c6c559f50e980697cc1d90d3e92354ff51ccf377070`
+- SHA-256: `3155503b2f83acb6077a38c8e2dba6a5b0e06e2ea09206f83be639aa91e2ec36`
 - Package/version: `com.path.player`, versionCode `9`, versionName `4.1.0`
 - minSdk `26`, targetSdk `36`, compileSdk `36`
 - Signing: debug certificate `C=US, O=Android, CN=Android Debug`, APK Signature Scheme v2; no

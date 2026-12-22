@@ -149,7 +149,7 @@ Status legend: **موجود** (already real), **جزئی** (partial/needs improv
 
 | # | Idea | Status | Priority | Note |
 | --- | --- | --- | --- | --- |
-| C1 | Multi-band EQ and saved profiles | موجود | — | Real `Equalizer` + presets, per-media persistence, optional effects. |
+| C1 | Multi-band EQ and saved profiles | موجود | — | Real `Equalizer` + presets, per-media persistence; OS 5.1 stopped pre-session normalization from erasing saved levels. |
 | C2 | Speech clarity without claiming source separation | جزئی | — | VOICE EQ preset only; documented as EQ, not separation. |
 | C3 | Audio track/language selection | موجود | — | Track panel and persistence. |
 | C4 | Loudness normalization with clipping protection | جزئی | P1 | `LoudnessEnhancer` gain only, no measured normalization/clip guard; cap exists. |
