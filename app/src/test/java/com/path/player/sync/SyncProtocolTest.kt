@@ -174,4 +174,21 @@ class SyncProtocolTest {
         }
         assertTrue(failed)
     }
+
+    @Test
+    fun `a maximum-size settings payload fits the wire field limit`() {
+        // The snapshot payload is bounded by the protocol's per-field byte ceiling, so a snapshot
+        // the model accepts can always be encoded instead of throwing mid-connection.
+        val payload = "س".repeat(SyncSettingsSnapshot.MAX_PAYLOAD_BYTES / 2)
+        assertEquals(SyncSettingsSnapshot.MAX_PAYLOAD_BYTES, payload.toByteArray(Charsets.UTF_8).size)
+        val snapshot = SyncSettingsSnapshot(version = 9, updatedAtMs = 1_000L, payload = payload)
+        val decoded = SyncProtocol.decode(SyncProtocol.encode(SyncProtocol.state(snapshot)))
+        assertEquals(snapshot, SyncProtocol.parseState(decoded))
+    }
+
+    @Test
+    fun `a settings payload one byte over the wire limit is rejected at construction`() {
+        val overLimit = "س".repeat(SyncSettingsSnapshot.MAX_PAYLOAD_BYTES / 2) + "x"
+        assertThrows { SyncSettingsSnapshot(version = 1, updatedAtMs = 1L, payload = overLimit) }
+    }
 }

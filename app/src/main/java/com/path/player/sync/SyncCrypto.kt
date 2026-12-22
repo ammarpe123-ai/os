@@ -62,15 +62,28 @@ object SyncCrypto {
 /**
  * Authenticated, ordered, encrypted frame channel.
  *
+ * Both peers derive the same session key, so the key alone cannot tell the two directions apart.
+ * Each [SecureChannel] is therefore bound to one [Direction]: [seal] authenticates frames with the
+ * local direction tag and [open] only accepts frames carrying the peer's direction tag. Without
+ * this binding a captured frame could be reflected back to its own sender and accepted as an
+ * inbound frame (cross-direction replay), because the counter space and key are shared.
+ *
  * Each [seal] increments a send counter; [open] rejects any frame whose counter is not strictly
  * ahead of the last accepted one, which blocks replays over a reconnecting socket. A failed GCM tag
  * surfaces as [SecurityException] so callers never act on unauthenticated data.
  */
-class SecureChannel(key: ByteArray) {
+class SecureChannel(key: ByteArray, private val localDirection: Direction) {
     init {
         require(key.size == 32) { "Channel key must be 256 bits." }
     }
 
+    /** Which side of the pair this channel sends on. */
+    enum class Direction(val tag: Byte) { HOST(1), CLIENT(2) }
+
+    private val peerDirection: Direction = when (localDirection) {
+        Direction.HOST -> Direction.CLIENT
+        Direction.CLIENT -> Direction.HOST
+    }
     private val keySpec = SecretKeySpec(key, "AES")
     private val random = SecureRandom()
     private var sendCounter = 0L
@@ -88,6 +101,7 @@ class SecureChannel(key: ByteArray) {
         val cipher = Cipher.getInstance(AES_TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, keySpec, GCMParameterSpec(TAG_BITS, iv))
         cipher.updateAAD(associatedData)
+        cipher.updateAAD(byteArrayOf(localDirection.tag))
         cipher.updateAAD(longToBytes(counter))
         cipher.updateAAD(byteArrayOf(PROTOCOL_VERSION))
         val ciphertext = cipher.doFinal(plaintext)
@@ -115,6 +129,7 @@ class SecureChannel(key: ByteArray) {
         val cipher = Cipher.getInstance(AES_TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, keySpec, GCMParameterSpec(TAG_BITS, iv))
         cipher.updateAAD(associatedData)
+        cipher.updateAAD(byteArrayOf(peerDirection.tag))
         cipher.updateAAD(longToBytes(counter))
         cipher.updateAAD(byteArrayOf(PROTOCOL_VERSION))
         val plaintext = try {
