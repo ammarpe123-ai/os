@@ -49,7 +49,8 @@ private data class TranslatedFile(
     val name: String,
     val bytes: ByteArray,
     val untranslatedCues: Int,
-    val bilingual: Boolean
+    val bilingual: Boolean,
+    val signature: TranslationRequestSignature
 )
 
 @Composable
@@ -143,7 +144,7 @@ fun OsSubtitleTranslationPanel(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = sourceLanguage,
-                    onValueChange = { sourceLanguage = it },
+                    onValueChange = { sourceLanguage = it; translated = null },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     label = { Text("زبان مبدأ") },
@@ -151,7 +152,7 @@ fun OsSubtitleTranslationPanel(
                 )
                 OutlinedTextField(
                     value = targetLanguage,
-                    onValueChange = { targetLanguage = it },
+                    onValueChange = { targetLanguage = it; translated = null },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     label = { Text("زبان مقصد") },
@@ -184,14 +185,14 @@ fun OsSubtitleTranslationPanel(
             }
             if (bilingual) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { lineOrder = BilingualLineOrder.TRANSLATION_FIRST }) {
+                    OutlinedButton(onClick = { lineOrder = BilingualLineOrder.TRANSLATION_FIRST; translated = null }) {
                         Text(
                             if (lineOrder == BilingualLineOrder.TRANSLATION_FIRST) "✓ ترجمه اول" else "ترجمه اول",
                             color = OsPalette.textPrimary,
                             fontSize = 10.sp
                         )
                     }
-                    OutlinedButton(onClick = { lineOrder = BilingualLineOrder.SOURCE_FIRST }) {
+                    OutlinedButton(onClick = { lineOrder = BilingualLineOrder.SOURCE_FIRST; translated = null }) {
                         Text(
                             if (lineOrder == BilingualLineOrder.SOURCE_FIRST) "✓ متن اصلی اول" else "متن اصلی اول",
                             color = OsPalette.textPrimary,
@@ -286,7 +287,7 @@ fun OsSubtitleTranslationPanel(
                                     val outputText = if (bilingual) {
                                         when (format) {
                                             SubtitleFormat.SRT -> SrtWriter.write(cues)
-                                            SubtitleFormat.WEBVTT -> WebVttWriter.write(cues, emptyList())
+                                            SubtitleFormat.WEBVTT -> WebVttWriter.write(cues, outcome.headerBlocks)
                                         }
                                     } else {
                                         outcome.text
@@ -301,7 +302,15 @@ fun OsSubtitleTranslationPanel(
                                         name = "${stem}-$marker.$suffix",
                                         bytes = outputText.toByteArray(Charsets.UTF_8),
                                         untranslatedCues = outcome.untranslatedCues,
-                                        bilingual = bilingual
+                                        bilingual = bilingual,
+                                        signature = TranslationRequestSignature(
+                                            sourceLanguageTag = source,
+                                            targetLanguageTag = target,
+                                            bilingual = bilingual,
+                                            lineOrder = lineOrder,
+                                            onDevice = useOnDevice,
+                                            serverUrl = serverUrl.trim()
+                                        )
                                     )
                                 } finally {
                                     (provider as? java.io.Closeable)?.close()
@@ -343,28 +352,38 @@ fun OsSubtitleTranslationPanel(
                 targetLanguageTag = targetLanguage
             )
             error?.let { Text(it, color = OsPalette.error, fontSize = 11.sp) }
-            translated?.let { result ->
-                Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = OsPalette.success, fontSize = 11.sp)
-                if (result.untranslatedCues > 0) {
-                    Text(
-                        "ترجمهٔ ${result.untranslatedCues} دیالوگ معتبر نبود؛ متن اصلی برای آن‌ها نگه داشته شد.",
-                        color = OsPalette.warning,
-                        fontSize = 11.sp
-                    )
+            val currentSignature = TranslationRequestSignature(
+                sourceLanguageTag = sourceLanguage.trim(),
+                targetLanguageTag = targetLanguage.trim(),
+                bilingual = bilingual,
+                lineOrder = lineOrder,
+                onDevice = useOnDevice,
+                serverUrl = serverUrl.trim()
+            )
+            translated
+                ?.takeIf { TranslationResultGuard.isCurrent(it.signature, currentSignature) }
+                ?.let { result ->
+                    Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = OsPalette.success, fontSize = 11.sp)
+                    if (result.untranslatedCues > 0) {
+                        Text(
+                            "ترجمهٔ ${result.untranslatedCues} دیالوگ معتبر نبود؛ متن اصلی برای آن‌ها نگه داشته شد.",
+                            color = OsPalette.warning,
+                            fontSize = 11.sp
+                        )
+                    }
+                    if (result.bilingual) {
+                        Text(
+                            "خروجی دوزبانه است؛ هر دیالوگ دو خط دارد و زمان‌بندی تغییر نکرده است.",
+                            color = OsPalette.textMuted,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Button(
+                        onClick = { onSave(result.name, result.bytes) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = OsPalette.surfaceRaised)
+                    ) { Text("ذخیرهٔ زیرنویس ترجمه‌شده", color = OsPalette.textPrimary) }
                 }
-                if (result.bilingual) {
-                    Text(
-                        "خروجی دوزبانه است؛ هر دیالوگ دو خط دارد و زمان‌بندی تغییر نکرده است.",
-                        color = OsPalette.textMuted,
-                        fontSize = 10.sp
-                    )
-                }
-                Button(
-                    onClick = { onSave(result.name, result.bytes) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = OsPalette.surfaceRaised)
-                ) { Text("ذخیرهٔ زیرنویس ترجمه‌شده", color = OsPalette.textPrimary) }
-            }
         }
     }
 }
