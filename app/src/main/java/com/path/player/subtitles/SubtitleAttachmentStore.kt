@@ -388,6 +388,9 @@ class SubtitleAttachmentStore(
         // Offset already baked into the base that is used below. Only a lost origin leaves a
         // non-zero value: the current file then carries the previous shift.
         var baseOffsetMs = 0
+        // The lost-origin base is already shifted, so it must never be stored as a new
+        // "immutable origin": doing that would make every later absolute offset drift.
+        var baseIsShiftedCurrent = false
         when {
             fallbackBytes != null -> {
                 originBytes = fallbackBytes
@@ -401,14 +404,19 @@ class SubtitleAttachmentStore(
                 format = record.format ?: fallbackFormat
                 keepStoredOrigin = true
             }
-            // The origin vanished, so the current file is the only base left. Report the
-            // shift it already carries, otherwise the slider and later applies drift.
+            // The origin vanished, so the current file is the only base left. The requested
+            // offset is absolute, so apply only the difference from the shift it already
+            // carries; otherwise the slider and the rendered cues disagree.
             currentFile != null && currentFile.isFile && currentFile.length() > 0L -> {
                 originBytes = currentFile.readBytes()
                 originExtension = currentFile.extension
                 format = record.format ?: fallbackFormat
                 keepStoredOrigin = false
                 baseOffsetMs = record.appliedOffsetMs
+                // Only a base that already carries a shift must be kept out of the origin
+                // slot. A zero offset means the current file is still the pristine source,
+                // so it is a valid origin for restoring cues dropped by a later shift.
+                baseIsShiftedCurrent = baseOffsetMs != 0
             }
             else -> {
                 originBytes = fallbackBytes
@@ -424,7 +432,7 @@ class SubtitleAttachmentStore(
             SubtitleSourceReader.read(originBytes.inputStream()),
             format
         )
-        val shifted = SubtitleTiming.applyOffset(document.cues, offsetMs)
+        val shifted = SubtitleTiming.applyOffset(document.cues, offsetMs - baseOffsetMs)
         require(shifted.isNotEmpty()) {
             "با این میزان جابه‌جایی، هیچ جمله‌ای در بازهٔ زمانی معتبر باقی نمی‌ماند."
         }
@@ -433,14 +441,19 @@ class SubtitleAttachmentStore(
             SubtitleFormat.WEBVTT -> WebVttWriter.write(shifted, document.headerBlocks)
         }
         val extension = extensionFor(format)
-        val existingOrigin = record?.originFileName?.takeIf { keepStoredOrigin }
         var createdOrigin: File? = null
-        val originFileName = existingOrigin ?: run {
-            attachmentsDirectory.mkdirs()
-            val file = File(attachmentsDirectory, uniqueOriginFile(key, originExtension))
-            AtomicFileWriter.write(file, originBytes)
-            createdOrigin = file
-            file.name
+        // A shifted base cannot become the new origin; keep it null so the next absolute
+        // offset is measured from the current file plus its recorded shift.
+        val originFileName = if (baseIsShiftedCurrent) {
+            null
+        } else {
+            record?.originFileName?.takeIf { keepStoredOrigin } ?: run {
+                attachmentsDirectory.mkdirs()
+                val file = File(attachmentsDirectory, uniqueOriginFile(key, originExtension))
+                AtomicFileWriter.write(file, originBytes)
+                createdOrigin = file
+                file.name
+            }
         }
         try {
             persist(
@@ -452,7 +465,7 @@ class SubtitleAttachmentStore(
                 displayName = displayName,
                 languageTag = record?.languageTag ?: languageTag,
                 originFileName = originFileName,
-                appliedOffsetMs = (offsetMs + baseOffsetMs)
+                appliedOffsetMs = offsetMs
                     .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
                     .toInt()
             )

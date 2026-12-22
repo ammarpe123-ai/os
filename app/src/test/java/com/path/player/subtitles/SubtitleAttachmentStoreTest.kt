@@ -265,22 +265,33 @@ class SubtitleAttachmentStoreTest {
     }
 
     @Test
-    fun `a lost origin keeps the recorded offset truthful`() {
+    fun `a lost origin still honors the absolute offset request`() {
         val index = MemoryIndex()
         val store = seedOffsetSource(index)
         store.applyTimingOffset(offsetMedia, 2_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
         val originName = index.records.getValue(offsetMedia).originFileName!!
         assertTrue(attachmentFile(originName).delete())
 
-        // Without the origin the current file (already shifted by 2 s) is the only base, so
-        // the stored offset must report the total shift, not just the new request.
+        // Without the origin the current file (already shifted by 2 s) is the only base. The
+        // requested offset is absolute, so the cues must land at +3 s, not the +5 s a naive
+        // "apply the request on top" would produce.
         val shifted = store.applyTimingOffset(offsetMedia, 3_000L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
         assertEquals(
-            listOf(15_000L to 17_000L, 25_000L to 27_000L),
+            listOf(13_000L to 15_000L, 23_000L to 25_000L),
             parseSrtTimes(shifted.file.readText())
         )
-        assertEquals(5_000, shifted.appliedOffsetMs)
-        assertEquals(5_000, store.load(offsetMedia)!!.appliedOffsetMs)
+        assertEquals(3_000, shifted.appliedOffsetMs)
+        assertEquals(3_000, store.load(offsetMedia)!!.appliedOffsetMs)
+        // The shifted current file must not be stored as a new immutable origin.
+        assertNull(index.records.getValue(offsetMedia).originFileName)
+
+        // Returning to zero must undo the whole shift from the recorded base.
+        val reset = store.applyTimingOffset(offsetMedia, 0L, null, "srt", "application/x-subrip", SubtitleFormat.SRT)
+        assertEquals(
+            listOf(10_000L to 12_000L, 20_000L to 22_000L),
+            parseSrtTimes(reset.file.readText())
+        )
+        assertEquals(0, reset.appliedOffsetMs)
     }
 
     @Test

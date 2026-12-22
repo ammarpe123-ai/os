@@ -54,7 +54,12 @@ object SubtitleQualityFixer {
                 continue
             }
             val shiftedDuration = current.endMs - previous.endMs
-            if (shiftedDuration >= MIN_REPAIRED_DURATION_MS) {
+            // Shifting the start forward must not push this cue past the next one; that would
+            // return an unordered list that writers reject and that reorders dialogue. Leave
+            // the pair unresolved instead.
+            val nextStart = ordered.getOrNull(index + 1)?.startMs
+            val keepsOrder = nextStart == null || previous.endMs <= nextStart
+            if (shiftedDuration >= MIN_REPAIRED_DURATION_MS && keepsOrder) {
                 ordered[index] = current.copy(startMs = previous.endMs)
                 resolved++
             } else {
