@@ -139,5 +139,6 @@ claim below is marked **NOT DEVICE-VERIFIED**.
 
 ## Final SHA
 
-- Implementation commit: `__IMPL_SHA__`
-- Branch head (this report’s commit): `__DOC_SHA__`
+- Implementation commit: `68e65772a976608d5cd314fced9f5f363c0b9cbe`
+- Branch head (this report’s commit): recorded by the documentation commit that follows; the
+  code/test fixes are exactly `68e65772a976608d5cd314fced9f5f363c0b9cbe`.
