@@ -398,3 +398,30 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Verification for this branch: 1259 JVM tests, 0 failures; lint 0 errors; `compileDebugAndroidTestKotlin`
   and `assembleDebug` pass; debug APK SHA-256 `3155503b2f83acb6077a38c8e2dba6a5b0e06e2ea09206f83be639aa91e2ec36`.
   No emulator/device QA.
+
+## OS 5.2 translation & experience (branch `feature/os-5.2-translation-and-experience-20261223`)
+
+- Base: `integration/os-5.1-full-behavior-audit-20261223` @ `c5c5cd3`. Isolated feature branch;
+  never modify `main`, the shared OS 4.1 branch, the OS 5.1 integration branch or PR #11.
+- Provider contract: `services/OnlineFeatureContracts.kt` adds `TranslationCapabilities`
+  (`contextWindowCues`, offline/network requirements, download size, notes); ML Kit reports
+  `contextWindowCues = 1`. `services/TranslationEngineCatalog.kt` is the truthful candidate list
+  (ML Kit ready; NLLB-200 CC-BY-NC and M2M100 MIT recorded, not integrated; OPUS unverified).
+- Engine: `services/TranslationCache.kt` keys on source/target/provider/model/glossary/text/context;
+  `services/ContextualTranslation.kt` bounds groups and refuses an unsafe split;
+  `services/TranslationQualityGuard.kt` now accepts only acronym phrases as multi-word Latin
+  output for a Persian target. `TranslationGlossary` supports pair-scoped entries, deterministic
+  removal and reported conflicts while keeping legacy unscoped entries.
+- UI: bilingual two-line SRT export with configurable order (`subtitles/BilingualSubtitleComposer.kt`),
+  provider capability/offline/context status in `ui/studio/AutoSubtitlePanel.kt`, consent and
+  progress in `services/OsSubtitleTranslationPanel.kt`, and a translation-engine status card in
+  `ui/studio/AdvancedEnginesScreen.kt`. Per-line font sizing is not claimed.
+- Player: `feature/player/PlayerQueuePolicy.kt` validates persisted repeat mode and shuffle
+  availability; repeat/shuffle are applied to the real player and persisted in
+  `os_player_behavior`. `feature/player/DialogueSearch.kt` folds Arabic/Persian letter and digit
+  forms; the player sheet can seek to a stored transcript cue. No global search index.
+- Benchmark: `services/TranslationBenchmark.kt` + `app/src/test/resources/translation-eval/`
+  (18 samples). Harness checks only; ML Kit quality is not measured without a device.
+- Verification: 1,323 debug and 1,323 release JVM tests, 0 failures; lint 0 errors;
+  `compileDebugAndroidTestKotlin`, `assembleDebug`, `assembleRelease` pass. No device/emulator QA.
+- Doc: `docs/OS5.2-TRANSLATION-AND-EXPERIENCE-2026-12-23.md`.
