@@ -672,6 +672,10 @@ internal fun AutoSubtitlePanel(
             style = MaterialTheme.typography.labelSmall
         )
 
+        if (targetLanguageTag != null) {
+            TranslationGlossaryEditor()
+        }
+
         if (runningForThisVideo) {
             Text(
                 "مرحله: ${phaseLabel(running?.phase ?: TranscriptionPhase.TRANSCRIBING)}",

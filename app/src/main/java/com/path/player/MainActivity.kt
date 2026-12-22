@@ -150,9 +150,12 @@ import ir.masir.os.core.common.OsResult
 import ir.masir.os.core.playback.PlaybackCommand
 import ir.masir.os.core.library.MediaLibraryRepository as CoreMediaLibraryRepository
 import com.path.player.feature.player.AttachedSubtitleMatcher
+import com.path.player.feature.player.IncomingMediaPolicy
 import com.path.player.feature.player.PipAspectRatioPolicy
 import com.path.player.feature.player.PipEligibilityPolicy
 import com.path.player.feature.player.PlaybackErrorClassifier
+import com.path.player.feature.player.SubtitleSaveAction
+import com.path.player.feature.player.SubtitleSaveTargetPolicy
 import com.path.player.feature.player.SubtitleTrackIdentity
 import com.path.player.feature.player.TrackOption
 import com.path.player.feature.player.TrackSelectionPanel
@@ -356,9 +359,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        incomingMedia = extractMediaUris(intent)?.let { uris ->
-            uris.forEach { persistReadPermission(intent, it) }
-            uris to System.nanoTime()
+        // The launch intent is redelivered on recreate. Re-reading it would restart the
+        // incoming video, re-enter fullscreen and override the current pause state.
+        if (IncomingMediaPolicy.shouldReadLaunchIntent(savedInstanceState != null)) {
+            incomingMedia = extractMediaUris(intent)?.let { uris ->
+                uris.forEach { persistReadPermission(intent, it) }
+                uris to System.nanoTime()
+            }
         }
         // A restore interrupted by process death leaves a durable pre-restore snapshot.
         // Recover it before any screen reads the stores so the user never sees a mix of
@@ -374,6 +381,7 @@ class MainActivity : ComponentActivity() {
                 appContainer.mediaLibraryRepository,
                 appContainer.coreMediaLibraryRepository,
                 inPipMode,
+                onIncomingMediaConsumed = { incomingMedia = null },
                 onActiveMediaChanged = { uri ->
                     if (uri?.toString() != activeMediaUriForPip?.toString()) {
                         // Do not reuse the previous video's ratio while the new one is loading.
@@ -476,6 +484,7 @@ private fun OsPlayerApp(
     libraryRepository: MediaLibraryRepository,
     coreLibraryRepository: CoreMediaLibraryRepository,
     inPipMode: Boolean,
+    onIncomingMediaConsumed: () -> Unit,
     onActiveMediaChanged: (Uri?) -> Unit = {},
     onVideoSizeChanged: (VideoSize) -> Unit = {}
 ) {
@@ -2156,10 +2165,15 @@ private fun OsPlayerApp(
     var consumedIncomingAt by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(incomingMedia, appLocked, appLock.gatesEntireApp) {
         val incoming = incomingMedia ?: return@LaunchedEffect
-        if (consumedIncomingAt == incoming.second) return@LaunchedEffect
-        // Keep the intent pending while the whole app is locked; start it once the gate
-        // opens instead of playing audio behind the lock screen.
-        if (appLocked && appLock.gatesEntireApp) return@LaunchedEffect
+        if (!IncomingMediaPolicy.shouldConsume(
+                token = incoming.second,
+                consumedToken = consumedIncomingAt,
+                appLocked = appLocked,
+                gatesEntireApp = appLock.gatesEntireApp
+            )
+        ) {
+            return@LaunchedEffect
+        }
         val uris = incoming.first
         val first = uris.firstOrNull() ?: return@LaunchedEffect
         consumedIncomingAt = incoming.second
@@ -2172,6 +2186,9 @@ private fun OsPlayerApp(
             "ویدیوی دریافتی",
             queuedMediaUris = uris.drop(1)
         )
+        // Clearing the Activity-owned slot is what survives this composition: the marker
+        // above is forgotten whenever the player is torn down.
+        onIncomingMediaConsumed()
     }
 
     val videoPicker = rememberLauncherForActivityResult(
@@ -2381,7 +2398,13 @@ private fun OsPlayerApp(
                     } else {
                         null
                     }
-                    if (attached != null && mediaUri != null) {
+                    val saveAction = SubtitleSaveTargetPolicy.afterSave(
+                        mediaUri?.toString(),
+                        player.currentMediaItem?.localConfiguration?.uri?.toString()
+                    )
+                    if (attached != null && mediaUri != null &&
+                        saveAction == SubtitleSaveAction.RELOAD_TARGET
+                    ) {
                         clearSubtitlesDisabledPreference(mediaUri.toString())
                         startPlayback(
                             mediaUri = mediaUri,
@@ -2393,6 +2416,11 @@ private fun OsPlayerApp(
                             startPlaying = player.playWhenReady,
                             forceSubtitleVisible = true
                         )
+                    } else if (attached != null && mediaUri != null) {
+                        // The user switched videos while the file was being saved. The track
+                        // stays attached to its own video; restarting that video now would
+                        // collapse the new playback and lose the current position.
+                        playbackError = "زیرنویس برای ویدیوی قبلی ذخیره شد؛ پخش ویدیوی جدید ادامه دارد."
                     } else {
                         selectedSubtitleUri = uri
                         selectedSubtitleSource = SubtitleSourceResolver.resolve(
@@ -2446,7 +2474,13 @@ private fun OsPlayerApp(
                 } else {
                     null
                 }
-                if (attached != null && mediaUri != null) {
+                val saveAction = SubtitleSaveTargetPolicy.afterSave(
+                    mediaUri?.toString(),
+                    player.currentMediaItem?.localConfiguration?.uri?.toString()
+                )
+                if (attached != null && mediaUri != null &&
+                    saveAction == SubtitleSaveAction.RELOAD_TARGET
+                ) {
                     clearSubtitlesDisabledPreference(mediaUri.toString())
                     startPlayback(
                         mediaUri = mediaUri,
@@ -2458,6 +2492,8 @@ private fun OsPlayerApp(
                         startPlaying = player.playWhenReady,
                         forceSubtitleVisible = true
                     )
+                } else if (attached != null && mediaUri != null) {
+                    playbackError = "زیرنویس ترجمه‌شده برای ویدیوی قبلی ذخیره شد؛ پخش ویدیوی جدید ادامه دارد."
                 } else {
                     selectedSubtitleUri = uri
                     selectedSubtitleSource = SubtitleSourceDescriptor(

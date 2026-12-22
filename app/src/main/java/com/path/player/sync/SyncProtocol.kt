@@ -19,6 +19,12 @@ object SyncProtocol {
 
     const val VERSION = 1
     const val MAX_FRAME_BYTES = 256 * 1024
+
+    /**
+     * Ceiling for a frame that already passed through [SecureChannel.seal]. The sealed envelope
+     * is larger than the plaintext message, so a socket read must not stop at [MAX_FRAME_BYTES].
+     */
+    const val MAX_SEALED_FRAME_BYTES = MAX_FRAME_BYTES + SecureChannel.SEALED_FRAME_OVERHEAD
     private const val MAX_FIELDS = 32
     private const val MAX_KEY_BYTES = 64
 

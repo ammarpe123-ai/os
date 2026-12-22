@@ -4,6 +4,7 @@ import com.path.player.subtitles.SrtWriter
 import com.path.player.subtitles.SubtitleDocument
 import com.path.player.subtitles.SubtitleDocumentParser
 import com.path.player.subtitles.SubtitleFormat
+import com.path.player.subtitles.TranslationGlossary
 import com.path.player.subtitles.WebVttWriter
 
 /**
@@ -24,9 +25,15 @@ data class SubtitleTranslationOutcome(
 class SubtitleTranslationPipeline(
     provider: SubtitleTranslationProvider,
     maxCuesPerBatch: Int = SubtitleTranslationEngine.DEFAULT_MAX_CUES_PER_BATCH,
-    maxCharactersPerBatch: Int = SubtitleTranslationEngine.DEFAULT_MAX_CHARACTERS_PER_BATCH
+    maxCharactersPerBatch: Int = SubtitleTranslationEngine.DEFAULT_MAX_CHARACTERS_PER_BATCH,
+    glossary: TranslationGlossary = TranslationGlossary.EMPTY
 ) {
-    private val engine = SubtitleTranslationEngine(provider, maxCuesPerBatch, maxCharactersPerBatch)
+    private val engine = SubtitleTranslationEngine(
+        provider,
+        maxCuesPerBatch,
+        maxCharactersPerBatch,
+        glossary
+    )
 
     suspend fun translate(
         sourceText: String,

@@ -170,6 +170,62 @@ class SyncCryptoTest {
     }
 
     @Test
+    fun `a shorter code is never padded into a match`() {
+        // Find a deterministic secret whose displayed code starts with zero. The old verifier
+        // padded "12345" to "012345", so it accepted a five-digit prefix the user never saw.
+        val zeroPadded = (0 until 5_000).asSequence()
+            .map { index ->
+                val raw = ByteArray(16)
+                var value = index.toLong()
+                for (position in raw.indices) {
+                    raw[position] = value.toByte()
+                    value = value ushr 8
+                }
+                PairingSecret(raw)
+            }
+            .first { it.displayCode().startsWith("0") }
+        val code = zeroPadded.displayCode()
+        assertFalse(zeroPadded.verifyCode(code.substring(1)))
+        assertFalse(zeroPadded.verifyCode(code + "0"))
+        assertTrue(zeroPadded.verifyCode(code.chunked(3).joinToString("-")))
+    }
+
+    @Test
+    fun `a maximum sealed frame fits the sealed socket ceiling`() {
+        val sender = host()
+        val plaintext = ByteArray(SyncProtocol.MAX_FRAME_BYTES) { (it % 251).toByte() }
+        val frame = sender.seal(plaintext)
+        assertEquals(
+            SyncProtocol.MAX_FRAME_BYTES + SecureChannel.SEALED_FRAME_OVERHEAD,
+            frame.size
+        )
+        val buffer = java.io.ByteArrayOutputStream()
+        SyncFraming.write(buffer, frame)
+        val read = SyncFraming.read(
+            java.io.ByteArrayInputStream(buffer.toByteArray()),
+            SyncProtocol.MAX_SEALED_FRAME_BYTES
+        )
+        assertArrayEquals(frame, read)
+    }
+
+    @Test
+    fun `a sealed frame above the sealed ceiling is rejected`() {
+        val oversized = ByteArray(SyncProtocol.MAX_SEALED_FRAME_BYTES + 1)
+        val buffer = java.io.ByteArrayOutputStream()
+        SyncFraming.write(buffer, oversized)
+        var failed = false
+        try {
+            SyncFraming.read(
+                java.io.ByteArrayInputStream(buffer.toByteArray()),
+                SyncProtocol.MAX_SEALED_FRAME_BYTES
+            )
+        } catch (expected: java.io.IOException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
     fun `pairing secret export and import round-trip`() {
         val secret = PairingSecret.generate()
         val imported = PairingSecret.importBase64(secret.exportBase64())

@@ -1,6 +1,8 @@
 package com.path.player.services
 
+import com.path.player.subtitles.TermEnforcement
 import com.path.player.subtitles.SubtitleCue
+import com.path.player.subtitles.TranslationGlossary
 
 /**
  * Deterministic orchestration for subtitle translation.
@@ -11,7 +13,8 @@ import com.path.player.subtitles.SubtitleCue
 class SubtitleTranslationEngine(
     private val provider: SubtitleTranslationProvider,
     private val maxCuesPerBatch: Int = DEFAULT_MAX_CUES_PER_BATCH,
-    private val maxCharactersPerBatch: Int = DEFAULT_MAX_CHARACTERS_PER_BATCH
+    private val maxCharactersPerBatch: Int = DEFAULT_MAX_CHARACTERS_PER_BATCH,
+    private val glossary: TranslationGlossary = TranslationGlossary.EMPTY
 ) {
     init {
         require(maxCuesPerBatch in 1..100)
@@ -62,7 +65,23 @@ class SubtitleTranslationEngine(
                 require(cue.text.isNotBlank()) {
                     "سرویس ترجمه یک دیالوگ خالی برگردانده است."
                 }
-                output += cue
+                if (cue.untranslated) {
+                    output += cue
+                } else {
+                    when (val enforcement = glossary.enforce(batch[index].text, cue.text)) {
+                        is TermEnforcement.Accepted ->
+                            output += cue.copy(text = enforcement.text)
+                        is TermEnforcement.Rejected ->
+                            // A required name is missing. Keeping the source line plus the
+                            // caller's warning is honest; showing a renamed character is not.
+                            output += TranslatedCue(
+                                startMs = cue.startMs,
+                                endMs = cue.endMs,
+                                text = batch[index].text,
+                                untranslated = true
+                            )
+                    }
+                }
             }
             start = end
             onProgress(start, cues.size)

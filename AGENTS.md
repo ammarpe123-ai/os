@@ -373,3 +373,28 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   by `isVault` and `VaultDataSource`.
 - Tests: 1199 JVM tests green, lint 0 errors. Device QA still pending for vault, app lock, PiP,
   MediaSession gating and rotation.
+
+## OS 5.1 integration & behavior audit (branch `integration/os-5.1-full-behavior-audit-20261223`)
+
+- Base: `openhands/os-4.0-advanced-engines-ecosystem-20261216` @ `2a94486`; six OS 5.1 unit
+  branches were cherry-picked onto it and verified with `git patch-id` (see
+  `docs/OS5.1-INTEGRATION-BEHAVIOR-AUDIT.md`). Do not modify the shared source branch, `main`, PR #11,
+  signing or release config; push only this integration branch.
+- Integration fixes: `feature/player/IncomingMediaPolicy.kt` stops a recreated Activity from
+  consuming the launch intent twice; `feature/player/SubtitleSaveTargetPolicy.kt` stops a completed
+  subtitle save from restarting a video the user already switched away from;
+  `RemoteVisionQa` runs on `Dispatchers.IO` and rejects redirects; `AppLockStore` commits its two
+  security keys synchronously; sync sealed-frame reads use `MAX_SEALED_FRAME_BYTES`, `REVOKE` closes
+  the listening socket, and pairing codes require exactly six digits.
+- Translation terminology memory: `subtitles/TranslationGlossary.kt` + `TranslationGlossaryStore.kt`
+  (local JSON, 200 entries) are enforced by `SubtitleTranslationEngine` in both the one-tap ASR path
+  and `SubtitleTranslationPipeline`; `ui/studio/TranslationGlossaryEditor.kt` is embedded in the
+  auto-subtitle and manual translation panels. It verifies/repairs names deterministically; it does
+  not force ML Kit to choose a term and never invents a translation.
+- Model decision: no portable Persian↔English model is bundled. HF metadata evidence (NLLB-200
+  600M: CC-BY-NC-4.0, ~2.46 GB fp32; M2M100 418M: MIT, ~1.94 GB fp32; OPUS-MT licence/size not
+  verified) is recorded in `docs/OS5.1-TRANSLATION-AND-UX-ROADMAP.md`. ONNX Runtime exists but has
+  no translation model/tokenizer/install path. Do not claim offline translation beyond ML Kit.
+- Verification for this branch: 1258 JVM tests, 0 failures; lint 0 errors; `compileDebugAndroidTestKotlin`
+  and `assembleDebug` pass; debug APK SHA-256 `c03ec1ce62717b5a6f0c4c6c559f50e980697cc1d90d3e92354ff51ccf377070`.
+  No emulator/device QA.

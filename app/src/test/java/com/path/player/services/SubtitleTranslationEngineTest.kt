@@ -1,6 +1,8 @@
 package com.path.player.services
 
+import com.path.player.subtitles.TranslationTerm
 import com.path.player.subtitles.SubtitleCue
+import com.path.player.subtitles.TranslationGlossary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -98,4 +100,30 @@ class SubtitleTranslationEngineTest {
         assertTrue(outcome.exceptionOrNull() is CancellationException)
         assertTrue(deferred.isCancelled)
     }
+    @Test
+    fun `a glossary repairs a name the model left untranslated`(): Unit = runBlocking {
+        val provider = object : SubtitleTranslationProvider {
+            override suspend fun translate(request: TranslationRequest) =
+                request.cues.map { TranslatedCue(it.startMs, it.endMs, "${it.text} رسید.") }
+        }
+        val glossary = TranslationGlossary.of(listOf(TranslationTerm("Harry", "هری")))
+        val engine = SubtitleTranslationEngine(provider, glossary = glossary)
+        val result = engine.translate("en", "fa", listOf(SubtitleCue(0L, 100L, "Harry")))
+        assertEquals("هری رسید.", result.single().text)
+        assertTrue(!result.single().untranslated)
+    }
+
+    @Test
+    fun `a glossary marks a cue whose required term disappeared`(): Unit = runBlocking {
+        val provider = object : SubtitleTranslationProvider {
+            override suspend fun translate(request: TranslationRequest) =
+                request.cues.map { TranslatedCue(it.startMs, it.endMs, "هاري رسید.") }
+        }
+        val glossary = TranslationGlossary.of(listOf(TranslationTerm("Harry", "هری")))
+        val engine = SubtitleTranslationEngine(provider, glossary = glossary)
+        val result = engine.translate("en", "fa", listOf(SubtitleCue(0L, 100L, "Harry")))
+        assertTrue(result.single().untranslated)
+        assertEquals("Harry", result.single().text)
+    }
+
 }

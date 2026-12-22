@@ -29,7 +29,8 @@ class AppLockStore(private val store: OsPreferenceStore) {
 
         fun create(context: Context): AppLockStore = AppLockStore(
             SharedPreferencesOsPreferenceStore(
-                context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+                context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE),
+                synchronousWrites = true
             )
         )
     }

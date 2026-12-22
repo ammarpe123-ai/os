@@ -85,7 +85,9 @@ class LocalSyncHost(
 ) : Closeable {
 
     private val running = AtomicBoolean(false)
+    @Volatile
     private var serverSocket: ServerSocket? = null
+    @Volatile
     private var worker: Thread? = null
 
     @Volatile
@@ -133,7 +135,7 @@ class LocalSyncHost(
             SyncFraming.write(output, channel.seal(SyncProtocol.encode(SyncProtocol.state(initialState()))))
             while (running.get() && !socket.isClosed) {
                 val sealed = try {
-                    SyncFraming.read(input, SyncProtocol.MAX_FRAME_BYTES)
+                    SyncFraming.read(input, SyncProtocol.MAX_SEALED_FRAME_BYTES)
                 } catch (error: IOException) {
                     break
                 }
@@ -187,7 +189,11 @@ class LocalSyncHost(
                         )
                     }
                     SyncProtocol.MessageType.REVOKE -> {
+                        // Stop listening as well: a revoked peer must not leave the port bound
+                        // while the UI still reports the host as stopped.
                         running.set(false)
+                        runCatching { serverSocket?.close() }
+                        serverSocket = null
                         break
                     }
                     else -> Unit
@@ -278,7 +284,7 @@ class LocalSyncClient(
     fun readMessage(): SyncProtocol.SyncMessage {
         val active = channel ?: throw IllegalStateException("ابتدا اتصال همگام‌سازی را برقرار کن.")
         val input = socket?.getInputStream() ?: throw IllegalStateException("اتصال بسته است.")
-        return SyncProtocol.decode(active.open(SyncFraming.read(input, SyncProtocol.MAX_FRAME_BYTES)))
+        return SyncProtocol.decode(active.open(SyncFraming.read(input, SyncProtocol.MAX_SEALED_FRAME_BYTES)))
     }
 
     fun hostDeviceId(): String = hostId

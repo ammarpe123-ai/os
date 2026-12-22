@@ -2,6 +2,8 @@ package com.path.player.studio.vision
 
 import android.graphics.Bitmap
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -51,48 +53,56 @@ class HttpRemoteVisionProvider(
     private val readTimeoutMs: Int = 60_000
 ) : RemoteVisionProvider {
 
-    override suspend fun answer(frames: List<FrameSampler.SampledFrame>, question: String): String {
-        if (frames.isEmpty()) throw IOException("فریمی برای ارسال وجود ندارد.")
-        val payload = JSONObject()
-            .put("question", question)
-            .put("frames", JSONArray().apply {
-                frames.forEach { frame ->
-                    put(
-                        JSONObject()
-                            .put("timestamp_ms", frame.timestampMs)
-                            .put("image_jpeg_base64", encode(frame.bitmap))
-                    )
+    override suspend fun answer(frames: List<FrameSampler.SampledFrame>, question: String): String =
+        withContext(Dispatchers.IO) {
+            if (frames.isEmpty()) throw IOException("فریمی برای ارسال وجود ندارد.")
+            val payload = JSONObject()
+                .put("question", question)
+                .put("frames", JSONArray().apply {
+                    frames.forEach { frame ->
+                        put(
+                            JSONObject()
+                                .put("timestamp_ms", frame.timestampMs)
+                                .put("image_jpeg_base64", encode(frame.bitmap))
+                        )
+                    }
+                })
+                .toString()
+                .toByteArray(StandardCharsets.UTF_8)
+            val connection = (URL(consent.endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                doOutput = true
+                useCaches = false
+                // A redirect would send the consented frames to an endpoint the user did not
+                // approve. Treat it as an error and keep the request on the configured host.
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+                apiKey?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
+            }
+            try {
+                connection.outputStream.use { it.write(payload) }
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    throw IOException("سرویس بینایی تلاش کرد درخواست را به نشانی دیگری هدایت کند و رد شد.")
                 }
-            })
-            .toString()
-            .toByteArray(StandardCharsets.UTF_8)
-        val connection = (URL(consent.endpoint).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Accept", "application/json")
-            apiKey?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
-        }
-        try {
-            connection.outputStream.use { it.write(payload) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.use { BoundedHttpBody.read(it) } ?: ByteArray(0)
-            if (status !in 200..299) {
-                throw IOException("سرویس بینایی پاسخ HTTP $status داد.")
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.use { BoundedHttpBody.read(it) } ?: ByteArray(0)
+                if (status !in 200..299) {
+                    throw IOException("سرویس بینایی پاسخ HTTP $status داد.")
+                }
+                val answer = JSONObject(body.toString(StandardCharsets.UTF_8)).optString("answer").trim()
+                if (answer.isBlank()) throw IOException("پاسخ سرویس بینایی خالی بود.")
+                if (answer.length > MAX_ANSWER_CHARACTERS) {
+                    throw IOException("پاسخ سرویس بینایی بیش از حد بلند است و رد شد.")
+                }
+                answer
+            } finally {
+                connection.disconnect()
             }
-            val answer = JSONObject(body.toString(StandardCharsets.UTF_8)).optString("answer").trim()
-            if (answer.isBlank()) throw IOException("پاسخ سرویس بینایی خالی بود.")
-            if (answer.length > MAX_ANSWER_CHARACTERS) {
-                throw IOException("پاسخ سرویس بینایی بیش از حد بلند است و رد شد.")
-            }
-            return answer
-        } finally {
-            connection.disconnect()
         }
-    }
 
     private fun encode(bitmap: Bitmap): String {
         val output = ByteArrayOutputStream()

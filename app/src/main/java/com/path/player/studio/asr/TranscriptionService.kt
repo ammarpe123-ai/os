@@ -35,6 +35,7 @@ import com.path.player.studio.VideoTranscript
 import com.path.player.subtitles.SubtitleAttachmentStore
 import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleFormat
+import com.path.player.subtitles.TranslationGlossaryStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -536,7 +537,11 @@ class TranscriptionService : Service() {
                 translationTotal = result.cues.size
             )
             updateProgressNotification(0, wordCount, "ترجمه")
-            val translated = SubtitleTranslationEngine(MlKitTranslationProvider(this@TranscriptionService))
+            val glossary = TranslationGlossaryStore.create(this@TranscriptionService).load()
+            val translated = SubtitleTranslationEngine(
+                MlKitTranslationProvider(this@TranscriptionService),
+                glossary = glossary
+            )
                 .translate(sourceLanguage, targetBase, result.cues) { done, total ->
                     _state.value = TranscriptionUiState.Running(
                         mediaUri = mediaUri,

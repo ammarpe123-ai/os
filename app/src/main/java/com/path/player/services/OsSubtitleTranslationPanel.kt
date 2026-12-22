@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.path.player.subtitles.SubtitleFormat
+import com.path.player.subtitles.TranslationGlossaryStore
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,7 @@ import kotlinx.coroutines.withContext
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.ui.studio.TranslationGlossaryEditor
 
 
 private data class TranslatedFile(
@@ -164,7 +166,10 @@ fun OsSubtitleTranslationPanel(
                                 }
                                 val sourceText = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
                                 val provider: SubtitleTranslationProvider = if (useOnDevice) MlKitTranslationProvider(context) else OsTranslationProvider(serverUrl)
-                                val pipeline = SubtitleTranslationPipeline(provider)
+                                val pipeline = SubtitleTranslationPipeline(
+                                    provider,
+                                    glossary = TranslationGlossaryStore.create(context).load()
+                                )
                                 val output = pipeline.translate(sourceText, format, sourceLanguage, targetLanguage)
                                 val suffix = if (format == SubtitleFormat.WEBVTT) "vtt" else "srt"
                                 val stem = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.take(80) ?: "subtitle"
@@ -194,6 +199,7 @@ fun OsSubtitleTranslationPanel(
             if (isTranslating) {
                 Text("دیالوگ‌ها به بسته‌های کوچک تقسیم می‌شوند؛ زمان‌بندی اصلی حفظ خواهد شد.", color = OsPalette.textMuted, fontSize = 10.sp)
             }
+            TranslationGlossaryEditor()
             error?.let { Text(it, color = OsPalette.error, fontSize = 11.sp) }
             translated?.let { result ->
                 Text("ترجمه آماده است؛ فایل هنوز ذخیره نشده.", color = OsPalette.success, fontSize = 11.sp)

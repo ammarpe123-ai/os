@@ -155,5 +155,12 @@ class SecureChannel(key: ByteArray, private val localDirection: Direction) {
         private const val IV_BYTES = 12
         private const val AES_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val TAG_BITS = 128
+
+        /**
+         * Bytes a sealed frame adds to its plaintext: version (1) + counter (8) + IV (12) + GCM
+         * tag (16). A reader that caps a sealed frame at the plaintext message ceiling would
+         * reject a legal maximum-size message, so socket reads must add this allowance.
+         */
+        const val SEALED_FRAME_OVERHEAD = 1 + 8 + IV_BYTES + 16
     }
 }

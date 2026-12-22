@@ -23,11 +23,16 @@ class PairingSecret(val bytes: ByteArray) {
         return (value % 1_000_000L).toString().padStart(6, '0')
     }
 
-    fun verifyCode(candidate: String): Boolean =
-        SyncCrypto.constantTimeEquals(
+    fun verifyCode(candidate: String): Boolean {
+        // Require exactly six digits. Padding a short input would accept "12345" for the
+        // displayed code "012345", i.e. a code the user was never shown.
+        val digits = candidate.filter { it.isDigit() }
+        if (digits.length != CODE_LENGTH) return false
+        return SyncCrypto.constantTimeEquals(
             displayCode().toByteArray(),
-            candidate.filter { it.isDigit() }.padStart(6, '0').toByteArray()
+            digits.toByteArray()
         )
+    }
 
     fun deriveSessionKey(deviceA: String, deviceB: String, salt: ByteArray): ByteArray {
         val ordered = listOf(deviceA, deviceB).sorted().joinToString("|")
@@ -46,6 +51,8 @@ class PairingSecret(val bytes: ByteArray) {
     override fun hashCode(): Int = bytes.contentHashCode()
 
     companion object {
+        private const val CODE_LENGTH = 6
+
         fun generate(random: SecureRandom = SecureRandom()): PairingSecret =
             PairingSecret(ByteArray(32).also { random.nextBytes(it) })
 
