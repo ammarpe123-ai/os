@@ -95,6 +95,9 @@ object TranslationQualityGuard {
      */
     const val MAX_ACRONYM_LETTERS = 6
 
+    /** Upper bound on a Latin title-case name that may legitimately stay untranslated. */
+    const val MAX_PROPER_NOUN_WORDS = 6
+
     /**
      * Latin letters must outnumber Persian letters by this factor before a mixed cue counts
      * as "not Persian". Brand names inside a Persian sentence stay valid ("Microsoft ویندوز").
@@ -170,9 +173,6 @@ object TranslationQualityGuard {
             issues += "دیالوگ ${index + 1}: ترجمه خالی است."
             return issues
         }
-        if (text.length > MAX_CUE_CHARACTERS) {
-            issues += "دیالوگ ${index + 1}: ترجمه بیش از حد بلند است."
-        }
         if (text.indexOf(REPLACEMENT_CHARACTER) >= 0) {
             issues += "دیالوگ ${index + 1}: ترجمه نویسهٔ خراب دارد."
         }
@@ -207,6 +207,11 @@ object TranslationQualityGuard {
                 issues += "دیالوگ ${index + 1}: سرعت خواندن ترجمه بیش از حد مجاز است."
             }
             val lines = text.lines()
+            if (text.length > MAX_CUE_CHARACTERS) {
+                // Readability, not correctness: a long but valid translation must not be
+                // replaced by the source line. The layout check below still flags it.
+                issues += "دیالوگ ${index + 1}: ترجمه بیش از حد بلند است."
+            }
             if (lines.size > MAX_LINES || lines.any { it.length > MAX_LINE_CHARACTERS }) {
                 issues += "دیالوگ ${index + 1}: چیدمان ترجمه برای نمایش خوانا نیست."
             }
@@ -251,9 +256,26 @@ object TranslationQualityGuard {
         // Single tokens (acronyms, URLs, identifiers) are legitimately left untouched.
         if (text.none { it.isWhitespace() }) return true
         if (isAcronymPhrase(text)) return true
+        // A title-case name ("New York", "Star Wars") may legitimately stay in Latin script.
+        // Only apply this when the source is not Persian, so a Persian sentence echoed in
+        // English title case is still rejected.
+        if (isProperNounPhrase(text) &&
+            (source == null || !PERSIAN_LETTER.containsMatchIn(source.text))
+        ) {
+            return true
+        }
         // A long Latin-only phrase is only suspicious when the source contained letters
         // that should have been translated. Without a source there is nothing to compare.
         return source?.text?.let { !ANY_LETTER.containsMatchIn(it) } ?: false
+    }
+
+    private fun isProperNounPhrase(text: String): Boolean {
+        val tokens = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.size < 2 || tokens.size > MAX_PROPER_NOUN_WORDS) return false
+        return tokens.all { token ->
+            val firstLetter = token.firstOrNull { it.isLetter() } ?: return@all false
+            firstLetter.isUpperCase()
+        }
     }
 
     private fun isAcronymPhrase(text: String): Boolean =
