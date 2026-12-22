@@ -80,7 +80,9 @@ internal data class PlayerActions(
     val onSeekGesture: (String) -> Unit,
     val onPictureInPicture: () -> Unit,
     val onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
-    val onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit
+    val onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit,
+    val onRepeatMode: (Int) -> Unit,
+    val onShuffle: (Boolean) -> Unit
 )
 
 /** Persisted personalization that the Home and Settings screens read. */
@@ -342,6 +344,8 @@ private fun OsDestinationContent(
             onPictureInPicture = playerActions.onPictureInPicture,
             onSleepTimer = playerActions.onSleepTimer,
             onProfile = playerActions.onProfile,
+            onRepeatMode = playerActions.onRepeatMode,
+            onShuffle = playerActions.onShuffle,
             pipMode = isInPictureInPicture,
             onVideoSizeChanged = onVideoSizeChanged
         )

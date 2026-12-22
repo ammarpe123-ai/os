@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Speed
@@ -61,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -109,9 +111,11 @@ import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.feature.player.ScreenOnPolicy
+import com.path.player.feature.player.DialogueSearch
 import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.PlaybackSpeedPanel
+import com.path.player.feature.player.PlayerQueuePolicy
 import com.path.player.feature.player.PlayerControlsState
 import com.path.player.feature.player.PlayerControlsVisibility
 import com.path.player.feature.player.PlayerOrientationMode
@@ -136,7 +140,7 @@ import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
 import com.path.player.ui.components.OsFilterChip
 
-private enum class PlayerSheetKind { NONE, TOOLS, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP }
+private enum class PlayerSheetKind { NONE, TOOLS, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP, DIALOGUE }
 
 /**
  * Video-first player. The video owns the screen; Media3's transient controller handles
@@ -176,6 +180,8 @@ internal fun PlayerScreen(
     onPictureInPicture: () -> Unit,
     onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
     onProfile: (com.path.player.feature.player.PlaybackProfile) -> Unit,
+    onRepeatMode: (Int) -> Unit,
+    onShuffle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     pipMode: Boolean = false,
     onVideoSizeChanged: (VideoSize) -> Unit = {}
@@ -303,7 +309,9 @@ internal fun PlayerScreen(
             onSubtitleOffsetChange = onSubtitleOffsetChange,
             onApplySubtitleOffset = onApplySubtitleOffset,
             onAudioStudio = onAudioStudio,
-            onSleepTimer = onSleepTimer
+            onSleepTimer = onSleepTimer,
+            onRepeatMode = onRepeatMode,
+            onShuffle = onShuffle
         )
     }
 
@@ -576,8 +584,11 @@ private fun PlayerSheetHost(
     onSubtitleOffsetChange: (Int) -> Unit,
     onApplySubtitleOffset: () -> Unit,
     onAudioStudio: (AudioStudioSettings) -> Unit,
-    onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit
+    onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
+    onRepeatMode: (Int) -> Unit,
+    onShuffle: (Boolean) -> Unit
 ) {
+    var dialogueQuery by remember { mutableStateOf("") }
     when (sheet) {
         PlayerSheetKind.TOOLS -> PlayerSheet("ابزارهای پخش", { onSheetChange(PlayerSheetKind.NONE) }) {
             val tools = AuroraPlayerChromeModel.tools(
@@ -647,6 +658,17 @@ private fun PlayerSheetHost(
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.DETAILS) }
             }
+            PlayerToolTile(
+                icon = Icons.Outlined.Search,
+                title = "پرش به دیالوگ",
+                subtitle = if (ui.dialogueCues.isEmpty()) {
+                    "برای این ویدیو زیرنویس متنی موجود نیست."
+                } else {
+                    "جست‌وجو در ${ui.dialogueCues.size} دیالوگ و پرش به زمان"
+                },
+                enabled = ui.dialogueCues.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) { onSheetChange(PlayerSheetKind.DIALOGUE) }
         }
         PlayerSheetKind.PLAYBACK -> PlayerSheet("پخش", { onSheetChange(PlayerSheetKind.NONE) }) {
             PlaybackProgressPanel(
@@ -697,6 +719,46 @@ private fun PlayerSheetHost(
                     IconButton(onClick = onNext, enabled = ui.queueIndex < ui.queueSize - 1) {
                         Icon(Icons.Outlined.SkipNext, contentDescription = "بعدی", tint = OsPalette.textMuted)
                     }
+                }
+            }
+            if (ui.hasMedia) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OsFilterChip(
+                        text = "تکرار خاموش",
+                        selected = ui.repeatMode == Player.REPEAT_MODE_OFF,
+                        onClick = { onRepeatMode(Player.REPEAT_MODE_OFF) }
+                    )
+                    OsFilterChip(
+                        text = "تکرار همه",
+                        selected = ui.repeatMode == Player.REPEAT_MODE_ALL,
+                        onClick = { onRepeatMode(Player.REPEAT_MODE_ALL) }
+                    )
+                    OsFilterChip(
+                        text = "تکرار یکی",
+                        selected = ui.repeatMode == Player.REPEAT_MODE_ONE,
+                        onClick = { onRepeatMode(Player.REPEAT_MODE_ONE) }
+                    )
+                }
+            }
+            if (PlayerQueuePolicy.shuffleAvailable(ui.queueSize)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OsFilterChip(
+                        text = "پخش تصادفی",
+                        selected = ui.shuffleEnabled,
+                        onClick = { onShuffle(!ui.shuffleEnabled) }
+                    )
+                    Text(
+                        "تصادفی فقط ترتیب پخش صف را تغییر می‌دهد و رسانه‌ای به صف اضافه نمی‌کند.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
             if (ui.queueLimitNotice) {
@@ -800,6 +862,67 @@ private fun PlayerSheetHost(
                     onSheetChange(PlayerSheetKind.NONE)
                 }
             )
+        }
+        PlayerSheetKind.DIALOGUE -> PlayerSheet("پرش به دیالوگ", { onSheetChange(PlayerSheetKind.NONE) }) {
+            Text(
+                "جست‌وجو فقط روی متن زیرنویس همین ویدیو انجام می‌شود؛ نتیجه، زمان پخش را جابه‌جا می‌کند.",
+                color = OsPalette.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(
+                value = dialogueQuery,
+                onValueChange = { dialogueQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("جست‌وجو در دیالوگ‌ها") },
+                placeholder = { Text("یک واژه یا عبارت…") }
+            )
+            val foldedQuery = DialogueSearch.fold(dialogueQuery.trim())
+            val results = DialogueSearch.query(ui.dialogueCues, dialogueQuery)
+            Text(
+                if (foldedQuery.isEmpty()) {
+                    "${ui.dialogueCues.size} دیالوگ • ۲۰ مورد نخست"
+                } else {
+                    "${results.size} نتیجه در ${ui.dialogueCues.size} دیالوگ"
+                },
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.labelSmall
+            )
+            if (results.isEmpty()) {
+                Text(
+                    "دیالوگی با این عبارت پیدا نشد.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            results.forEach { cue ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onSeek(cue.startMs)
+                            onSheetChange(PlayerSheetKind.NONE)
+                        }
+                        .padding(vertical = 7.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        OsBidiText.clock(cue.startMs),
+                        color = OsPalette.accent,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.width(58.dp)
+                    )
+                    Text(
+                        cue.text,
+                        color = OsPalette.textPrimary,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
         PlayerSheetKind.NONE -> Unit
     }

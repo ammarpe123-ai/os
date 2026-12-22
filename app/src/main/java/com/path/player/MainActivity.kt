@@ -125,6 +125,7 @@ import com.path.player.data.library.SharedPreferencesLocalPlaylistStore
 import com.path.player.data.library.SharedPreferencesMediaLibraryRepository
 import com.path.player.library.MediaLibraryStore
 import com.path.player.subtitles.SubtitleImportGate
+import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleImportValidator
 import com.path.player.subtitles.SubtitleSourceResolver
 import com.path.player.subtitles.SubtitleSourceDescriptor
@@ -211,6 +212,7 @@ import com.path.player.feature.player.SubtitleOffsetApplyPolicy
 import com.path.player.feature.player.SubtitleAttachTargetPolicy
 import com.path.player.feature.player.PlaybackProfile
 import com.path.player.feature.player.PlaybackProfilePolicy
+import com.path.player.feature.player.PlayerQueuePolicy
 import com.path.player.feature.player.PlayerBehaviorPreferences
 import com.path.player.feature.player.PlayerBehaviorStore
 import com.path.player.feature.player.SmartTimeline
@@ -534,6 +536,16 @@ private fun OsPlayerApp(
     var playbackSpeed by remember {
         mutableStateOf(PlaybackEnginePolicy.clampSpeed(playerPreferences.getFloat("speed", 1f)))
     }
+    var repeatMode by remember {
+        mutableIntStateOf(
+            PlayerQueuePolicy.repeatMode(
+                playerPreferences.getInt("repeat_mode", Player.REPEAT_MODE_OFF)
+            )
+        )
+    }
+    var shuffleEnabled by remember {
+        mutableStateOf(playerPreferences.getBoolean("shuffle_enabled", false))
+    }
     var playbackUiState by remember { mutableStateOf(PlaybackUiState()) }
     val studioStore = remember { StudioStore(context) }
     val appLockStore = remember { AppLockStore.create(context) }
@@ -575,6 +587,7 @@ private fun OsPlayerApp(
         }
     }
     var smartTimeline by remember { mutableStateOf(SmartTimelineBuilder.empty()) }
+    var dialogueCues by remember { mutableStateOf(emptyList<SubtitleCue>()) }
     var timelineRefresh by remember { mutableIntStateOf(0) }
     val subtitleAttachments = remember(context) { SubtitleAttachmentStore.create(context) }
     LaunchedEffect(subtitleAttachments, studioStore) {
@@ -861,11 +874,13 @@ private fun OsPlayerApp(
         val duration = playbackUiState.durationMs
         if (uri == null || duration <= 0L) {
             smartTimeline = SmartTimelineBuilder.empty(duration)
+            dialogueCues = emptyList()
             return@LaunchedEffect
         }
         val transcript = withContext(Dispatchers.IO) {
             runCatching { studioStore.transcript(uri) }.getOrNull()
         }
+        dialogueCues = transcript?.toSubtitleCues()?.sortedBy { it.startMs } ?: emptyList()
         val resumeMs = historyCoordinator.entries
             .firstOrNull { MediaIdentity.same(it.uri, uri) }
             ?.lastPositionMs
@@ -1186,6 +1201,15 @@ private fun OsPlayerApp(
         onDispose {
             controller.close()
             playbackController = null
+        }
+    }
+
+    LaunchedEffect(player, repeatMode) {
+        if (player.repeatMode != repeatMode) player.repeatMode = repeatMode
+    }
+    LaunchedEffect(player, shuffleEnabled) {
+        if (player.shuffleModeEnabled != shuffleEnabled) {
+            player.shuffleModeEnabled = shuffleEnabled
         }
     }
 
@@ -2714,6 +2738,8 @@ private fun OsPlayerApp(
             seekFeedback = seekFeedback,
             queueSize = player.mediaItemCount,
             queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+            repeatMode = repeatMode,
+            shuffleEnabled = shuffleEnabled,
             queueLimitNotice = queueLimitNoticeVisible,
             playbackProfile = playbackProfile,
             seekStepMs = PlaybackProfilePolicy.seekStepMs(playbackProfile),
@@ -2731,7 +2757,8 @@ private fun OsPlayerApp(
                 gatesEntireApp = appLock.gatesEntireApp,
                 appLocked = appLocked
             ),
-            smartTimeline = smartTimeline
+            smartTimeline = smartTimeline,
+            dialogueCues = dialogueCues
         )
         val vaultGateVisible = vaultPlaybackLocked && appLock.gatesVault && isVaultMedia
         if (!inPipMode && ((appLocked && appLock.gatesEntireApp) || vaultGateVisible)) {
@@ -3024,7 +3051,15 @@ private fun OsPlayerApp(
                     }
                 },
                 onSleepTimer = ::selectSleepTimer,
-                onProfile = ::selectPlaybackProfile
+                onProfile = ::selectPlaybackProfile,
+                onRepeatMode = { mode ->
+                    repeatMode = mode
+                    playerPreferences.edit().putInt("repeat_mode", mode).apply()
+                },
+                onShuffle = { enabled ->
+                    shuffleEnabled = enabled
+                    playerPreferences.edit().putBoolean("shuffle_enabled", enabled).apply()
+                }
             ),
             studioActions = StudioActions(
                 onPlay = { video ->

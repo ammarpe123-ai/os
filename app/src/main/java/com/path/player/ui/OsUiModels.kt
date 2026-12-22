@@ -12,6 +12,7 @@ import com.path.player.feature.player.PlaybackUiState
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.TrackOption
 import com.path.player.library.LibraryVideo
+import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleSourceDescriptor
 
 /** Everything the library surfaces need to render a truthful state. */
@@ -76,6 +77,8 @@ internal data class PlayerUiState(
     val seekFeedback: String?,
     val queueSize: Int,
     val queueIndex: Int,
+    val repeatMode: Int = androidx.media3.common.Player.REPEAT_MODE_OFF,
+    val shuffleEnabled: Boolean = false,
     val queueLimitNotice: Boolean = false,
     val playbackProfile: com.path.player.feature.player.PlaybackProfile =
         com.path.player.feature.player.PlaybackProfile.MOVIE,
@@ -94,7 +97,8 @@ internal data class PlayerUiState(
     /** Vault playback is never eligible for PiP because the window bypasses the lock gate. */
     val pipAvailable: Boolean = true,
     val smartTimeline: com.path.player.feature.player.SmartTimeline =
-        com.path.player.feature.player.SmartTimeline(0L)
+        com.path.player.feature.player.SmartTimeline(0L),
+    val dialogueCues: List<SubtitleCue> = emptyList()
 ) {
     val hasMedia: Boolean get() = mediaUri != null
     val supportsTimingOffset: Boolean get() = subtitleSource?.supportsTimingOffset == true
