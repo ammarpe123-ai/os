@@ -54,6 +54,18 @@ class TranslationPipelineAuditRegressionTest {
     }
 
     @Test
+    fun `the pipeline refuses a persian echo for an english target`() {
+        val echo = object : SubtitleTranslationProvider {
+            override suspend fun translate(request: TranslationRequest): List<TranslatedCue> =
+                request.cues.map { TranslatedCue(it.startMs, it.endMs, it.text) }
+        }
+        val srt = "1\n00:00:01,000 --> 00:00:02,000\nاین خط ترجمه نشد\n"
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { SubtitleTranslationPipeline(echo).translate(srt, SubtitleFormat.SRT, "fa", "en") }
+        }
+    }
+
+    @Test
     fun `the pipeline exposes webvtt header blocks for bilingual export`() = runBlocking {
         val source = "WEBVTT\n\nSTYLE\n::cue { color: red }\n\nNOTE source note\n\n" +
             "00:00:01.000 --> 00:00:02.000\nHello\n"

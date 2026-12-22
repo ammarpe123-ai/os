@@ -180,6 +180,10 @@ object TranslationQualityGuard {
         if (persian && !isPersianTargetSatisfied(text, sourceCues?.getOrNull(index))) {
             issues += "دیالوگ ${index + 1}: خروجی ترجمه به فارسی نیست."
         }
+        val english = targetLanguageTag.substringBefore('-').lowercase(Locale.ROOT) == "en"
+        if (english && !isEnglishTargetSatisfied(text, sourceCues?.getOrNull(index))) {
+            issues += "دیالوگ ${index + 1}: خروجی ترجمه به انگلیسی نیست."
+        }
         val previous = cues.getOrNull(index - 1)
         val previousSource = sourceCues?.getOrNull(index - 1)
         val source = sourceCues?.getOrNull(index)
@@ -276,6 +280,17 @@ object TranslationQualityGuard {
             val firstLetter = token.firstOrNull { it.isLetter() } ?: return@all false
             firstLetter.isUpperCase()
         }
+    }
+
+    /**
+     * True when [text] is acceptable output for an English target. Text with any Latin letter
+     * passes; text with no letters (digits, punctuation) passes. Text that has letters but no
+     * Latin letter is an echo in another script, so it fails unless the source had no letters.
+     */
+    private fun isEnglishTargetSatisfied(text: String, source: SubtitleCue?): Boolean {
+        if (LATIN_LETTER.containsMatchIn(text)) return true
+        if (text.none { it.isLetter() }) return true
+        return source?.text?.let { !ANY_LETTER.containsMatchIn(it) } ?: false
     }
 
     private fun isAcronymPhrase(text: String): Boolean =

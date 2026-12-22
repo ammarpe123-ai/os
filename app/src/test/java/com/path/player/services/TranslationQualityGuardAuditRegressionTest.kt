@@ -41,4 +41,24 @@ class TranslationQualityGuardAuditRegressionTest {
         )
         assertTrue(blocking.any { it.contains("فارسی نیست") })
     }
+
+    @Test
+    fun `a persian echo is rejected for an english target`() {
+        val blocking = TranslationQualityGuard.blockingIssues(
+            cues = listOf(TranslatedCue(0L, 2_000L, "این خط ترجمه نشد")),
+            targetLanguageTag = "en",
+            sourceCues = listOf(SubtitleCue(0L, 2_000L, "this line was not translated"))
+        )
+        assertTrue(blocking.any { it.contains("انگلیسی نیست") })
+    }
+
+    @Test
+    fun `a valid english translation passes an english target`() {
+        val blocking = TranslationQualityGuard.blockingIssues(
+            cues = listOf(TranslatedCue(0L, 2_000L, "This line was translated")),
+            targetLanguageTag = "en",
+            sourceCues = listOf(SubtitleCue(0L, 2_000L, "این خط ترجمه شد"))
+        )
+        assertTrue(blocking.isEmpty())
+    }
 }
