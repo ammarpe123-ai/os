@@ -17,3 +17,8 @@ mixed-01	MIXED_SCRIPT	en	fa	Open Microsoft Word and click Save.	Microsoft Word �
 mixed-02	MIXED_SCRIPT	fa	en	لطفاً فایل PDF را با Word باز کن.	Please open the PDF file with Word.	-	PDF,Word
 long-01	LONG_CAPTION	en	fa	If you keep ignoring the warning lights, the engine will eventually fail and you will be stranded on the road.	اگر چراغ‌های هشدار را نادیده بگیری، موتور در نهایت از کار می‌افتد و در جاده گیر می‌افتی.	-	-
 long-02	LONG_CAPTION	fa	en	وقتی باران شدید شروع شد، همه به سمت ایستگاه دویدند تا قطار آخر را از دست ندهند.	When the heavy rain started, everyone ran toward the station so they would not miss the last train.	-	-
+num-03	NUMBERS	en	fa	The event is in 2025.	این رویداد در ۲۰۲۵ برگزار می‌شود.	2025	-
+mixed-03	MIXED_SCRIPT	en	fa	Send the PDF by email.	PDF را با ایمیل بفرست.	-	PDF
+punct-03	PUNCTUATION	fa	en	واقعاً؟ باورنکردنی است!	Really? It is unbelievable!	-	-
+long-03	LONG_CAPTION	en	fa	When the storm finally passed, the village slowly returned to normal life.	وقتی طوفان در نهایت گذشت، روستا به‌آرامی به زندگی عادی بازگشت.	-	-
+amb-03	AMBIGUITY	fa	en	او نامه را فرستاد.	He sent the letter.	-	-
