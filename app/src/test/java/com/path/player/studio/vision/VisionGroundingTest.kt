@@ -71,6 +71,17 @@ class VisionGroundingTest {
     }
 
     @Test
+    fun `an unrelated label that merely ends with the keyword is not cited`() {
+        val frames = listOf(
+            frame(1_000L, "scar"),
+            frame(5_000L, "cat")
+        )
+        val answer = VisionGrounding.answer("car", frames)
+        assertFalse(answer.matched)
+        assertTrue(answer.usedFrameTimestampsMs.isEmpty())
+    }
+
+    @Test
     fun `answer shows the model confidence of cited labels`() {
         val frames = listOf(frame(1_000L, "Car"))
         val answer = VisionGrounding.answer("car", frames)

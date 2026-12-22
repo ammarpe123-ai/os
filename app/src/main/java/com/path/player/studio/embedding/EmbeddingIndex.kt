@@ -61,7 +61,11 @@ class EmbeddingIndex(
     init {
         require(modelId.isNotBlank()) { "Model id must not be blank." }
         require(dimensions > 0) { "Vector dimension must be positive." }
+        require(dimensions <= MAX_DIMENSION) { "Vector dimension is outside the supported range." }
         require(entries.size <= MAX_ENTRIES) { "Vector index contains too many entries." }
+        require(entries.size.toLong() * dimensions <= MAX_VECTOR_VALUES) {
+            "Vector index is larger than the supported on-disk size."
+        }
         require(entries.all { it.vector.size == dimensions }) {
             "Every entry must match the declared dimension."
         }
@@ -130,16 +134,23 @@ class EmbeddingIndex(
                     throw IOException("حجم شاخص برداری بیش از حد مجاز است.")
                 }
                 val entries = ArrayList<EmbeddingEntry>(count)
-                repeat(count) {
-                    val cueIndex = input.readInt()
-                    val startMs = input.readLong()
-                    val endMs = input.readLong()
-                    val text = input.readUTF()
-                    if (text.length > MAX_TEXT_CHARACTERS) throw IOException("متن ورودی شاخص بیش از حد بلند است.")
-                    val vector = FloatArray(dimensions) { input.readFloat() }
-                    entries += EmbeddingEntry(cueIndex, startMs, endMs, text, vector)
+                try {
+                    repeat(count) {
+                        val cueIndex = input.readInt()
+                        val startMs = input.readLong()
+                        val endMs = input.readLong()
+                        val text = input.readUTF()
+                        if (text.length > MAX_TEXT_CHARACTERS) throw IOException("متن ورودی شاخص بیش از حد بلند است.")
+                        val vector = FloatArray(dimensions) { input.readFloat() }
+                        entries += EmbeddingEntry(cueIndex, startMs, endMs, text, vector)
+                    }
+                    return EmbeddingIndex(modelId, dimensions, entries)
+                } catch (invalid: IllegalArgumentException) {
+                    // A structurally readable header can still describe invalid entries (negative
+                    // timing, zero vectors, oversized dimensions). Keep the load contract of a
+                    // rejected corrupt file on IOException, not a raw argument error.
+                    throw IOException("فایل شاخص برداری نامعتبر است.", invalid)
                 }
-                return EmbeddingIndex(modelId, dimensions, entries)
             }
         }
 

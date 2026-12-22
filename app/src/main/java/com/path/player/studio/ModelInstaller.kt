@@ -28,7 +28,8 @@ interface ModelArchiveSource {
  */
 class HttpModelArchiveSource(
     private val connectTimeoutMs: Int = 20_000,
-    private val readTimeoutMs: Int = 60_000
+    private val readTimeoutMs: Int = 60_000,
+    private val maxDownloadBytes: Long = MAX_DOWNLOAD_BYTES
 ) : ModelArchiveSource {
 
     override suspend fun download(
@@ -63,19 +64,21 @@ class HttpModelArchiveSource(
                 contentLength > 0L -> effectiveExisting + contentLength
                 else -> definition.approximateSizeBytes
             }
-            var written = effectiveExisting
-            onProgress(written, total)
-            FileOutputStream(destination, append).use { output ->
+            if (effectiveExisting > maxDownloadBytes ||
+                (contentLength > 0L && effectiveExisting + contentLength > maxDownloadBytes)
+            ) {
+                throw IOException("حجم دانلود مدل از سقف مجاز بیشتر است و متوقف شد.")
+            }
+            onProgress(effectiveExisting, total)
+            val written = FileOutputStream(destination, append).use { output ->
                 connection.inputStream.use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        if (shouldCancel()) throw CancellationException("دانلود مدل لغو شد.")
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        onProgress(written, total)
-                    }
+                    copyBoundedDownload(
+                        input = input,
+                        output = output,
+                        initialBytes = effectiveExisting,
+                        maxBytes = maxDownloadBytes,
+                        shouldCancel = shouldCancel
+                    ) { current -> onProgress(current, total) }
                 }
             }
             if (contentLength > 0L && written < effectiveExisting + contentLength) {
@@ -128,6 +131,43 @@ class HttpModelArchiveSource(
         const val HTTP_REQUESTED_RANGE_NOT_SATISFIABLE = 416
     }
 }
+
+/**
+ * Streams a model archive into [output] while enforcing a hard byte ceiling.
+ *
+ * The server is not trusted to honour its own `Content-Length` (or to send one at all), so a
+ * misbehaving or redirected endpoint must not be able to fill the device with an unbounded body.
+ * The offending chunk is rejected before it is written, so the file never grows past [maxBytes].
+ */
+internal fun copyBoundedDownload(
+    input: java.io.InputStream,
+    output: java.io.OutputStream,
+    initialBytes: Long,
+    maxBytes: Long,
+    shouldCancel: () -> Boolean,
+    onProgress: (writtenBytes: Long) -> Unit
+): Long {
+    require(initialBytes >= 0L) { "Initial byte count cannot be negative." }
+    require(maxBytes > 0L) { "Download limit must be positive." }
+    var written = initialBytes
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        if (shouldCancel()) throw CancellationException("دانلود مدل لغو شد.")
+        val read = input.read(buffer)
+        if (read < 0) break
+        if (read == 0) continue
+        if (written + read > maxBytes) {
+            throw IOException("حجم دانلود مدل از سقف مجاز بیشتر است و متوقف شد.")
+        }
+        output.write(buffer, 0, read)
+        written += read
+        onProgress(written)
+    }
+    return written
+}
+
+/** Hard ceiling for any single model download, matching the 2 GiB import/extract bound. */
+internal const val MAX_DOWNLOAD_BYTES = 2L * 1024L * 1024L * 1024L
 
 /** Storage side of an install. Extracted so orchestration can be tested with a fake sink. */
 interface ModelInstallSink {
