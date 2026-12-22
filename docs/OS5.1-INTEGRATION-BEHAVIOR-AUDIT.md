@@ -33,7 +33,7 @@ matched for every source/integration pair, so each unit's code and test changes 
 byte-for-byte; later integration fixes do not revert them.
 
 Integration tip before the audit fixes: `c49f8f0b01d4926b56f1b6f36d7b0b39acaab234`.
-Final integration tip: recorded in the final report message and in section 8 after the commit.
+Final integration tip: `c7e61bd1c4b8ed95d874338012500e8086e9313b` (code, tests and both reports).
 
 ## 2. Behavior map and critical journeys
 
