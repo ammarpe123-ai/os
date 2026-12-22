@@ -80,6 +80,8 @@ class AuroraLibraryModelTest {
             duplicateUris = emptySet(),
             selectedCount = 0,
             isScanning = false,
+            isIndexLoading = false,
+            selectionMode = false,
             deviceAccessGranted = true,
             hasFolderSelected = false
         )
@@ -106,6 +108,8 @@ class AuroraLibraryModelTest {
             duplicateUris = emptySet(),
             selectedCount = 2,
             isScanning = false,
+            isIndexLoading = false,
+            selectionMode = false,
             deviceAccessGranted = true,
             hasFolderSelected = false
         )
@@ -129,6 +133,8 @@ class AuroraLibraryModelTest {
             duplicateUris = emptySet(),
             selectedCount = 0,
             isScanning = false,
+            isIndexLoading = false,
+            selectionMode = false,
             deviceAccessGranted = false,
             hasFolderSelected = false
         )
@@ -153,6 +159,8 @@ class AuroraLibraryModelTest {
             duplicateUris = emptySet(),
             selectedCount = 0,
             isScanning = true,
+            isIndexLoading = false,
+            selectionMode = false,
             deviceAccessGranted = true,
             hasFolderSelected = false
         )
@@ -165,5 +173,85 @@ class AuroraLibraryModelTest {
     fun `no results copy mentions the query when present`() {
         assertTrue(AuroraLibraryModel.noResultsCopy("dune").contains("dune"))
         assertTrue(AuroraLibraryModel.noResultsCopy("").contains("فیلتر"))
+    }
+
+    private fun presentationOf(
+        totalCount: Int,
+        resultCount: Int,
+        isScanning: Boolean = false,
+        isIndexLoading: Boolean = false,
+        selectionMode: Boolean = false
+    ) = AuroraLibraryModel.presentation(
+        totalCount = totalCount,
+        resultCount = resultCount,
+        entries = entries,
+        query = "",
+        sort = LibrarySort.NEWEST,
+        direction = SortDirection.DESCENDING,
+        layout = AuroraLibraryLayout.GRID,
+        columns = 2,
+        favorites = emptySet(),
+        duplicateUris = emptySet(),
+        selectedCount = 0,
+        isScanning = isScanning,
+        isIndexLoading = isIndexLoading,
+        selectionMode = selectionMode,
+        deviceAccessGranted = true,
+        hasFolderSelected = false
+    )
+
+    @Test
+    fun `duplicate chip counts the library before any filter is applied`() {
+        val videos = listOf(
+            LibraryVideo("content://a", "Movie.mkv", 1_000_000L, 0L),
+            LibraryVideo("content://b", "Movie.mkv", 1_000_000L, 0L),
+            LibraryVideo("content://c", "Other.mkv", 1_000_000L, 0L)
+        )
+        // The model derives duplicates from the library itself; it cannot be gated on the
+        // active filter, which is what made the chip read zero until the filter was chosen.
+        val duplicateUris = AuroraLibraryModel.duplicateUris(videos)
+        val classified = videos.map { ClassifiedLibraryVideo(it, MediaTitleParser.parse(it.displayName)) }
+
+        val chips = AuroraLibraryModel.chips(classified, favorites = emptySet(), duplicateUris = duplicateUris)
+
+        assertEquals(setOf("content://a", "content://b"), duplicateUris)
+        assertEquals(2, chips.first { it.filter == LibraryFilter.DUPLICATES }.count)
+    }
+
+    @Test
+    fun `an empty library shows only the library empty state`() {
+        val presentation = presentationOf(totalCount = 0, resultCount = 0)
+
+        assertTrue(presentation.emptyStateVisible)
+        assertFalse(presentation.noResultsVisible)
+    }
+
+    @Test
+    fun `a filtered-out result does not stack a second empty state`() {
+        val presentation = presentationOf(totalCount = 3, resultCount = 0)
+
+        assertFalse(presentation.emptyStateVisible)
+        assertTrue(presentation.noResultsVisible)
+    }
+
+    @Test
+    fun `restoring the saved index suppresses the empty state`() {
+        val presentation = presentationOf(totalCount = 0, resultCount = 0, isIndexLoading = true)
+
+        assertFalse(presentation.emptyStateVisible)
+        assertFalse(presentation.noResultsVisible)
+    }
+
+    @Test
+    fun `bulk selection is reachable and its bar follows the mode`() {
+        val idle = presentationOf(totalCount = 3, resultCount = 3)
+        val active = presentationOf(totalCount = 3, resultCount = 3, selectionMode = true)
+        val empty = presentationOf(totalCount = 0, resultCount = 0, selectionMode = true)
+
+        assertTrue(idle.selectionToggleVisible)
+        assertFalse(idle.selectionBarVisible)
+        assertTrue(active.selectionBarVisible)
+        assertFalse(empty.selectionToggleVisible)
+        assertFalse(empty.selectionBarVisible)
     }
 }

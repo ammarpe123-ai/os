@@ -18,7 +18,8 @@ data class ParsedMediaTitle(
 
 object MediaTitleParser {
     private val patterns = listOf(
-        Regex("""(?i)^(.+?)[ ._\-]+S(\d{1,2})[ ._\-]*E(\d{1,3})(?:[ ._\-]*E\d{1,3})?.*$"""),
+        // S01E02, S01.E02, S01EP02 and "S01 EP02" are the same episode in the wild.
+        Regex("""(?i)^(.+?)[ ._\-]+S(\d{1,2})[ ._\-]*EP?(\d{1,3})(?:[ ._\-]*E\d{1,3})?.*$"""),
         Regex("""(?i)^(.+?)[ ._\-]+(\d{1,2})x(\d{1,3}).*$"""),
         Regex("""(?i)^(.+?)[ ._\-]+Season[ ._\-]*(\d{1,2})[ ._\-]+Episode[ ._\-]*(\d{1,3}).*$""")
     )

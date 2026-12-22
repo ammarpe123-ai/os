@@ -8,8 +8,19 @@ import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 enum class MediaTrackKind { VIDEO, AUDIO, OTHER }
+
+/** Pure MIME classification, kept locale-independent so a Turkish device still finds tracks. */
+internal fun mediaTrackKindOf(mimeType: String): MediaTrackKind {
+    val mime = mimeType.trim().lowercase(Locale.ROOT)
+    return when {
+        mime.startsWith("video/") -> MediaTrackKind.VIDEO
+        mime.startsWith("audio/") -> MediaTrackKind.AUDIO
+        else -> MediaTrackKind.OTHER
+    }
+}
 
 data class MediaTrackAnalysis(
     val index: Int,
@@ -58,12 +69,8 @@ object MediaFileAnalyzer {
                 val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
                 val tracks = (0 until extractor.trackCount).map { index ->
                     val format = extractor.getTrackFormat(index)
-                    val mime = format.getString(MediaFormat.KEY_MIME).orEmpty().lowercase()
-                    val kind = when {
-                        mime.startsWith("video/") -> MediaTrackKind.VIDEO
-                        mime.startsWith("audio/") -> MediaTrackKind.AUDIO
-                        else -> MediaTrackKind.OTHER
-                    }
+                    val mime = format.getString(MediaFormat.KEY_MIME).orEmpty().lowercase(Locale.ROOT)
+                    val kind = mediaTrackKindOf(mime)
                     val decoder = if (kind == MediaTrackKind.OTHER || mime.isBlank()) null
                         else runCatching { codecList.findDecoderForFormat(format) }.getOrNull()
                     MediaTrackAnalysis(

@@ -31,6 +31,23 @@ class MediaFileAnalyzerModelTest {
         assertEquals(120_000L, report.durationMs)
     }
 
+    @Test
+    fun trackKindClassificationIsLocaleIndependent() {
+        val previous = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr"))
+            // Turkish lowercases "I" to a dotless "ı"; a default-locale lowercase turned
+            // "VIDEO/MP4" into "vıdeo/mp4" and classified a real video track as OTHER.
+            assertEquals(MediaTrackKind.VIDEO, mediaTrackKindOf("VIDEO/MP4"))
+            assertEquals(MediaTrackKind.AUDIO, mediaTrackKindOf("AUDIO/MP4A-LATM"))
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
+        assertEquals(MediaTrackKind.VIDEO, mediaTrackKindOf(" video/avc "))
+        assertEquals(MediaTrackKind.OTHER, mediaTrackKindOf("application/ogg"))
+        assertEquals(MediaTrackKind.OTHER, mediaTrackKindOf(""))
+    }
+
     private fun sample(
         index: Int = 0,
         kind: MediaTrackKind = MediaTrackKind.VIDEO,

@@ -130,6 +130,15 @@ class LibraryBrowseModelTest {
     }
 
     @Test
+    fun `pruning a selection drops only uris that left the library`() {
+        val selection = setOf("a", "b", "gone")
+
+        assertEquals(setOf("a", "b"), LibraryBrowseModel.pruneSelection(selection, setOf("a", "b", "c")))
+        assertEquals(emptySet<String>(), LibraryBrowseModel.pruneSelection(selection, emptySet()))
+        assertEquals(emptySet<String>(), LibraryBrowseModel.pruneSelection(emptySet(), setOf("a")))
+    }
+
+    @Test
     fun `parsed titles come from the real parser`() {
         val parsed = MediaTitleParser.parse("My Show S02E05.mkv")
         assertEquals(MediaKind.SERIES_EPISODE, parsed.kind)

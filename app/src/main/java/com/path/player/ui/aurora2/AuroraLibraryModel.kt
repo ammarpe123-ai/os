@@ -4,6 +4,8 @@ import com.path.player.designsystem.OsDensity
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.library.ClassifiedLibraryVideo
+import com.path.player.library.DuplicateDetector
+import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaKind
 import com.path.player.ui.LibraryFilter
 import com.path.player.ui.LibrarySort
@@ -36,7 +38,15 @@ internal data class AuroraLibraryPresentation(
     val emptyTitle: String,
     val emptyMessage: String,
     val emptyAction: String?,
-    val kindCounts: AuroraLibraryKindCounts
+    val kindCounts: AuroraLibraryKindCounts,
+    /** The library itself is empty; the "no results for this filter" card must not also show. */
+    val emptyStateVisible: Boolean,
+    /** A non-empty library has no row for the current query/filter. */
+    val noResultsVisible: Boolean,
+    /** A bulk selection can be started only while there is something to select. */
+    val selectionToggleVisible: Boolean,
+    /** The bulk bar renders only for an active selection over a non-empty library. */
+    val selectionBarVisible: Boolean
 )
 
 internal object AuroraLibraryModel {
@@ -79,6 +89,8 @@ internal object AuroraLibraryModel {
         duplicateUris: Set<String>,
         selectedCount: Int,
         isScanning: Boolean,
+        isIndexLoading: Boolean,
+        selectionMode: Boolean,
         deviceAccessGranted: Boolean,
         hasFolderSelected: Boolean
     ): AuroraLibraryPresentation {
@@ -125,9 +137,19 @@ internal object AuroraLibraryModel {
             emptyTitle = empty.title,
             emptyMessage = empty.message,
             emptyAction = empty.action,
-            kindCounts = kindCounts(entries)
+            kindCounts = kindCounts(entries),
+            emptyStateVisible = totalCount == 0 && !isIndexLoading,
+            noResultsVisible = totalCount > 0 && resultCount == 0,
+            selectionToggleVisible = totalCount > 0,
+            selectionBarVisible = selectionMode && totalCount > 0
         )
     }
+
+    /**
+     * Duplicate candidates for the whole library. Deliberately has no filter parameter: the
+     * chip count and the duplicate panel describe every video, not only the current filter.
+     */
+    fun duplicateUris(videos: List<LibraryVideo>): Set<String> = DuplicateDetector.duplicateUris(videos)
 
     fun noResultsCopy(query: String): String =
         if (query.isBlank()) {
