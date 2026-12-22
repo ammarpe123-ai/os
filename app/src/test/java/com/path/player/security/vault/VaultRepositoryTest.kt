@@ -218,4 +218,49 @@ class VaultRepositoryTest {
         assertThrows(VaultUnavailableException::class.java) { repository.list() }
         assertTrue(repository.fileFor(item.id).isFile)
     }
+
+    @Test
+    fun `an item whose ciphertext disappeared is dropped from the list and totals`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val lost = repository.import(ByteArrayInputStream(ByteArray(512)), "lost.mp4", null)
+        val kept = repository.import(ByteArrayInputStream(ByteArray(256)), "kept.mp4", null)
+        // Simulate ciphertext loss without the index knowing (e.g. external storage failure).
+        assertTrue(repository.fileFor(lost.id).delete())
+
+        assertEquals(listOf(kept.id), repository.list().map { it.id })
+        assertEquals(256L, repository.totalPlaintextBytes())
+        assertEquals(null, repository.openReader(lost.id))
+        // Reconcile must also prune the stale entry so a later import cannot resurrect it.
+        repository.import(ByteArrayInputStream(ByteArray(64)), "new.mp4", null)
+        assertTrue(repository.list().none { it.id == lost.id })
+    }
+
+    @Test
+    fun `an item with a delete marker is kept even when the ciphertext path is empty`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        val item = repository.import(ByteArrayInputStream(ByteArray(256)), "keep.mp4", null)
+        // Crash after the rename-to-marker step but before the index commit.
+        assertTrue(repository.fileFor(item.id).renameTo(File(root, "${item.id}.osv.deleting")))
+
+        assertEquals(listOf(item.id), repository.list().map { it.id })
+        assertTrue(repository.fileFor(item.id).isFile)
+        assertFalse(File(root, "${item.id}.osv.deleting").exists())
+    }
+
+    @Test
+    fun `stale atomic index temp files are reclaimed`() {
+        val root = temporaryFolder.newFolder()
+        val repository = repository(root = root)
+        repository.import(ByteArrayInputStream(ByteArray(64)), "keep.mp4", null)
+        // AtomicFileWriter stages "<target>.<random>.tmp"; an interrupted write leaves it.
+        val stale = File(root, "index.json.987654321.tmp").apply { writeText("{\"version\":1}") }
+        val legacy = File(root, "index.json.tmp").apply { writeText("{}") }
+
+        repository.list()
+
+        assertFalse(stale.exists())
+        assertFalse(legacy.exists())
+    }
 }

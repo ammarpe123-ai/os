@@ -44,7 +44,12 @@ class VaultRepository(
     @Synchronized
     fun list(): List<VaultItem> {
         reconcileOrphans()
-        return readItems().sortedByDescending { it.createdAtEpochMillis }
+        // Never present an item whose ciphertext is gone: it cannot be played or exported,
+        // and reporting it would also inflate the storage summary. Reconcile prunes the
+        // index entry too, but this filter keeps the list truthful if that write fails.
+        return readItems()
+            .filter { fileFor(it.id).isFile }
+            .sortedByDescending { it.createdAtEpochMillis }
     }
 
     @Synchronized
@@ -152,7 +157,8 @@ class VaultRepository(
         return File(rootDirectory, "$id.osv")
     }
 
-    fun totalPlaintextBytes(): Long = readItems().sumOf { it.plaintextSizeBytes }
+    fun totalPlaintextBytes(): Long =
+        readItems().filter { fileFor(it.id).isFile }.sumOf { it.plaintextSizeBytes }
 
     fun totalCiphertextBytes(): Long =
         rootDirectory.listFiles()?.filter { it.extension == "osv" }?.sumOf { it.length() } ?: 0L
@@ -195,22 +201,34 @@ class VaultRepository(
      * Reconciliation is destructive, so it only runs after the complete index has passed
      * the same strict validation as [readItems]. A partially corrupt index must never make
      * an otherwise valid ciphertext look like an orphan.
+     *
+     * It also drops index entries whose ciphertext and delete marker are both gone. Such an
+     * entry is unrecoverable, so keeping it would only list and size an unplayable item.
      */
     @Synchronized
     private fun reconcileOrphans() {
         if (!rootDirectory.isDirectory) return
         if (!indexFile().isFile) return
-        val indexedIds = try {
-            readItems().map { it.id }.toSet()
+        val items = try {
+            readItems()
         } catch (failure: Throwable) {
             return
         }
+        val indexedIds = items.map { it.id }.toSet()
+        // Ciphertext actually present, and ids still recoverable through a delete marker.
+        val presentIds = HashSet<String>()
+        val markerIds = HashSet<String>()
         rootDirectory.listFiles()?.forEach { file ->
             when {
                 file.name.endsWith(".osv.deleting") -> {
                     val id = file.name.removeSuffix(".osv.deleting")
                     if (id in indexedIds) {
-                        file.renameTo(File(rootDirectory, "$id.osv"))
+                        if (file.renameTo(File(rootDirectory, "$id.osv"))) {
+                            presentIds += id
+                        } else {
+                            // Restore failed; keep the entry so a later pass can retry.
+                            markerIds += id
+                        }
                     } else {
                         file.delete()
                     }
@@ -220,10 +238,21 @@ class VaultRepository(
                 // this is safe to reclaim.
                 file.name.endsWith(".osv") -> {
                     val id = file.name.removeSuffix(".osv")
-                    if (id !in indexedIds) file.delete()
+                    if (id !in indexedIds) {
+                        file.delete()
+                    } else {
+                        presentIds += id
+                    }
                 }
-                file.name == "$INDEX_FILE.tmp" -> file.delete()
+                // AtomicFileWriter stages "<target>.<random>.tmp". The previous exact-name
+                // match never cleaned those, so an interrupted index write leaked a
+                // plaintext metadata copy that was never reclaimed.
+                file.name.startsWith("$INDEX_FILE.") && file.name.endsWith(".tmp") -> file.delete()
             }
+        }
+        val lostIds = indexedIds - presentIds - markerIds
+        if (lostIds.isNotEmpty()) {
+            runCatching { writeItems(items.filterNot { it.id in lostIds }) }
         }
     }
 
