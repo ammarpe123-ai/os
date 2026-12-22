@@ -67,7 +67,9 @@ internal fun LibraryHubScreen(
                     )
                 },
                 subtitle = if (state.videos.isNotEmpty()) {
-                    "${OsNumbers.count(state.videos.size)} ویدیو • ${OsNumbers.count(folderCount)} پوشه • ${OsNumbers.count(state.favorites.size)} علاقه‌مندی"
+                    // Count favourites that still resolve; the stored set keeps URIs of files
+                    // the user has since deleted.
+                    "${OsNumbers.count(state.videos.size)} ویدیو • ${OsNumbers.count(folderCount)} پوشه • ${OsNumbers.count(state.favoriteVideos.size)} علاقه‌مندی"
                 } else {
                     "پوشه‌ها اول؛ فهرست کامل همیشه یک ضربه دورتر است."
                 }

@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,7 +75,6 @@ import com.path.player.library.ClassifiedLibraryVideo
 import com.path.player.library.DuplicateDetector
 import com.path.player.library.LibraryResultPaging
 import com.path.player.library.LibraryVideo
-import com.path.player.library.MediaKind
 import com.path.player.library.MediaLibraryGrouping
 import com.path.player.library.MediaTitleParser
 import com.path.player.library.NextEpisodeSuggestion
@@ -132,12 +132,10 @@ internal fun LibraryScreen(
     val classified = remember(state.videos) {
         state.videos.map { ClassifiedLibraryVideo(it, MediaTitleParser.parse(it.displayName)) }
     }
-    val duplicateGroups = remember(state.videos, filter) {
-        if (filter == LibraryFilter.DUPLICATES) DuplicateDetector.findGroups(state.videos) else emptyList()
-    }
-    val duplicateUris = remember(duplicateGroups) {
-        duplicateGroups.flatMap { group -> group.videos.map { it.uri } }.toSet()
-    }
+    // Duplicates describe the whole library: gating this on the active filter made the
+    // DUPLICATES chip read zero until the user had already selected that filter.
+    val duplicateGroups = remember(state.videos) { DuplicateDetector.findGroups(state.videos) }
+    val duplicateUris = remember(state.videos) { AuroraLibraryModel.duplicateUris(state.videos) }
     val filtered = remember(classified, query, filter, sort, direction, state.favorites, duplicateUris) {
         LibraryBrowseModel.apply(
             entries = classified,
@@ -157,9 +155,15 @@ internal fun LibraryScreen(
             .associateBy { it.seriesTitle.lowercase(java.util.Locale.ROOT) }
     }
     val progressByUri = remember(state.history) { state.history.associateBy { it.uri } }
-    val moviesCount = classified.count { it.parsed.kind == MediaKind.MOVIE }
-    val seriesCount = classified.count { it.parsed.kind == MediaKind.SERIES_EPISODE }
     val isListView = appearance.libraryView == OsLibraryView.LIST
+    val libraryUris = remember(state.videos) { state.videos.mapTo(HashSet()) { it.uri } }
+
+    LaunchedEffect(libraryUris) {
+        // A rescan can remove a selected file; a bulk favourite/playlist action must not carry
+        // a URI that no longer resolves. The folder detail screen already enforces this.
+        val pruned = LibraryBrowseModel.pruneSelection(selectedUris, libraryUris)
+        if (pruned != selectedUris) selectedUris = pruned
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val layout = if (isListView) AuroraLibraryLayout.LIST else AuroraLibraryLayout.GRID
@@ -177,6 +181,8 @@ internal fun LibraryScreen(
             duplicateUris = duplicateUris,
             selectedCount = selectedUris.size,
             isScanning = state.isDeviceScanning,
+            isIndexLoading = state.isDeviceIndexLoading,
+            selectionMode = selectionMode,
             deviceAccessGranted = state.deviceAccessGranted,
             hasFolderSelected = state.folderSelected
         )
@@ -194,7 +200,7 @@ internal fun LibraryScreen(
                             AuroraHomeStat(AuroraHomeStatKind.VIDEOS, OsNumbers.count(state.videos.size), "ویدیو"),
                             AuroraHomeStat(AuroraHomeStatKind.MOVIES, OsNumbers.count(presentation.kindCounts.movies), "فیلم"),
                             AuroraHomeStat(AuroraHomeStatKind.EPISODES, OsNumbers.count(presentation.kindCounts.episodes), "قسمت"),
-                            AuroraHomeStat(AuroraHomeStatKind.FAVORITES, OsNumbers.count(state.favorites.size), "علاقه‌مندی")
+                            AuroraHomeStat(AuroraHomeStatKind.FAVORITES, OsNumbers.count(state.favoriteVideos.size), "علاقه‌مندی")
                         )
                     )
                 }
@@ -215,7 +221,7 @@ internal fun LibraryScreen(
                 }
             }
 
-            if (state.videos.isEmpty() && !state.isDeviceIndexLoading) {
+            if (presentation.emptyStateVisible) {
                 fullWidth {
                     AuroraEmptyState(
                         icon = Icons.Outlined.VideoLibrary,
@@ -355,6 +361,18 @@ internal fun LibraryScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (presentation.selectionToggleVisible) {
+                                IconButton(onClick = {
+                                    selectionMode = !selectionMode
+                                    if (!selectionMode) selectedUris = emptySet()
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.SelectAll,
+                                        contentDescription = if (selectionMode) "خروج از حالت انتخاب" else "انتخاب چندگانه",
+                                        tint = if (selectionMode) OsPalette.accent else OsPalette.textMuted
+                                    )
+                                }
+                            }
                             IconButton(onClick = {
                                 onAppearanceChange(
                                     appearance.copy(
@@ -372,7 +390,7 @@ internal fun LibraryScreen(
                     }
                 }
 
-                if (selectionMode) {
+                if (presentation.selectionBarVisible) {
                     fullWidth {
                         OsSelectionBar(
                             count = selectedUris.size,
@@ -405,7 +423,7 @@ internal fun LibraryScreen(
                     }
                 }
 
-                if (filtered.isEmpty()) {
+                if (presentation.noResultsVisible) {
                     fullWidth {
                         AuroraEmptyState(
                             icon = Icons.Outlined.FilterList,

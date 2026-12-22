@@ -32,4 +32,22 @@ class MediaTitleParserTest {
     @Test fun cleansOrdinaryVideoName() {
         assertEquals("My Video File", MediaTitleParser.parse("My Video File.mp4").title)
     }
+
+    @Test fun parsesSeasonWithEpMarker() {
+        // "S01 EP02" and "S01EP02" are common scene/release spellings of the same episode.
+        listOf("Friends.S01.EP02.mkv", "Friends.S01EP02.mkv", "Friends S01 EP02.mkv").forEach { name ->
+            val p = MediaTitleParser.parse(name)
+            assertEquals(name, "Friends", p.title)
+            assertEquals(name, MediaKind.SERIES_EPISODE, p.kind)
+            assertEquals(name, 1, p.season)
+            assertEquals(name, 2, p.episode)
+        }
+    }
+
+    @Test fun extraTextAfterTheEpMarkerIsIgnored() {
+        val p = MediaTitleParser.parse("Show.S01.EP02E03.1080p.mkv")
+        assertEquals("Show", p.title)
+        assertEquals(1, p.season)
+        assertEquals(2, p.episode)
+    }
 }

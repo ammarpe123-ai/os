@@ -74,4 +74,11 @@ internal object LibraryBrowseModel {
 
     fun toggleSelection(selected: Set<String>, uri: String): Set<String> =
         if (uri in selected) selected - uri else selected + uri
+
+    /**
+     * Drops URIs that are no longer in the library. A rescan or a deleted file must never let a
+     * bulk favourite/playlist action carry a stale URI out of the screen.
+     */
+    fun pruneSelection(selected: Set<String>, available: Set<String>): Set<String> =
+        if (selected.isEmpty()) selected else selected.intersect(available)
 }
