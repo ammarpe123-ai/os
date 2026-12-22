@@ -20,7 +20,8 @@ bug-free claim and **not** device validation.
 2. Established a green baseline before changes: `:app:testDebugUnitTest` = 1323 tests, 0 failures.
 3. Wrote throwaway probe tests against the real classes to confirm or deny each suspected defect.
    Only confirmed defects were kept; probes were deleted and replaced by permanent regression
-   tests in `app/src/test/java/com/path/player/services/TranslationAuditRegressionTest.kt`.
+   tests in `TranslationEngineAuditRegressionTest`, `TranslationQualityGuardAuditRegressionTest`,
+   `TranslationPipelineAuditRegressionTest` and `TranslationResultGuardTest`.
 4. Fixed in small cohesive changes and re-ran targeted tests, then the full suite on both
    variants, lint, androidTest compilation and both APK assemblies.
 
@@ -32,6 +33,7 @@ bug-free claim and **not** device validation.
 | TR-2 | Medium | A long but valid Persian translation (>320 chars) was a **blocking** quality failure, so the one-tap flow replaced it with the source line and the manual pipeline could reject the file. | Overlong check lived in `TranslationQualityGuard.cueIssues` (blocking) instead of the readability advisory. | Moved the overlong check to `advisoryIssues`. Correctness checks (empty, replacement char, wrong script, duplicate) stay blocking. | `an overlong but valid translation is advisory not blocking` |
 | TR-3 | Medium | A legitimate Latin proper noun ("New York") was rejected as «خروجی ترجمه به فارسی نیست» for a Persian target, discarding a valid translation. | `isPersianTargetSatisfied` accepted only single tokens, acronym phrases, or sources without letters. | Accept a title-case Latin phrase of ≤ `MAX_PROPER_NOUN_WORDS` (6) words when the source is not Persian. A title-case English sentence translated from a Persian source is still rejected. | `a title case proper noun phrase is not rejected for a persian target`, `a title case english sentence from a persian source is still rejected` |
 | TR-4 | High | The manual translation pipeline accepted a provider's echoed/English output for a Persian target as a complete translation; only provider-set `untranslated` flags were trusted. | `SubtitleTranslationPipeline.translate` never ran `TranslationQualityGuard`; it only counted `untranslated`. | Validate every cue with `failingCueIndices`; replace failing cues with the source line and mark them untranslated; count them and refuse only when **all** cues fail. | `the pipeline refuses a fully echoed source for a persian target`, `the pipeline keeps a partially echoed file and counts the rejected cue` |
+| TR-5 | High | A Persian echo of a Persian source passed as an English translation (the guard enforced script only for a Persian target). | `TranslationQualityGuard.cueIssues` had no English-target script check. | Add the symmetric English gate: any Latin letter passes, letterless text passes, letters-without-Latin fails unless the source had no letters. | `a persian echo is rejected for an english target`, `a valid english translation passes an english target`, `the pipeline refuses a persian echo for an english target` |
 | SUB-1 | Medium | Bilingual WebVTT export dropped the source `STYLE`/`REGION`/`NOTE` header blocks. | `OsSubtitleTranslationPanel` called `WebVttWriter.write(cues, emptyList())`; the outcome did not expose header blocks. | `SubtitleTranslationOutcome.headerBlocks` added and passed to the writer. | `the pipeline exposes webvtt header blocks for bilingual export` |
 | UI-1 | Medium | After a manual translation finished, changing the source/target language or the bilingual line order left the old pending result saveable under the new labels (stale bytes, misleading control). | Only `bilingual`, engine and server-URL changes reset the pending result; no request signature was checked. | Reset the pending result on source/target/order change and gate the save block with `TranslationRequestSignature` + `TranslationResultGuard`. | `the result guard rejects a changed language order or engine` |
 
@@ -75,12 +77,12 @@ These were inspected and probed; expected behavior held. Listed so the audit is 
 
 | Journey | Cases exercised | Where |
 |---------|-----------------|-------|
-| One-tap ASR → translate → attach | long cue, overlong output, echoed output, proper noun, partial failure | `TranslationAuditRegressionTest`, `SubtitleTranslationPipelineTest`, `TranslationQualityGuardTest` |
-| Manual file translation | fully echoed, partially echoed, VTT header blocks, stale form state | `TranslationAuditRegressionTest`, `SubtitleTranslationPipelineTest` |
+| One-tap ASR → translate → attach | long cue, overlong output, echoed output, proper noun, partial failure | `TranslationEngineAuditRegressionTest`, `TranslationQualityGuardAuditRegressionTest`, `SubtitleTranslationPipelineTest`, `TranslationQualityGuardTest` |
+| Manual file translation | fully echoed, partially echoed, VTT header blocks, stale form state | `TranslationPipelineAuditRegressionTest`, `TranslationResultGuardTest`, `SubtitleTranslationPipelineTest` |
 | Subtitle import | SRT/VTT/ASS/SSA/TTML, BOM/UTF-16, CRLF, empty, oversized, malformed | `SubtitleImportValidatorTest`, `SubtitleDocumentTest`, `SubtitleSourceReaderTest` |
 | Offset / sync | absolute offset, re-apply, lost origin, out-of-range | `SubtitleAttachmentStoreTest`, `SubtitleTimingTest`, `SubtitleOffsetApplyPolicyTest` |
 | Merge / fix | bilingual order, offset, dedupe, overlap | `SubtitleMergerTest`, `SubtitleQualityFixerTest` |
-| Bilingual export | SRT and VTT, both line orders, header preservation | `BilingualSubtitleComposerTest`, `TranslationAuditRegressionTest` |
+| Bilingual export | SRT and VTT, both line orders, header preservation | `BilingualSubtitleComposerTest`, `TranslationPipelineAuditRegressionTest` |
 | Translation evaluation | 23 reviewed samples across 9 categories, both directions | `TranslationBenchmarkTest`, `translation-eval/fa-en-corpus.tsv` |
 
 The evaluation corpus grew from 18 to 23 samples (numbers, mixed script, punctuation, long
@@ -95,8 +97,8 @@ Environment: `JAVA_HOME=/tmp/jdk17`, `ANDROID_HOME=/tmp/android-sdk` (build-tool
 | Command | Result |
 |---------|--------|
 | `:app:testDebugUnitTest` (baseline, before changes) | 1323 tests, 0 failures |
-| `:app:testDebugUnitTest` (after changes) | **1332 tests, 0 failures, 0 errors, 0 skipped** (186 classes) |
-| `:app:testReleaseUnitTest` | **1332 tests, 0 failures, 0 errors, 0 skipped** |
+| `:app:testDebugUnitTest` (after changes) | **1335 tests, 0 failures, 0 errors, 0 skipped** (189 classes) |
+| `:app:testReleaseUnitTest` | **1335 tests, 0 failures, 0 errors, 0 skipped** |
 | `:app:lintDebug` | **0 errors**, 94 warnings, 14 hints |
 | `:app:compileDebugAndroidTestKotlin` | success |
 | `:app:assembleDebug` | success |
@@ -106,8 +108,8 @@ Artifacts:
 
 | Artifact | Size | SHA-256 |
 |----------|------|---------|
-| `app/build/outputs/apk/debug/app-debug.apk` | 179,319,826 bytes | `fb29ac8712b205f47bb05b7e60b5ab7e5fcab9240d63460b796c6fb59ee71e08` |
-| `app/build/outputs/apk/release/app-release-unsigned.apk` | 170,492,579 bytes | `1bd8493bff2278d12865bd406579f2b5e8e195b2cfd30c636426be3a9f8d0480` |
+| `app/build/outputs/apk/debug/app-debug.apk` | 179,533,745 bytes | `edf334b3dab1b1709d253f205068a23c4873c08e3410d5a008de16fe1e133ee0` |
+| `app/build/outputs/apk/release/app-release-unsigned.apk` | 170,492,579 bytes | `d0536f276de19d14cfa9c77177af3bfcd7181854345fa0ce93018afc23fe0c2e` |
 
 Package `com.path.player`, `versionCode 9`, `versionName 4.1.0`, `minSdk 26`, native ABIs
 `arm64-v8a`/`armeabi-v7a`. No signing configuration was changed; the release APK is unsigned.

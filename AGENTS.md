@@ -431,24 +431,26 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Base: `feature/os-5.2-translation-and-experience-20261223` @ `cf39bc2`. Isolated audit branch;
   never modify `main`, the OS 5.1 integration branch, the OS 5.2 feature branch, PR #11, tags,
   releases or signing.
-- Ledger: `docs/OS5.2-DEEP-BEHAVIORAL-AUDIT-2026-12-23.md`. Six confirmed defects fixed:
+- Ledger: `docs/OS5.2-DEEP-BEHAVIORAL-AUDIT-2026-12-23.md`. Seven confirmed defects fixed:
   TR-1 a single cue over the batch budget aborted the file; TR-2 an overlong but valid
   translation was blocking instead of advisory; TR-3 a title-case Latin proper noun was rejected
-  for a Persian target; TR-4 the manual pipeline accepted echoed source as a translation;
-  SUB-1 bilingual WebVTT export dropped `STYLE`/`REGION`/`NOTE` blocks; UI-1 a stale pending
-  translation stayed saveable after changing languages/order.
+  for a Persian target; TR-4 the manual pipeline accepted echoed source as a translation; TR-5 a
+  Persian echo passed as an English translation; SUB-1 bilingual WebVTT export dropped
+  `STYLE`/`REGION`/`NOTE` blocks; UI-1 a stale pending translation stayed saveable after changing
+  languages/order.
 - Fix sites: `services/SubtitleTranslationEngine.kt` (`MAX_SINGLE_CUE_CHARACTERS`),
-  `services/TranslationQualityGuard.kt` (advisory overlong, `MAX_PROPER_NOUN_WORDS`),
+  `services/TranslationQualityGuard.kt` (advisory overlong, `MAX_PROPER_NOUN_WORDS`, English gate),
   `services/SubtitleTranslationPipeline.kt` (guard validation + `headerBlocks`),
   `services/TranslationResultGuard.kt` (new `TranslationRequestSignature`),
   `services/OsSubtitleTranslationPanel.kt` (resets, signature gate, header blocks).
-- Regression tests: `app/src/test/java/com/path/player/services/TranslationAuditRegressionTest.kt`
-  (9 tests). Evaluation corpus grew to 23 samples.
+- Regression tests: `TranslationEngineAuditRegressionTest`,
+  `TranslationQualityGuardAuditRegressionTest`, `TranslationPipelineAuditRegressionTest`,
+  `TranslationResultGuardTest` (12 tests). Evaluation corpus grew to 23 samples.
 - Engine decision: `docs/OS5.2-TRANSLATION-ENGINE-DECISION-2026-12-23.md`. NLLB-200 rejected
   (CC-BY-NC-4.0); M2M100 deferred (MIT but ~1.94 GB fp32, no tokenizer/decode loop, no device
   evidence). ML Kit retained; no neural claim.
-- Verification: 1,332 debug and 1,332 release JVM tests, 0 failures; lint 0 errors (94 warnings,
+- Verification: 1,335 debug and 1,335 release JVM tests, 0 failures; lint 0 errors (94 warnings,
   14 hints); `compileDebugAndroidTestKotlin`, `assembleDebug`, `assembleRelease` pass. Debug APK
-  SHA-256 `fb29ac8712b205f47bb05b7e60b5ab7e5fcab9240d63460b796c6fb59ee71e08`. **No emulator or
+  SHA-256 `edf334b3dab1b1709d253f205068a23c4873c08e3410d5a008de16fe1e133ee0`. **No emulator or
   device QA**; ML Kit runtime, PiP, audio focus, TalkBack and RTL rendering remain unverified.
 
