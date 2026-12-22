@@ -53,7 +53,10 @@ class SubtitleTranslationEngine(
             while (end < cues.size && end - start < maxCuesPerBatch) {
                 val nextSize = cues[end].text.length
                 if (end > start && characters + nextSize > maxCharactersPerBatch) break
-                require(nextSize <= maxCharactersPerBatch) {
+                // A single cue may exceed the per-batch character budget: providers chunk long
+                // text internally, and aborting here would discard an otherwise valid file.
+                // Only an absurdly long cue (well past the parser's per-cue limit) is refused.
+                require(nextSize <= MAX_SINGLE_CUE_CHARACTERS) {
                     "یکی از دیالوگ‌ها به‌تنهایی از ظرفیت ترجمه بیشتر است."
                 }
                 characters += nextSize
@@ -251,6 +254,8 @@ class SubtitleTranslationEngine(
     companion object {
         const val DEFAULT_MAX_CUES_PER_BATCH = 20
         const val DEFAULT_MAX_CHARACTERS_PER_BATCH = 8_000
+        /** Hard ceiling for one cue; comfortably above the parser's 16 KiB per-cue limit. */
+        const val MAX_SINGLE_CUE_CHARACTERS = 20_000
         const val MAX_TOTAL_CUES = 20_000
         const val MAX_CONTEXT_CUES = 3
         const val MAX_CONTEXT_CHARACTERS = 600
