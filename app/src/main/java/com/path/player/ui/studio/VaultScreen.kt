@@ -59,6 +59,7 @@ import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.security.lock.AppLockScope
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.vault.VaultItem
+import com.path.player.security.vault.VaultExportStaging
 import java.io.File
 import com.path.player.security.vault.VaultRepository
 import com.path.player.ui.AppLockScreen
@@ -147,7 +148,13 @@ internal fun VaultScreen(
             available = withContext(Dispatchers.IO) { repository.isAvailable() }
         }
     }
-    androidx.compose.runtime.LaunchedEffect(repository) { refresh() }
+    androidx.compose.runtime.LaunchedEffect(repository) {
+        // Reclaim decrypted staging left by a crashed export before listing.
+        withContext(Dispatchers.IO) {
+            VaultExportStaging.purgeStale(context.cacheDir, CacheLeaseRegistry.activePaths())
+        }
+        refresh()
+    }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
