@@ -122,7 +122,7 @@ One pre-existing warning is visible during the build and is unrelated to this au
 - **No emulator and no physical device.** `/dev/kvm` is absent. Nothing here is device- or
   emulator-verified. ML Kit's actual translation runtime, audio focus, PiP, MediaSession gating,
   TalkBack traversal and RTL rendering are **not** exercised by these JVM tests.
-- The 1332 JVM tests exercise pure logic and the provider-agnostic engine with fake providers;
+- The 1335 JVM tests exercise pure logic and the provider-agnostic engine with fake providers;
   they do not measure ML Kit translation quality.
 - No physical-device QA was performed; the vault, app lock, PiP, sleep-timer alarm, LAN sync,
   diarization and vision paths remain device-untested (unchanged from prior OS 4.x/5.x status).
