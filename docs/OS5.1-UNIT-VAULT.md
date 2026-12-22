@@ -167,5 +167,5 @@ and rotation re-gating remain **device-QA pending** and are not claimed as verif
 ## Final head
 
 Base commit: `2a944861ca6dd6c93564a876df40b81e35f8896b`.
-Substantive commit (code + tests + this document): `__COMMIT_SHA__`.
+Substantive commit (code + tests + this document): `188453a6924ac6813d334a0fdeb8ba65e539f084`.
 Branch tip: see `git rev-parse HEAD` on `audit/os51-unit-vault`.
