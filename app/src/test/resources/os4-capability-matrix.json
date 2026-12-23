@@ -169,6 +169,17 @@
       "dependencies": []
     },
     {
+      "id": "assistant.library.intelligence",
+      "title": "جست\u200cوجوی رسانه\u200cای کتابخانه",
+      "pillar": "ASSISTANT",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "یک صفحهٔ جست\u200cوجو که هم\u200cزمان نام و مسیر ویدیوهای کتابخانه و دیالوگ\u200cهای ذخیره\u200cشده را با نرمال\u200cسازی فارسی/عربی می\u200cگردد، تعداد ویدیوهای دارای متن را صادقانه اعلام می\u200cکند و از هر جمله به زمان واقعی همان cue می\u200cپرد. جست\u200cوجو واژگانی است، نه برداری یا مولد؛ رونویسی خارج از کتابخانه دیده می\u200cشود ولی پخش آن ممکن نیست و رسانهٔ گنجینه هرگز فهرست نمی\u200cشود.",
+      "evidence": "ui/os6/MediaIntelligence.kt + MediaIntelligenceTest + ui/MediaIntelligenceScreen.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
       "id": "assistant.frames",
       "title": "درک فریم تصویری (روی\u200cدستگاه)",
       "pillar": "ASSISTANT",

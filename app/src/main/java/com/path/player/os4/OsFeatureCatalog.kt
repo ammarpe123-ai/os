@@ -159,6 +159,12 @@ object OsFeatureCatalog {
             "studio/SemanticTranscriptSearch.kt + SemanticTranscriptSearchTest"
         ),
         feature(
+            "assistant.library.intelligence", "جست‌وجوی رسانه‌ای کتابخانه", OsFeaturePillar.ASSISTANT,
+            OsFeatureStatus.IMPLEMENTED,
+            "یک صفحهٔ جست‌وجو که هم‌زمان نام و مسیر ویدیوهای کتابخانه و دیالوگ‌های ذخیره‌شده را با نرمال‌سازی فارسی/عربی می‌گردد، تعداد ویدیوهای دارای متن را صادقانه اعلام می‌کند و از هر جمله به زمان واقعی همان cue می‌پرد. جست‌وجو واژگانی است، نه برداری یا مولد؛ رونویسی خارج از کتابخانه دیده می‌شود ولی پخش آن ممکن نیست و رسانهٔ گنجینه هرگز فهرست نمی‌شود.",
+            "ui/os6/MediaIntelligence.kt + MediaIntelligenceTest + ui/MediaIntelligenceScreen.kt"
+        ),
+        feature(
             "assistant.frames", "درک فریم تصویری (روی‌دستگاه)", OsFeaturePillar.ASSISTANT,
             OsFeatureStatus.PARTIAL,
             "استخراج فریم واقعی و برچسب/متن با ML Kit روی‌دستگاه، با ارجاع فقط به فریم‌های بررسی‌شده. مدل چندوجهی مولد (VLM) همراه برنامه نیست و پاسخ‌ها توصیفی/استخراجی‌اند، نه تولیدی.",
