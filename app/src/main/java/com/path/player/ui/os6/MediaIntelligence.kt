@@ -1,6 +1,7 @@
 package com.path.player.ui.os6
 
 import com.path.player.core.model.MediaIdentity
+import com.path.player.designsystem.OsBidiText
 import com.path.player.feature.player.DialogueSearch
 import com.path.player.library.LibraryVideo
 import com.path.player.library.normalizeLibrarySearchText
@@ -93,7 +94,8 @@ object MediaIntelligenceSearch {
             )
         }
 
-        val titles = titleHits(trimmed, safeVideos, watchedUris, titleLimit)
+        val normalizedWatched = watchedUris.mapTo(HashSet()) { MediaIdentity.normalize(it) }
+        val titles = titleHits(trimmed, safeVideos, normalizedWatched, titleLimit)
         val dialogue = dialogueHits(trimmed, searchable.values, byUri, dialogueLimit)
         return MediaIntelligenceResult(
             query = trimmed,
@@ -161,7 +163,7 @@ object MediaIntelligenceSearch {
                     uri = video.uri,
                     title = video.displayName,
                     subtitle = contextLine(video),
-                    watched = video.uri in watchedUris
+                    watched = MediaIdentity.normalize(video.uri) in watchedUris
                 )
             }
             .toList()
@@ -221,7 +223,8 @@ object MediaIntelligenceSearch {
             size >= KB -> String.format(Locale.ROOT, "%.0f KB", size / KB.toDouble())
             else -> "$size B"
         }
-        return video.relativePath?.takeIf { it.isNotBlank() }?.let { "$it · $label" } ?: label
+        val safeLabel = OsBidiText.isolateTechnical(label)
+        return video.relativePath?.takeIf { it.isNotBlank() }?.let { "$it · $safeLabel" } ?: safeLabel
     }
 
     private fun tokens(value: String): List<String> =

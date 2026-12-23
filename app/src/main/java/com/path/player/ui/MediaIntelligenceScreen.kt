@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.path.player.core.model.MediaIdentity
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsBidiText
@@ -83,7 +84,7 @@ internal fun MediaIntelligenceScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     val watchedUris = remember(history) { history.map { it.uri }.toSet() }
-    val videosByUri = remember(videos) { videos.associateBy { it.uri } }
+    val videosByUri = remember(videos) { videos.associateBy { MediaIdentity.normalize(it.uri) } }
     val result = remember(query, videos, transcripts, watchedUris) {
         MediaIntelligenceSearch.search(
             query = query,
@@ -160,7 +161,7 @@ internal fun MediaIntelligenceScreen(
                     )
                 }
                 items(result.transcriptSummaries, key = { it.mediaUri }) { summary ->
-                    val video = videosByUri[summary.mediaUri]
+                    val video = videosByUri[MediaIdentity.normalize(summary.mediaUri)]
                     TranscriptSummaryRow(
                         title = summary.mediaTitle ?: "ویدیوی خارج از کتابخانه",
                         cueCount = summary.cueCount,
@@ -199,7 +200,7 @@ internal fun MediaIntelligenceScreen(
             items(result.titleHits, key = { "title-${it.uri}" }) { hit ->
                 TitleHitRow(
                     hit = hit,
-                    onPlay = { videosByUri[hit.uri]?.let(onPlay) }
+                    onPlay = { videosByUri[MediaIdentity.normalize(hit.uri)]?.let(onPlay) }
                 )
             }
         }
@@ -212,7 +213,7 @@ internal fun MediaIntelligenceScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            items(result.dialogueHits, key = { "cue-${it.mediaUri}-${it.startMs}" }) { hit ->
+            items(result.dialogueHits, key = { "cue-${it.mediaUri}-${it.startMs}-${it.endMs}" }) { hit ->
                 DialogueHitRow(
                     hit = hit,
                     onSeek = { onPlayAt(hit.mediaUri, hit.startMs) }

@@ -148,6 +148,24 @@ class MediaIntelligenceTest {
     }
 
     @Test
+    fun `title hit context isolates the size label for RTL`() {
+        val videos = listOf(
+            video(
+                uri = "content://a",
+                name = "دریا",
+                size = 2L * 1024 * 1024 * 1024,
+                path = "فیلم/دریا.mkv"
+            )
+        )
+
+        val subtitle = MediaIntelligenceSearch.search("دریا", videos, emptyMap())
+            .titleHits.single().subtitle
+
+        assertTrue(subtitle.contains("2.0 GB"))
+        assertTrue(subtitle.contains("\u2066"))
+    }
+
+    @Test
     fun `watched flag is reported for title hits`() {
         val videos = listOf(video("content://a", "دریا"))
 
@@ -159,5 +177,34 @@ class MediaIntelligenceTest {
         )
 
         assertTrue(result.titleHits.single().watched)
+    }
+
+    @Test
+    fun `watched flag ignores uri scheme casing`() {
+        val videos = listOf(video("content://a", "دریا"))
+
+        val result = MediaIntelligenceSearch.search(
+            query = "دریا",
+            videos = videos,
+            transcripts = emptyMap(),
+            watchedUris = setOf("CONTENT://a")
+        )
+
+        assertTrue(result.titleHits.single().watched)
+    }
+
+    @Test
+    fun `transcript with a uri fragment still maps to its library item`() {
+        val videos = listOf(video("content://a", "مستند دریا"))
+        val transcripts = mapOf(
+            "content://a#cue-42" to transcript("content://a#cue-42", 10_000L to "امواج دريا")
+        )
+
+        val result = MediaIntelligenceSearch.search("دریا", videos, transcripts)
+
+        val hit = result.dialogueHits.single()
+        assertEquals("مستند دریا", hit.mediaTitle)
+        assertTrue(hit.playable)
+        assertTrue(result.transcriptSummaries.isEmpty())
     }
 }
