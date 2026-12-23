@@ -448,3 +448,24 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `7bb18efa6c278a1c670f556e2a232c46898c9bcb2624d93bf3361ddb49bf41d2`. No emulator or device QA.
 - Docs: `docs/OS6.0-PRODUCT-AND-DESIGN-SPEC.md`, `OS6.0-BASELINE-AUDIT.md`,
   `OS6.0-IMPLEMENTATION-ROADMAP.md`, `OS6.0-VERIFICATION.md`, `OS6.0-IMPLEMENTATION-REPORT.md`.
+
+### OS 6.0 Phase 1 — player and audio cohesion (2026-12-23)
+
+- `feature/player/AudioSurfaceModel.kt` is the pure audio-surface policy: device-type → route,
+  external-route priority, focus from `PLAYBACK_SUPPRESSION_REASON_*`, volume clamp/Persian percent,
+  per-effect availability with reasons. `canChangeRouteInApp` is always false — Android has no
+  supported API for an app to select the media output route.
+- `engine/playback/AudioRouteMonitor.kt` (`rememberAudioRouteSnapshot`) reads
+  `AudioManager.getDevices(GET_DEVICES_OUTPUTS)` and updates on `AudioDeviceCallback` while the
+  player is composed.
+- `ui/AudioPlayerScreen.kt`: `AudioStage` is an audio-only visual layer with no pointer input, so
+  the existing Media3 gesture host still receives taps/swipes; `AudioSurfacePanel` is the AUDIO sheet
+  (route status, focus, real app volume, effect rows, existing `AudioStudioPanel`).
+- `PlayerScreen`: PRISM eyebrow in the portrait top overlay, mark in the info card/stage, status pills from
+  `AuroraPlayerChromeModel.statuses`, taller portrait canvas for audio-only, PiP disabled for
+  audio-only. `PlaybackUiState` now carries `volume` + `suppressionReason`; `MainActivity` wires
+  `onVolume` to the real player.
+- Tests: `AudioSurfaceModelTest` (10), status tests in `AuroraPlayerChromeModelTest`, robustness
+  tests in `PlayerQuickControlsTest`, URI-normalization regressions in `MediaIntelligenceTest`.
+  Suite 188 classes / 1353 tests, 0 failures; lint 0 errors; debug APK SHA-256
+  `97883043f57849cfe0f7bb6baa0dff2784dff0bfd69a1a7f4305365882ca911e`. Device QA pending.

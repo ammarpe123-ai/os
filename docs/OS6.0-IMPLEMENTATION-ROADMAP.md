@@ -22,28 +22,60 @@ Delivered:
 
 Acceptance evidence: `docs/OS6.0-VERIFICATION.md`.
 
+### Phase 0 defect fixes (confirmed, in scope)
+
+- `ui/MediaIntelligenceScreen.kt` now keys the video lookup by `MediaIdentity.normalize(uri)`, so a
+  transcript whose URI differs in scheme case or carries a fragment still resolves to its library
+  item (title, playability, play action).
+- `ui/os6/MediaIntelligence.kt` normalizes both sides of the watched-URI comparison instead of
+  comparing raw strings.
+- Dialogue list keys include `endMs`, so two cues that start at the same millisecond cannot collide.
+- Regression tests: watched flag with a differently cased scheme, transcript with a fragment maps to
+  its item, and the file-size label stays LTR inside RTL text. Suite after fixes: 1353 tests / 0 failures.
+
 ---
 
-## Phase 1 — Player and audio cohesion
+## Phase 1 — Player and audio cohesion (done in this increment)
 
-Goal: one PRISM identity from home into playback, and a real audio surface.
-
-Work:
+Delivered:
 1. `ui/PlayerScreen.kt`
-   - Put `OsPrismMark` and a compact media title in the portrait top overlay; keep the existing single
-     overlay state and floating chevron.
-   - Use `Os6StatusPill` for real states only: subtitle present, transcript present, queue count.
-   - Keep touch targets ≥ `MIN_TOUCH_TARGET_DP` at every control scale.
-2. New `ui/AudioPlayerScreen.kt` + `feature/player/AudioSurfaceModel.kt`
-   - Route selector (speaker / wired / Bluetooth) from real `AudioManager` state.
-   - Audio focus state shown truthfully; pause/resume follows focus loss.
-   - Equalizer/normalization controls only when the device reports support
-     (`AudioEffect.queryEffects` / device capability probe). Unsupported → disabled with a reason.
-3. Tests: `AudioSurfaceModelTest`, extend `PlayerQuickControlsTest` and
-   `AuroraPlayerChromeModelTest`.
-4. Device QA: overlay reveal, rotation, PiP, audio route change.
+   - Portrait top overlay carries the media title and a Persian "پخش · OS PRISM" eyebrow (the
+     brand mark would crowd five 48 dp buttons on narrow phones); the video info card leads with
+     a small `OsPrismMark`, and the audio-only stage carries the large mark. The single overlay
+     state and floating chevron are unchanged.
+   - `AuroraPlayerChromeModel.statuses(...)` feeds `Os6StatusPill`s for facts only: subtitle active,
+     transcript stored, queue length > 1, external audio route. No decorative chips.
+   - Audio-only media gets a taller portrait stage canvas instead of a 16:9 frame; video layout is
+     unchanged.
+2. `ui/AudioPlayerScreen.kt`
+   - `AudioStage`: audio-only artwork surface (PRISM mark, title, source, route/transcript/queue
+     pills, clock). It owns no pointer input, so the existing Media3 gesture host still receives
+     taps and swipes.
+   - `AudioSurfacePanel`: route status, focus status, real app-volume slider, per-effect availability
+     with reasons, then the existing `AudioStudioPanel`.
+3. `feature/player/AudioSurfaceModel.kt`
+   - Pure mapping of `AudioDeviceInfo` types to speaker / earpiece / wired / Bluetooth / USB / hearing aid.
+   - Focus state from `Player.PLAYBACK_SUPPRESSION_REASON_*`; volume clamp and Persian percent.
+   - Effect rows only claim what the session granted. `canChangeRouteInApp` is always false.
+4. `engine/playback/AudioRouteMonitor.kt`
+   - `rememberAudioRouteSnapshot()` reads `AudioManager.getDevices(GET_DEVICES_OUTPUTS)` and updates
+     on `AudioDeviceCallback` plug/unplug while the player is composed.
+5. `PlaybackUiState` now carries `volume` and `suppressionReason`; `MainActivity` listens to
+   `onVolumeChanged` / `onPlaybackSuppressionReasonChanged` and wires `onVolume` to the real player.
+6. PiP is disabled for audio-only media (`pipAvailable = ... && !(audio-only)`), because there is no
+   video surface to float.
 
-Out of scope: video effects, transcoding presets, fake audio "enhancers".
+Deliberate deviation from the original Phase 1 text: there is **no route selector**. Android has no
+supported API for an app to choose the media output route. The UI reports the platform route and
+offers a shortcut to the system sound settings. Calling this a selector would be a fake control.
+
+Also deliberate: audio focus pause/resume behaviour was already Media3's (`handleAudioFocus = true`)
+and was not reimplemented; the new surface only reports what suppression says.
+
+Tests: `AudioSurfaceModelTest` (10), `AuroraPlayerChromeModelTest` +2 status tests,
+`PlayerQuickControlsTest` +4 robustness tests, `MediaIntelligenceTest` +3 regression tests.
+Suite: 188 classes, 1353 tests, 0 failures. Lint 0 errors. `compileDebugAndroidTestKotlin` and
+`assembleDebug` pass. Device QA is **not** done.
 
 ---
 

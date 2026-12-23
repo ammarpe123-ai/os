@@ -11,7 +11,7 @@ Base: `cf39bc2a20fd7e0528d0c0c1ff64b34c6250321c` (OS 5.2)
 | OS | Linux container |
 | JDK runtime | 21 (`/usr/lib/jvm/java-21-openjdk-amd64`) |
 | Gradle Java toolchain | 17 (`/workspace/tools/jdk17`, passed via `-Porg.gradle.java.installations.paths`) |
-| Android SDK | `/workspace/tools/android-sdk` (build-tools 35) |
+| Android SDK | `/workspace/tools/android-sdk` (platform android-36, build-tools 36.0.0; 35.0.0 also installed) |
 | Gradle user home | `/workspace/tools/gradle-home` |
 | Emulator / KVM | **absent** — `/dev/kvm` does not exist; `adb`/`emulator` not installed |
 
@@ -57,7 +57,7 @@ Two pre-existing warnings remain in `MainActivity.kt` (deprecated `unappliedRota
 Delta: +2 classes, +11 tests.
 
 New tests:
-- `com.path.player.ui.os6.MediaIntelligenceTest` — 9 tests: Arabic/Persian letter folding, cue timing,
+- `com.path.player.ui.os6.MediaIntelligenceTest` — 9 tests at Phase 0 (12 after Phase 1): Arabic/Persian letter folding, cue timing,
   all-token requirement, missing media, blank-query summaries, result cap, vault exclusion, ranking,
   watched flag.
 - `com.path.player.designsystem.OsIdentityTest` — 2 tests: product identity constants, unique Persian
@@ -115,10 +115,113 @@ signing debug-signed (CN=Android Debug)
 The size is dominated by native libraries for all ABIs (`libonnxruntime`, `libvosk`,
 `libmlkit*`, `libjnidispatch`, `libandroidx.graphics.path`). No dependency was added in this increment.
 
+## Phase 1 — Player and audio cohesion
+
+Base HEAD for this slice: `7e2b92d33e983af6a51c3332f6c5ad99d5ed39d5` (Phase 0 documentation commit).
+
+### 1. Compilation
+
+```
+./gradlew --no-daemon -Porg.gradle.java.installations.paths=/workspace/tools/jdk17 :app:compileDebugKotlin
+→ BUILD SUCCESSFUL in 2m 4s
+```
+
+Only pre-existing warnings remain (Media3 `UnstableApi` opt-in, deprecated `AudioDeviceInfo`
+rotation field, `SharedPreferences.edit` hints). The new files add no compiler warning; the
+`VolumeUp`/`VolumeOff` deprecation seen in an intermediate run was fixed by using the
+auto-mirrored icons.
+
+### 2. Unit tests
+
+```
+./gradlew ... :app:testDebugUnitTest
+→ BUILD SUCCESSFUL
+→ 188 classes, 1353 tests, 0 failures, 0 errors, 0 skipped
+```
+
+Delta from Phase 0 (187 / 1334): +1 class, +19 tests.
+
+New and extended tests:
+- `feature/player/AudioSurfaceModelTest` — 10 tests: device-type mapping, external-route priority,
+  unknown device filtering, focus from suppression, volume clamp/Persian percent, per-effect
+  availability with reasons, no in-app route change, status pills only for true facts, transient
+  focus notice, audio-only transport stays usable.
+- `ui/aurora2/AuroraPlayerChromeModelTest` — +2 tests: status pill order/values, no pills for a
+  single-item queue and no external route.
+- `feature/player/PlayerQuickControlsTest` — +4 tests: non-finite speed falls back to 1× and is not
+  highlighted, negative speed label clamps, zero seek step announced as zero, speed/subtitle
+  highlights require media.
+- `ui/os6/MediaIntelligenceTest` — +3 regression tests: URI normalization (2) and RTL size-label isolation (1).
+
+One intermediate failure: `non finite speed ...` failed because the model derived `defaultSpeed`
+from the raw NaN value while the label used the clamped value. The model now computes both from a
+safe speed. No test was weakened.
+
+### 3. Lint
+
+```
+./gradlew ... :app:lintDebug
+→ BUILD SUCCESSFUL
+→ 0 errors, 94 warnings, 14 hints
+```
+
+An intermediate lint run failed with one `SuspiciousIndentation` error on the `routeSnapshot`
+device-type chain in `AudioSurfaceModel.kt`; the chain was reformatted to an explicit
+`.map/.filter/.distinct` chain. The final run is 0 errors.
+
+Filtering the XML report by the touched files shows only pre-existing `MainActivity.kt` hints
+(`mutable*StateOf`) and `UseKtx` warnings. No issue is located in `AudioPlayerScreen.kt`,
+`AudioSurfaceModel.kt`, `AudioRouteMonitor.kt`, `PlayerScreen.kt` (new lines), `Os6Components.kt`
+or the new tests.
+
+### 4. Android test compilation
+
+```
+./gradlew ... :app:compileDebugAndroidTestKotlin
+→ BUILD SUCCESSFUL
+```
+
+Only the pre-existing `VaultDataSourceTest` `UnstableApi` warning. Instrumented tests were **not**
+executed.
+
+### 5. Debug APK
+
+```
+./gradlew ... :app:assembleDebug
+→ BUILD SUCCESSFUL
+
+app/build/outputs/apk/debug/app-debug.apk
+size   180,211,166 bytes (~172 MiB)
+sha256 97883043f57849cfe0f7bb6baa0dff2784dff0bfd69a1a7f4305365882ca911e
+signing debug-signed
+```
+
+No dependency, version, schema or signing change. The APK grew slightly from Phase 0 because of the
+new Compose code only.
+
+### 6. Capability catalog
+
+`playback.audio.surface` added to `OsFeatureCatalog` as IMPLEMENTED with a description that states
+what is real (route read, app volume, focus status, effect availability) and what is not offered
+(in-app route selection). `app/src/test/resources/os4-capability-matrix.json` was regenerated with
+`OS_MATRIX_WRITE=1`; the follow-up consistency run is green. The write run itself failed the
+consistency test, as documented for Phase 0; the committed snapshot is the regenerated one.
+
+### 7. Phase 0 defects fixed
+
+- Video lookup in `MediaIntelligenceScreen` now normalizes URIs on both sides, so a fragment or
+  scheme-case difference no longer hides the title or disables the play action.
+- Watched-URI comparison is normalized.
+- Dialogue list keys include `endMs`.
+- Covered by two new regression tests; no data migration needed.
+
 ## What was not run
 
 - No emulator or physical device. Layout, RTL wrapping, IME, back handling and jump-to-cue playback are
   not device-verified.
+- **Phase 1 device QA is pending**: audio-only stage over the gesture host (tap-to-reveal and swipe
+  seek must still reach Media3), rotation, route plug/unplug while playing, transient focus loss and
+  ducking, app-volume slider, audio-only PiP exclusion, and system sound-settings intent.
 - No release unit tests, release lint or release assembly. The deliverable requested debug; the release
   path is unchanged by this increment.
 - No instrumented tests (vault, app lock, playback session gate).
@@ -127,6 +230,7 @@ The size is dominated by native libraries for all ABIs (`libonnxruntime`, `libvo
 
 ## Honest status
 
-Phase 0 of OS 6.0 is implemented and verified at the compile/unit/lint level. It is **not** a complete
-OS 6.0 product and it is **not** device-verified. See `docs/OS6.0-IMPLEMENTATION-ROADMAP.md` for the
-next phases.
+Phase 0 and Phase 1 of OS 6.0 are implemented and verified at the compile/unit/lint level. They are
+**not** a complete OS 6.0 product and they are **not** device-verified. The audio surface reports the
+platform route and the real app volume; it does not and cannot select a route in-app, and it does not
+add effects the device did not grant. See `docs/OS6.0-IMPLEMENTATION-ROADMAP.md` for the next phases.

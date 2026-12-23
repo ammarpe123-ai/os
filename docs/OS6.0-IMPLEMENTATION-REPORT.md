@@ -65,6 +65,21 @@ Modified:
   `app/build/outputs/apk/debug/app-debug.apk`, SHA-256
   `7bb18efa6c278a1c670f556e2a232c46898c9bcb2624d93bf3361ddb49bf41d2`.
 
+## Phase 1 update (2026-12-23)
+
+- Added `feature/player/AudioSurfaceModel.kt`, `engine/playback/AudioRouteMonitor.kt` and
+  `ui/AudioPlayerScreen.kt`; extended `PlaybackUiState`, `PlayerScreen`, `OsAppShell`, `MainActivity`.
+- Player overlay now carries the Persian PRISM eyebrow and fact-only status pills; the info card
+  leads with the mark, and audio-only media gets a stage with the large mark plus a real audio sheet
+  (route/focus/app volume/effect availability).
+- No route selector: Android exposes no supported in-app media-route selection. No new dependency,
+  schema or version change.
+- Also fixed Phase 0 URI-normalization defects in intelligence search/screen.
+- Verification: 188 classes, **1353 tests, 0 failures**; lint **0 errors**; Android-test compile and
+  debug assemble pass; APK SHA-256
+  `97883043f57849cfe0f7bb6baa0dff2784dff0bfd69a1a7f4305365882ca911e`.
+- Device QA for the audio stage/route/focus/volume and audio-only PiP is still pending.
+
 ## Not done / risks
 
 - No emulator or device; `/dev/kvm` is absent. All UI claims are compile/logic verified only.
@@ -76,8 +91,8 @@ Modified:
 
 ## Exact next steps
 
-1. Phase 1: PRISM chrome in the player overlay; real audio surface limited to supported platform
-   effects.
-2. Phase 2: precomputed intelligence index; series/episode grouping; migration tests.
-3. Phase 3: unified subtitle workspace with provider context windows and repair undo.
-4. Phase 5: schedule device QA for vault, app lock and playback gating.
+1. Phase 2: precomputed intelligence index; series/episode grouping; migration tests.
+2. Phase 3: unified subtitle workspace with provider context windows and repair undo.
+3. Phase 5: schedule device QA for vault, app lock and playback gating.
+4. Schedule Phase 1 device QA: audio-only stage gestures, rotation, route plug/unplug, focus loss,
+   app volume and audio-only PiP exclusion.
