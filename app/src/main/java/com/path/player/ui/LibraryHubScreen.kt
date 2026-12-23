@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -15,13 +16,18 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsDimens
+import com.path.player.library.ClassifiedLibraryVideo
 import com.path.player.library.LibraryVideo
+import com.path.player.library.MediaTitleParser
+import com.path.player.library.SeriesModel
 import com.path.player.designsystem.OsNumbers
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Search
 import com.path.player.designsystem.OsIdentity
 import com.path.player.ui.components.Os6PageHeader
+import com.path.player.ui.components.Os6PillTone
+import com.path.player.ui.components.Os6StatusPill
 import com.path.player.ui.components.OsIconAction
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsSegmentedControl
@@ -57,6 +63,27 @@ internal fun LibraryHubScreen(
     val density = LocalOsDensity.current
     val padding = OsDimens.screenPadding(density)
     val folderCount = FolderBrowseModel.group(state.videos, appearance.showHiddenFolders).size
+    // Unambiguous series are surfaced here as a single truthful fact; the actual season/episode
+    // browsing stays in the SERIES filter of the flat list, so nothing here changes selection,
+    // sort or folder behaviour.
+    val seriesSummary = remember(state.videos) {
+        if (state.videos.isEmpty()) {
+            SeriesSummary(0, 0)
+        } else {
+            val groups = SeriesModel.groupSeries(
+                state.videos.map { video ->
+                    ClassifiedLibraryVideo(
+                        video,
+                        SeriesModel.refine(MediaTitleParser.parse(video.displayName), video.displayName)
+                    )
+                }
+            )
+            SeriesSummary(
+                seriesCount = groups.map { it.title.lowercase(java.util.Locale.ROOT) }.distinct().size,
+                episodeCount = groups.sumOf { it.episodes.size }
+            )
+        }
+    }
     Column(modifier = modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = padding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Os6PageHeader(
@@ -88,6 +115,14 @@ internal fun LibraryHubScreen(
                 label = { it.label },
                 onSelect = { mode = it }
             )
+            if (seriesSummary.episodeCount > 0) {
+                Os6StatusPill(
+                    text = "${OsNumbers.count(seriesSummary.seriesCount)} سریال • " +
+                        "${OsNumbers.count(seriesSummary.episodeCount)} قسمت در فهرست",
+                    icon = Icons.Outlined.Movie,
+                    tone = Os6PillTone.NEUTRAL
+                )
+            }
         }
         if (state.historyRecoveryAvailable) {
             OsErrorCard(
@@ -131,3 +166,6 @@ internal fun LibraryHubScreen(
         }
     }
 }
+
+/** Distinct series titles and total episodes the library unambiguously contains. */
+private data class SeriesSummary(val seriesCount: Int, val episodeCount: Int)

@@ -216,6 +216,93 @@ consistency test, as documented for Phase 0; the committed snapshot is the regen
 - Dialogue list keys include `endMs`.
 - Covered by two new regression tests; no data migration needed.
 
+## Phase 2 — Library resilience and scale
+
+Starting HEAD for this slice: `3870f9537288bf1553d692cfeb8f30dd2a713e1e`.
+
+The environment is the same container used for Phase 1 (JDK 17 toolchain, Android SDK at
+`/workspace/tools/android-sdk`, Gradle user home `/workspace/tools/gradle-home`, no `/dev/kvm`).
+The Phase 2 commands were run with `JAVA_HOME=/usr/lib/jvm/jdk-17.0.21.1+2`.
+
+### 1. Focused tests
+
+```
+./gradlew --no-daemon :app:testDebugUnitTest \
+  --tests '*MediaIntelligenceIndexTest' --tests '*SeriesModelTest' \
+  --tests '*LibraryMigrationTest' --tests '*MediaIntelligenceIndexBenchmarkTest'
+→ BUILD SUCCESSFUL
+→ MediaIntelligenceIndexTest 18, SeriesModelTest 19, LibraryMigrationTest 7,
+  MediaIntelligenceIndexBenchmarkTest 1 — 0 failures
+```
+
+One intermediate failure occurred: the Persian-digit grouping test asserted `parsed.episode` on an
+entry that had not been run through `refine`, so `groupSeries` returned the original movie parse.
+The fix was in production code (grouping now returns a corrected `ParsedMediaTitle` for upgraded
+episodes); the test was not weakened.
+
+### 2. Full debug gate (tests + lint + androidTest compile + assemble)
+
+```
+./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug \
+  :app:compileDebugAndroidTestKotlin :app:assembleDebug
+→ BUILD SUCCESSFUL (full run 4m 37s; re-run on the final tree after an import-order-only
+  change 2m 43s, same results)
+```
+
+- `:app:testDebugUnitTest` → 192 classes, 1398 tests, 0 failures, 0 errors, 0 skipped.
+  Delta from Phase 1 (188 / 1353): +4 classes, +45 tests (18 + 19 + 7 + 1).
+- `:app:lintDebug` → 0 errors, 94 warnings, 14 hints. Filtering the XML report by the touched
+  files (`MediaIntelligenceIndex.kt`, `SeriesModel.kt`, `MediaIntelligence.kt`,
+  `MediaIntelligenceScreen.kt`, `LibraryScreen.kt`, `LibraryHubScreen.kt`, and the new tests) shows
+  no issue in any of them.
+- `:app:compileDebugAndroidTestKotlin` → BUILD SUCCESSFUL. Instrumented tests were **not** executed.
+- `:app:assembleDebug` → BUILD SUCCESSFUL.
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+size   179,434,514 bytes (~171 MiB)
+sha256 e611659843ade0df4242fd328a259fec8657503b21f9088b033bfa08472fb46e
+signing debug-signed (CN=Android Debug)
+```
+
+### 3. Release gate
+
+```
+./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+→ BUILD SUCCESSFUL (full run 3m 41s; re-run on the final tree 1m 22s, same results)
+```
+
+- `:app:testReleaseUnitTest` → 192 classes, 1398 tests, 0 failures, 0 errors, 0 skipped.
+- `:app:assembleRelease` → BUILD SUCCESSFUL.
+
+```
+app/build/outputs/apk/release/app-release-unsigned.apk
+size   170,558,115 bytes
+sha256 c1cab788a8ca934b34ef9c61eb2d5e82aa1279f09b7dad3fb490653d6425cce3
+signing unsigned (no signing key in repo)
+```
+
+No dependency, version, package, schema, permission or signing-configuration change was made.
+
+### 4. Benchmark (5,000 cues)
+
+`MediaIntelligenceIndexBenchmarkTest` (50 transcripts × 100 cues) prints and asserts only
+correctness:
+
+```
+MediaIntelligenceIndex 5k-cue benchmark:
+build=27.70ms warmup=100 samples=200 median=0.363ms p95=0.561ms max=0.669ms
+```
+
+Median per-keystroke query ~0.36 ms, well under the 16 ms target. Index build is a one-time ~28 ms
+per snapshot. These are host-specific JVM numbers, not a device guarantee; the timing is deliberately
+not asserted so shared CI hardware cannot make it flaky.
+
+### 5. Capability matrix
+
+Phase 2 changes no `OsFeatureCatalog` entry, so `os4-capability-matrix.json` was not regenerated and
+the snapshot test stays green as part of `testDebugUnitTest`.
+
 ## What was not run
 
 - No emulator or physical device. Layout, RTL wrapping, IME, back handling and jump-to-cue playback are
@@ -223,15 +310,18 @@ consistency test, as documented for Phase 0; the committed snapshot is the regen
 - **Phase 1 device QA is pending**: audio-only stage over the gesture host (tap-to-reveal and swipe
   seek must still reach Media3), rotation, route plug/unplug while playing, transient focus loss and
   ducking, app-volume slider, audio-only PiP exclusion, and system sound-settings intent.
-- No release unit tests, release lint or release assembly. The deliverable requested debug; the release
-  path is unchanged by this increment.
+- **Phase 2 device QA is pending**: on-device typing latency with the index, RTL rendering and D-pad
+  focus of the series pill, and series grouping on real provider file names. Compilation, JVM tests
+  and lint do not satisfy this gate.
 - No instrumented tests (vault, app lock, playback session gate).
-- No performance profiling on device. The search is pure JVM logic with a linear scan; the budget in the
-  spec is a target, not a measurement.
+- No performance profiling on a device. The 5k-cue benchmark is a JVM micro-benchmark, not a device
+  measurement.
 
 ## Honest status
 
-Phase 0 and Phase 1 of OS 6.0 are implemented and verified at the compile/unit/lint level. They are
-**not** a complete OS 6.0 product and they are **not** device-verified. The audio surface reports the
-platform route and the real app volume; it does not and cannot select a route in-app, and it does not
-add effects the device did not grant. See `docs/OS6.0-IMPLEMENTATION-ROADMAP.md` for the next phases.
+Phase 0, Phase 1 and Phase 2 of OS 6.0 are implemented and verified at the compile/unit/lint level
+(debug and release). They are **not** a complete OS 6.0 product and they are **not** device-verified.
+The audio surface reports the platform route and the real app volume; it does not and cannot select a
+route in-app, and it does not add effects the device did not grant. Search remains lexical (all-token
+substring), not semantic. See `docs/OS6.0-IMPLEMENTATION-ROADMAP.md` for the next phases and
+`docs/OS6.0-PHASE2-LIBRARY-REPORT.md` for the Phase 2 detail.

@@ -469,3 +469,25 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   tests in `PlayerQuickControlsTest`, URI-normalization regressions in `MediaIntelligenceTest`.
   Suite 188 classes / 1353 tests, 0 failures; lint 0 errors; debug APK SHA-256
   `97883043f57849cfe0f7bb6baa0dff2784dff0bfd69a1a7f4305365882ca911e`. Device QA pending.
+
+### OS 6.0 Phase 2 — library resilience and scale (2026-12-23)
+
+- `ui/os6/MediaIntelligenceIndex.kt`: immutable snapshot index. `build(videos, transcripts)`
+  precomputes normalized title/path/URI and folded cue text once; `query(...)` folds only the query
+  and does all-token substring checks. `MediaIntelligenceSearch.search` is now a one-shot wrapper
+  over it. Rebuild is keyed by `remember(videos, transcripts)`; `snapshotKey(...)` exposes the same
+  idea for tests. Watched state is a query parameter. Vault excluded on both sides. Still lexical.
+- `library/SeriesModel.kt`: `detect(fileName)` is strict (single unambiguous `SxxEyy`/`1x03`/
+  `Season N Episode M`, folds Persian/Arabic-Indic digits, returns null on conflict/out-of-range).
+  `refine(...)` upgrades a Persian-digit movie parse. `groupSeries(...)` is deterministic and keeps
+  original `LibraryVideo` identity; `MediaLibraryGrouping.groupSeries` delegates here.
+- Integration: `LibraryScreen` refines + groups via `SeriesModel`; `LibraryHubScreen` shows a
+  read-only "N سریال • M قسمت" `Os6StatusPill` when unambiguous series exist;
+  `MediaIntelligenceScreen` builds the index once.
+- Persistence: **no schema change**; grouping and the index are runtime-only. `LibraryMigrationTest`
+  proves legacy/forward-compatible/malformed/vault transcript JSON still loads without reset.
+- Tests: `MediaIntelligenceIndexTest` (18), `SeriesModelTest` (19), `LibraryMigrationTest` (7),
+  `MediaIntelligenceIndexBenchmarkTest` (1, correctness only). 5k-cue JVM benchmark median
+  ~0.36 ms query / ~28 ms build (not asserted). Suite 192 classes / 1398 tests, 0 failures; lint 0
+  errors; debug APK SHA-256 `e611659843ade0df4242fd328a259fec8657503b21f9088b033bfa08472fb46e`.
+  Device QA pending.

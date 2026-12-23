@@ -79,20 +79,49 @@ Suite: 188 classes, 1353 tests, 0 failures. Lint 0 errors. `compileDebugAndroidT
 
 ---
 
-## Phase 2 — Library resilience and scale
+## Phase 2 — Library resilience and scale (implemented; device QA pending)
 
 Goal: search and browsing stay fast and correct on large libraries.
 
-Work:
-1. `ui/os6/MediaIntelligenceIndex.kt` — precomputed normalized index for titles and cues, built once
-   per transcript load; query does token lookup, not full re-normalization.
-2. `library/SeriesModel.kt` — deterministic series/episode grouping from folder + name patterns, with
-   a pure test corpus and no guessing when the pattern is ambiguous.
-3. `library/LibraryMigration.kt` — versioned migration for any new persisted field; migration tests
-   with legacy JSON fixtures. No destructive reset.
-4. `ui/LibraryScreen.kt`, `ui/LibraryHubScreen.kt` — surface series groups and index-backed search.
-5. Tests: `MediaIntelligenceIndexTest`, `SeriesModelTest`, `LibraryMigrationTest`.
-6. Acceptance: 5k-cue search under 16 ms on JVM micro-benchmark; no duplicate row after migration.
+Delivered:
+1. `ui/os6/MediaIntelligenceIndex.kt` — an immutable snapshot index that precomputes the
+   normalized title/path and the folded cue text once per (library, transcript) snapshot. A query
+   only folds the query once and then does `contains` checks; it never re-normalizes every title or
+   cue on each keystroke. `snapshotKey(videos, transcripts)` is the explicit rebuild trigger; watched
+   state is passed per query so a history change does not force a rebuild. Vault items are excluded
+   on both sides. `MediaIntelligenceSearch.search` is now a thin one-shot wrapper over the index, so
+   the existing lexical semantics (all-token substring match, same ranking and tie-breaks) are
+   unchanged.
+2. `ui/MediaIntelligenceScreen.kt` — builds the index once with `remember(videos, transcripts)` and
+   queries it per keystroke with `remember(index, query, watchedUris)`.
+3. `library/SeriesModel.kt` — strict, deterministic series detection and grouping:
+   - `detect(fileName)` returns a season/episode only for a single, unambiguous `SxxEyy`, `1x03` or
+     `Season N Episode M` marker; conflicting markers, missing markers and out-of-range numbers
+     return null. Persian (۰-۹) and Arabic-Indic (٠-٩) digits are folded to ASCII first.
+   - `refine(parsed, fileName)` upgrades a Persian-digit release the general parser sees as a movie.
+   - `groupSeries(entries)` groups by normalized title + season with a total, stable order, keeps
+     duplicate episode files, preserves the original `LibraryVideo` identity, and produces corrected
+     `ParsedMediaTitle` labels for Persian-digit episodes. `MediaLibraryGrouping.groupSeries` now
+     delegates here so there is one implementation.
+4. `ui/LibraryScreen.kt` — the `SERIES` filter groups through `SeriesModel`; classification runs
+   `SeriesModel.refine` so a Persian-digit episode is no longer misfiled as a movie. Browsing,
+   selection, sort, folder and playlist behaviour are untouched.
+5. `ui/LibraryHubScreen.kt` — a single truthful status pill ("N سریال • M قسمت") when unambiguous
+   series exist. Read-only; it changes no navigation, filter or selection state.
+
+Persistence decision: **no schema change**. Series grouping and the index are pure runtime
+derivations; nothing new is persisted. `LibraryMigrationTest` proves the existing transcript JSON
+schema still loads (legacy rows, unknown forward-compatible fields, malformed files, vault rows) with
+no destructive reset.
+
+Tests: `MediaIntelligenceIndexTest` (18), `SeriesModelTest` (19), `LibraryMigrationTest` (7),
+`MediaIntelligenceIndexBenchmarkTest` (1, correctness only). The 5,000-cue benchmark reports a
+median query of ~0.36 ms (p95 ~0.56 ms) on this host; the 16 ms target is a target, not an assertion,
+so shared CI hardware cannot make it flaky. Acceptance: 5k-cue search is far under 16 ms on JVM; no
+duplicate row after a reload (the store re-reads the same files).
+
+Device QA is **not** done.
+
 
 ---
 

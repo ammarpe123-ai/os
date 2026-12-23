@@ -59,12 +59,12 @@ import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.Os6PillTone
 import com.path.player.ui.os6.IntelligenceDialogueHit
 import com.path.player.ui.os6.IntelligenceTitleHit
-import com.path.player.ui.os6.MediaIntelligenceSearch
+import com.path.player.ui.os6.MediaIntelligenceIndex
 
 /**
  * Search across what the app already knows: library titles and stored transcript dialogue.
  *
- * Everything rendered comes from [MediaIntelligenceSearch]; the screen states how many items
+ * Everything rendered comes from [MediaIntelligenceIndex]; the screen states how many items
  * actually have transcripts and never implies a semantic model. Dialogue rows seek to their real
  * cue time; rows whose media is missing are shown but cannot be played.
  */
@@ -85,14 +85,10 @@ internal fun MediaIntelligenceScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val watchedUris = remember(history) { history.map { it.uri }.toSet() }
     val videosByUri = remember(videos) { videos.associateBy { MediaIdentity.normalize(it.uri) } }
-    val result = remember(query, videos, transcripts, watchedUris) {
-        MediaIntelligenceSearch.search(
-            query = query,
-            videos = videos,
-            transcripts = transcripts,
-            watchedUris = watchedUris
-        )
-    }
+    // Build the lexical index once per (library, transcript) snapshot; a keystroke only re-runs
+    // the cheap query, never the Arabic/Persian folding of every cue.
+    val index = remember(videos, transcripts) { MediaIntelligenceIndex.build(videos, transcripts) }
+    val result = remember(index, query, watchedUris) { index.query(query, watchedUris) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),

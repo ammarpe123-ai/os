@@ -75,9 +75,9 @@ import com.path.player.library.ClassifiedLibraryVideo
 import com.path.player.library.DuplicateDetector
 import com.path.player.library.LibraryResultPaging
 import com.path.player.library.LibraryVideo
-import com.path.player.library.MediaLibraryGrouping
 import com.path.player.library.MediaTitleParser
 import com.path.player.library.NextEpisodeSuggestion
+import com.path.player.library.SeriesModel
 import com.path.player.library.SeriesProgressResolver
 import com.path.player.library.SeriesSeasonGroup
 import com.path.player.ui.components.OsEmptyState
@@ -130,7 +130,13 @@ internal fun LibraryScreen(
     var playlistPickerOpen by remember { mutableStateOf(false) }
 
     val classified = remember(state.videos) {
-        state.videos.map { ClassifiedLibraryVideo(it, MediaTitleParser.parse(it.displayName)) }
+        state.videos.map { video ->
+            // MediaTitleParser handles the common scene spellings; SeriesModel.refine adds
+            // Persian/Arabic-digit markers it cannot read, so a Persian release name lands in the
+            // series view instead of being misfiled as a movie.
+            val parsed = MediaTitleParser.parse(video.displayName)
+            ClassifiedLibraryVideo(video, SeriesModel.refine(parsed, video.displayName))
+        }
     }
     // Duplicates describe the whole library: gating this on the active filter made the
     // DUPLICATES chip read zero until the user had already selected that filter.
@@ -148,7 +154,7 @@ internal fun LibraryScreen(
         )
     }
     val seriesGroups = remember(filtered, filter) {
-        if (filter == LibraryFilter.SERIES) MediaLibraryGrouping.groupSeries(filtered) else emptyList()
+        if (filter == LibraryFilter.SERIES) SeriesModel.groupSeries(filtered) else emptyList()
     }
     val nextEpisode = remember(classified, state.history) {
         SeriesProgressResolver.suggestions(classified, state.history)
