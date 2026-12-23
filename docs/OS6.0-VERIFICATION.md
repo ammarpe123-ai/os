@@ -126,8 +126,9 @@ Base HEAD for this slice: `7e2b92d33e983af6a51c3332f6c5ad99d5ed39d5` (Phase 0 do
 → BUILD SUCCESSFUL in 2m 4s
 ```
 
-Only pre-existing warnings remain (Media3 `UnstableApi` opt-in, deprecated `AudioDeviceInfo`
-rotation field, `SharedPreferences.edit` hints). The new files add no compiler warning; the
+The final gate emitted one pre-existing compiler warning:
+`PlayerScreen.kt:223` uses the deprecated `LocalLifecycleOwner` (moved to
+`lifecycle-runtime-compose`). No warning originates in the new audio files. The
 `VolumeUp`/`VolumeOff` deprecation seen in an intermediate run was fixed by using the
 auto-mirrored icons.
 
