@@ -35,7 +35,7 @@ Acceptance evidence: `docs/OS6.0-VERIFICATION.md`.
 
 ---
 
-## Phase 1 — Player and audio cohesion (done in this increment)
+## Phase 1 — Player and audio cohesion (implemented; device QA pending)
 
 Delivered:
 1. `ui/PlayerScreen.kt`
