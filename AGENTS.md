@@ -491,3 +491,19 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   ~0.36 ms query / ~28 ms build (not asserted). Suite 192 classes / 1398 tests, 0 failures; lint 0
   errors; debug APK SHA-256 `e611659843ade0df4242fd328a259fec8657503b21f9088b033bfa08472fb46e`.
   Device QA pending.
+
+### OS 6.0 Phase 2 — additive completion (2026-12-23)
+
+- `library/SeriesModel.kt` now also detects folder-derived series: `detect(fileName, relativePath)`
+  and `refine(parsed, fileName, relativePath)` require exactly one season segment
+  (`Season 2`/`S02`/`فصل ۲`), an explicit episode marker in the file name, and a parent folder title.
+  `ambiguousEntries`/`looksEpisodic` report unresolved episodic files; they are never guessed.
+- `ui/LibraryBrowseModel.kt`: `LibraryBrowseIndex` (`LibraryBrowseModel.index(entries)`) precomputes
+  normalized search text and narrows with character 3-gram postings; results are parity-tested
+  against `LibraryBrowseModel.apply`. `LibraryScreen` uses it per keystroke.
+- `ui/LibraryHubScreen.kt`: `SERIES` tab backed by `SeriesOverviewScreen` (season cards, counts,
+  loading/error/empty, ambiguous count). `SeriesGroupCard` is `internal` for reuse.
+- Tests: `SeriesModelFolderTest` (7), `LibraryBrowseIndexTest` (3). Suite 194 classes / 1408 tests,
+  0 failures; lint 0 errors; debug APK SHA-256
+  `39c6447ac609b77d5229a29e396664b62afcb2e14ef9b0178656c22646b17196`. Benchmark median 0.247 ms,
+  p95 0.498 ms. Device QA pending.

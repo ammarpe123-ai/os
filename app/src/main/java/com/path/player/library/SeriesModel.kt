@@ -38,6 +38,20 @@ object SeriesModel {
     )
     private val separators = Regex("""[._]+""")
     private val spaces = Regex("""\s+""")
+    private val seasonFolderPattern = Regex("""(?i)^(?:season|s)[ ._\-]*(\d{1,2})$""")
+    private val persianSeasonFolderPattern = Regex("""^فصل[ ]*(\d{1,2}|[۰-۹]{1,2})$""")
+    private val episodeMarkerPattern = Regex(
+        """(?:^|[ ._\-])(?:E|EP|Episode)[ ._\-]?(\d{1,3})(?:$|[ ._\-])""",
+        RegexOption.IGNORE_CASE
+    )
+    private val episodeAnywherePattern = Regex(
+        """(?:S\d{1,2}[ ._\-]*E\d{1,3})|(?:\d{1,2}x\d{1,3})""",
+        RegexOption.IGNORE_CASE
+    )
+    private val seasonOnlyPattern = Regex(
+        """(?:^|[ ._\-])S(\d{1,2})(?:$|[ ._\-])""",
+        RegexOption.IGNORE_CASE
+    )
 
     private const val MAX_SEASON = 99
     private const val MAX_EPISODE = 999
@@ -69,15 +83,81 @@ object SeriesModel {
     }
 
     /**
+     * Folder-assisted detection: used only when the file name alone has no complete marker.
+     *
+     * It requires exactly one path segment that names a season, an explicit episode marker in the
+     * file name, and a parent folder that supplies the series title. Anything else stays null —
+     * a bare trailing number is never treated as an episode.
+     */
+    fun detect(fileName: String, relativePath: String?): SeriesDetection? {
+        detect(fileName)?.let { return it }
+        return detectFromFolder(fileName, relativePath)
+    }
+
+    private fun detectFromFolder(fileName: String, relativePath: String?): SeriesDetection? {
+        if (relativePath.isNullOrBlank()) return null
+        val name = extensionPattern.replace(fileName.trim(), "")
+        val episodes = episodeMarkerPattern.findAll(foldDigits(name))
+            .mapNotNull { it.groupValues[1].toIntOrNull() }
+            .filter { it in 1..MAX_EPISODE }
+            .toSet()
+        if (episodes.size != 1) return null
+        val segments = relativePath.split('/', '\\').filter { it.isNotBlank() }
+        val seasonMatches = segments.mapIndexedNotNull { index, segment ->
+            folderSeason(segment)?.let { index to it }
+        }
+        if (seasonMatches.size != 1) return null
+        val (index, season) = seasonMatches.single()
+        if (index == 0) return null
+        val title = clean(segments[index - 1])
+        if (title.isBlank()) return null
+        return SeriesDetection(title, season, episodes.single())
+    }
+
+    private fun folderSeason(segment: String): Int? {
+        val trimmed = segment.trim()
+        seasonFolderPattern.matchEntire(trimmed)?.let { return it.groupValues[1].toIntOrNull() }
+        persianSeasonFolderPattern.matchEntire(trimmed)?.let {
+            return foldDigits(it.groupValues[1]).toIntOrNull()
+        }
+        return null
+    }
+
+    /**
+     * Entries that look episodic but were not grouped. Surfaced so the UI can say so instead of
+     * silently dropping them; they are never assigned an invented series or episode number.
+     */
+    fun ambiguousEntries(entries: List<ClassifiedLibraryVideo>): List<ClassifiedLibraryVideo> =
+        entries.filter { entry ->
+            val parsed = entry.parsed
+            val grouped = parsed.kind == MediaKind.SERIES_EPISODE &&
+                parsed.season != null && parsed.episode != null
+            !grouped && looksEpisodic(entry.video)
+        }
+
+    /** True when a file name or folder hints at an episode without a complete, single marker. */
+    fun looksEpisodic(video: LibraryVideo): Boolean {
+        val name = extensionPattern.replace(video.displayName.trim(), "")
+        val folded = foldDigits(name)
+        if (episodeMarkerPattern.containsMatchIn(folded)) return true
+        if (episodeAnywherePattern.containsMatchIn(folded)) return true
+        if (seasonOnlyPattern.containsMatchIn(folded)) return true
+        return video.relativePath
+            ?.split('/', '\\')
+            ?.filter { it.isNotBlank() }
+            ?.any { folderSeason(it) != null } == true
+    }
+
+    /**
      * Upgrades a title that the general parser classified as a movie but that carries an
      * unambiguous episode marker (typically a Persian-digit release). A title already classified
      * as an episode is returned unchanged, so existing behaviour is preserved.
      */
-    fun refine(parsed: ParsedMediaTitle, fileName: String): ParsedMediaTitle {
+    fun refine(parsed: ParsedMediaTitle, fileName: String, relativePath: String?): ParsedMediaTitle {
         if (parsed.kind == MediaKind.SERIES_EPISODE && parsed.season != null && parsed.episode != null) {
             return parsed
         }
-        val detection = detect(fileName) ?: return parsed
+        val detection = detect(fileName, relativePath) ?: return parsed
         return ParsedMediaTitle(
             title = detection.title,
             kind = MediaKind.SERIES_EPISODE,
@@ -86,6 +166,9 @@ object SeriesModel {
             year = parsed.year
         )
     }
+
+    fun refine(parsed: ParsedMediaTitle, fileName: String): ParsedMediaTitle =
+        refine(parsed, fileName, null)
 
     /**
      * Groups entries into series seasons.
@@ -103,7 +186,7 @@ object SeriesModel {
             ) {
                 ResolvedEpisode(entry, parsed.title, parsed.season, parsed.episode)
             } else {
-                val detection = detect(entry.video.displayName) ?: return@mapNotNull null
+                val detection = detect(entry.video.displayName, entry.video.relativePath) ?: return@mapNotNull null
                 // Reuse the strict detection so a caller that did not run [refine] still gets a
                 // correct season/episode label for a Persian-digit release.
                 val corrected = ClassifiedLibraryVideo(

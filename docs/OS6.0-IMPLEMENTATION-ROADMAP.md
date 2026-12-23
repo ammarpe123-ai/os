@@ -120,6 +120,16 @@ median query of ~0.36 ms (p95 ~0.56 ms) on this host; the 16 ms target is a targ
 so shared CI hardware cannot make it flaky. Acceptance: 5k-cue search is far under 16 ms on JVM; no
 duplicate row after a reload (the store re-reads the same files).
 
+Additive completion (later pass): folder-assisted series detection
+(`detect(fileName, relativePath)` / `refine(...)`, single season segment + explicit episode marker +
+parent title), an `ambiguousEntries` report so unresolved files are never guessed, `LibraryBrowseIndex`
+(3-gram postings, parity with `LibraryBrowseModel.apply`) used by `LibraryScreen` search, and a real
+`SERIES` tab in `LibraryHubScreen` backed by `SeriesOverviewScreen`. New tests:
+`SeriesModelFolderTest` (7), `LibraryBrowseIndexTest` (3). Full suite 194 classes / 1408 tests,
+0 failures; lint 0 errors; debug APK SHA-256
+`39c6447ac609b77d5229a29e396664b62afcb2e14ef9b0178656c22646b17196`. Benchmark median 0.247 ms,
+p95 0.498 ms.
+
 Device QA is **not** done.
 
 

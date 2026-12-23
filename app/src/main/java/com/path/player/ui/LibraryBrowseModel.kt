@@ -82,3 +82,106 @@ internal object LibraryBrowseModel {
     fun pruneSelection(selected: Set<String>, available: Set<String>): Set<String> =
         if (selected.isEmpty()) selected else selected.intersect(available)
 }
+
+/**
+ * Immutable, index-backed variant of [LibraryBrowseModel.apply].
+ *
+ * The normalized search text is computed once per library snapshot; a query folds only itself and
+ * narrows candidates with character 3-gram postings before running the same contains/filter/sort
+ * pipeline. Results are identical to [LibraryBrowseModel.apply] (parity-tested); the index only
+ * avoids re-normalizing every item on each keystroke.
+ */
+internal class LibraryBrowseIndex private constructor(
+    private val entries: List<ClassifiedLibraryVideo>,
+    private val haystacks: List<String>,
+    private val grams: GramIndex
+) {
+    val size: Int get() = entries.size
+
+    fun apply(
+        query: String,
+        filter: LibraryFilter,
+        sort: LibrarySort,
+        direction: SortDirection,
+        favorites: Set<String>,
+        duplicateUris: Set<String> = emptySet()
+    ): List<ClassifiedLibraryVideo> {
+        val normalizedQuery = normalizeLibrarySearchText(query)
+        val candidates =
+            if (normalizedQuery.isBlank()) entries.indices.toList()
+            else grams.candidates(normalizedQuery)
+        val matching = candidates.mapNotNull { index ->
+            if (!haystacks[index].contains(normalizedQuery)) return@mapNotNull null
+            val entry = entries[index]
+            if (!LibraryBrowseModel.matchesFilter(entry, filter, favorites, duplicateUris)) return@mapNotNull null
+            entry
+        }
+        val sorted = when (sort) {
+            LibrarySort.NAME -> matching.sortedWith(
+                compareBy<ClassifiedLibraryVideo> {
+                    it.parsed.title.lowercase(java.util.Locale.ROOT)
+                }.thenBy { it.video.uri }
+            )
+            LibrarySort.SIZE -> matching.sortedWith(
+                compareBy<ClassifiedLibraryVideo> { it.video.sizeBytes }.thenBy { it.video.uri }
+            )
+            LibrarySort.NEWEST -> matching.sortedWith(
+                compareBy<ClassifiedLibraryVideo> { it.video.lastModified }.thenBy { it.video.uri }
+            )
+        }
+        return if (direction == SortDirection.DESCENDING) sorted.reversed() else sorted
+    }
+
+    companion object {
+        fun build(entries: List<ClassifiedLibraryVideo>): LibraryBrowseIndex {
+            val snapshot = entries.toList()
+            val haystacks = snapshot.map {
+                normalizeLibrarySearchText("${it.video.displayName} ${it.parsed.title}")
+            }
+            return LibraryBrowseIndex(snapshot, haystacks, GramIndex(haystacks))
+        }
+    }
+
+    private class GramIndex(haystacks: List<String>) {
+        private val allIndices = IntArray(haystacks.size) { it }
+        private val postings: Map<String, IntArray> = buildMap {
+            val lists = HashMap<String, MutableList<Int>>()
+            haystacks.forEachIndexed { index, text ->
+                for (i in 0..text.length - 3) {
+                    lists.getOrPut(text.substring(i, i + 3)) { ArrayList() }.add(index)
+                }
+            }
+            lists.forEach { (gram, list) -> put(gram, list.distinct().toIntArray()) }
+        }
+
+        fun candidates(normalizedQuery: String): List<Int> {
+            if (normalizedQuery.length < 3) return allIndices.toList()
+            var result: IntArray? = null
+            for (i in 0..normalizedQuery.length - 3) {
+                val posting = postings[normalizedQuery.substring(i, i + 3)] ?: return emptyList()
+                result = if (result == null) posting else intersect(result, posting)
+                if (result.isEmpty()) return emptyList()
+            }
+            return result?.toList() ?: emptyList()
+        }
+
+        private fun intersect(a: IntArray, b: IntArray): IntArray {
+            val out = ArrayList<Int>(minOf(a.size, b.size))
+            var i = 0
+            var j = 0
+            while (i < a.size && j < b.size) {
+                when {
+                    a[i] < b[j] -> i++
+                    a[i] > b[j] -> j++
+                    else -> {
+                        out.add(a[i]); i++; j++
+                    }
+                }
+            }
+            return out.toIntArray()
+        }
+    }
+}
+
+internal fun LibraryBrowseModel.index(entries: List<ClassifiedLibraryVideo>): LibraryBrowseIndex =
+    LibraryBrowseIndex.build(entries)

@@ -161,7 +161,65 @@ No dependency, version, package, schema, permission or signing change.
   episode is still grouped by that classification even if a later conflicting marker is present; the
   strict gate (`detect`) reports null for such names, but grouping does not hide files the library
   already shows.
-- Folder-derived series grouping is not attempted; grouping is from file names only.
+- Series grouping now also uses folder patterns (single season segment + explicit episode marker +
+  parent title); see the additive completion section. It still refuses to guess: anything that
+  looks episodic but cannot be resolved is reported as ambiguous and left ungrouped.
 - No persisted index. It is rebuilt in memory per snapshot; there is no cross-process cache.
 - **Device QA pending**: on-device typing latency, RTL rendering of the series pill, D-pad/accessibility
   on the new pill, and grouping on real provider file names are not verified.
+
+---
+
+## 8. Additive completion (2026-12-23, later pass)
+
+A second pass added the three mission items the first pass left out. It builds on the commits above;
+no earlier code or test was removed.
+
+### A. Folder-assisted series detection — `library/SeriesModel.kt`
+
+- New `detect(fileName, relativePath)` and `refine(parsed, fileName, relativePath)` overloads. They
+  are only consulted when the file name alone has no complete marker. Folder assistance requires:
+  exactly one path segment naming a season (`Season 2`, `S02`, `فصل ۲`), an explicit episode marker
+  in the file name (`E05`, `EP5`, `Episode 5`), and a parent folder that supplies the series title.
+- `groupSeries` now passes each video's `relativePath`, so a folder-classified episode is grouped.
+- `ambiguousEntries(entries)` and `looksEpisodic(video)` report files that look episodic but could
+  not be resolved. A bare trailing number is never an episode; conflicting markers, two season
+  folders, or a season folder with no parent title stay ungrouped.
+- Existing filename-only behaviour and all 19 existing `SeriesModelTest` cases are unchanged.
+
+### B. Index-backed library browse — `ui/LibraryBrowseModel.kt`, `ui/LibraryScreen.kt`
+
+- New `LibraryBrowseIndex` (built by `LibraryBrowseModel.index(entries)`): precomputes the normalized
+  `displayName + parsed title` text once per snapshot and narrows candidates with character 3-gram
+  postings, then runs the same contains/filter/sort pipeline. Queries under three characters fall
+  back to the full set. Results are identical to `LibraryBrowseModel.apply` (parity test covers every
+  query × filter × sort × direction).
+- `LibraryScreen` now builds the index with `remember(classified)` and applies it per keystroke.
+
+### C. Series tab in the library hub — `ui/LibraryHubScreen.kt`, `ui/LibraryScreen.kt`
+
+- New `LibraryHubMode.SERIES` tab backed by `SeriesOverviewScreen`: series/season/episode counts,
+  expandable season cards (`SeriesGroupCard`), loading/error/empty states, and an honest count of
+  ambiguous files. Existing folder-first navigation and callbacks are unchanged.
+
+### D. Tests and gates
+
+- New `SeriesModelFolderTest` (7): folder season + marker, Persian season folder, filename precedence,
+  folder grouping, ambiguous corpus (two seasons, no parent title, marker without season, conflicting
+  markers, titleless complete marker, season-only), plain movies, grouped-not-ambiguous.
+- New `LibraryBrowseIndexTest` (3): full parity with `LibraryBrowseModel.apply`, snapshot
+  immutability, short-query fallback.
+- Full suite: **194 classes / 1408 tests, 0 failures, 0 errors, 0 skipped** (was 192 / 1398).
+- `:app:lintDebug` 0 errors / 94 warnings; no issue in any changed file.
+  `:app:compileDebugAndroidTestKotlin` and `:app:assembleDebug` pass.
+- Debug APK: `179,467,282` bytes, SHA-256
+  `39c6447ac609b77d5229a29e396664b62afcb2e14ef9b0178656c22646b17196`.
+- 5k-cue benchmark (existing harness): median `0.247 ms`, p95 `0.498 ms`, max `0.604 ms`,
+  build `30.07 ms` — well under the 16 ms target. Target is recorded, not asserted.
+
+### E. Still not done
+
+- Device QA is still pending for the series tab layout, expandable rows, ambiguous notice and typing
+  latency on a real provider.
+- The intelligence index remains an all-item `contains` scan over precomputed text (no postings); the
+  library browse index does use postings. Neither is persisted.

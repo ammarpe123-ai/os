@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyColumnItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -135,16 +137,17 @@ internal fun LibraryScreen(
             // Persian/Arabic-digit markers it cannot read, so a Persian release name lands in the
             // series view instead of being misfiled as a movie.
             val parsed = MediaTitleParser.parse(video.displayName)
-            ClassifiedLibraryVideo(video, SeriesModel.refine(parsed, video.displayName))
+            ClassifiedLibraryVideo(video, SeriesModel.refine(parsed, video.displayName, video.relativePath))
         }
     }
     // Duplicates describe the whole library: gating this on the active filter made the
     // DUPLICATES chip read zero until the user had already selected that filter.
     val duplicateGroups = remember(state.videos) { DuplicateDetector.findGroups(state.videos) }
     val duplicateUris = remember(state.videos) { AuroraLibraryModel.duplicateUris(state.videos) }
-    val filtered = remember(classified, query, filter, sort, direction, state.favorites, duplicateUris) {
-        LibraryBrowseModel.apply(
-            entries = classified,
+    // Normalized search text is precomputed once per library snapshot; keystrokes reuse it.
+    val browseIndex = remember(classified) { LibraryBrowseModel.index(classified) }
+    val filtered = remember(browseIndex, query, filter, sort, direction, state.favorites, duplicateUris) {
+        browseIndex.apply(
             query = query,
             filter = filter,
             sort = sort,
@@ -582,7 +585,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.fullWidth(
 }
 
 @Composable
-private fun SeriesGroupCard(
+internal fun SeriesGroupCard(
     group: SeriesSeasonGroup,
     nextSuggestion: NextEpisodeSuggestion?,
     favorites: Set<String>,
@@ -651,6 +654,111 @@ private fun SeriesGroupCard(
                         onToggleSelection = { onToggleSelection(episode.video.uri) }
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Series-first browse surface for the library hub. Grouping comes from [SeriesModel]; files that
+ * look episodic but cannot be resolved are counted and left out instead of being guessed.
+ */
+@Composable
+internal fun SeriesOverviewScreen(
+    state: LibraryUiState,
+    onPlay: (LibraryVideo) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onAddToPlaylist: (LibraryVideo) -> Unit,
+    onScanDevice: () -> Unit,
+    onRescanFolder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalOsDensity.current
+    val padding = OsDimens.screenPadding(density)
+    val gap = OsDimens.cardGap(density)
+    val classified = remember(state.videos) {
+        state.videos.map { video ->
+            ClassifiedLibraryVideo(
+                video,
+                SeriesModel.refine(
+                    MediaTitleParser.parse(video.displayName),
+                    video.displayName,
+                    video.relativePath
+                )
+            )
+        }
+    }
+    val groups = remember(classified) { SeriesModel.groupSeries(classified) }
+    val ambiguous = remember(classified) { SeriesModel.ambiguousEntries(classified) }
+    val progressByUri = remember(state.history) { state.history.associateBy { it.uri } }
+    val nextEpisode = remember(classified, state.history) {
+        SeriesProgressResolver.suggestions(classified, state.history)
+            .associateBy { it.seriesTitle.lowercase(java.util.Locale.ROOT) }
+    }
+    val seriesCount = remember(groups) { groups.map { it.title.lowercase(java.util.Locale.ROOT) }.distinct().size }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = padding, end = padding, top = 14.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(gap)
+    ) {
+        if (groups.isNotEmpty()) {
+            item {
+                AuroraStatStrip(
+                    stats = listOf(
+                        AuroraHomeStat(AuroraHomeStatKind.EPISODES, OsNumbers.count(seriesCount), "سریال"),
+                        AuroraHomeStat(
+                            AuroraHomeStatKind.VIDEOS,
+                            OsNumbers.count(groups.sumOf { it.episodes.size }),
+                            "قسمت"
+                        )
+                    )
+                )
+            }
+        }
+        if (state.isDeviceIndexLoading) {
+            item { OsLoadingCard("در حال بازیابی فهرست ذخیره‌شده…") }
+        }
+        state.deviceErrorMessage?.let { message ->
+            item { OsErrorCard(message, actionLabel = "تلاش دوباره", onAction = onScanDevice) }
+        }
+        state.folderErrorMessage?.let { message ->
+            item { OsErrorCard(message, actionLabel = "بازخوانی پوشه", onAction = onRescanFolder) }
+        }
+        if (groups.isEmpty()) {
+            item {
+                AuroraEmptyState(
+                    icon = Icons.Outlined.VideoLibrary,
+                    title = "سریالی پیدا نشد",
+                    message = "قسمت‌ها وقتی با الگوی S01E02 یا پوشهٔ فصل نام‌گذاری شده باشند اینجا گروه‌بندی می‌شوند. " +
+                        "هیچ نام یا شماره‌ای حدس زده نمی‌شود."
+                )
+            }
+        } else {
+            lazyColumnItems(groups, key = { it.key }) { group ->
+                SeriesGroupCard(
+                    group = group,
+                    nextSuggestion = nextEpisode[group.title.lowercase(java.util.Locale.ROOT)]
+                        ?.takeIf { it.nextEpisode.parsed.season == group.season },
+                    favorites = state.favorites,
+                    progressByUri = progressByUri,
+                    selectionMode = false,
+                    selectedUris = emptySet(),
+                    onToggleSelection = {},
+                    onPlay = onPlay,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddToPlaylist = onAddToPlaylist
+                )
+            }
+        }
+        if (ambiguous.isNotEmpty()) {
+            item {
+                Text(
+                    "${OsNumbers.count(ambiguous.size)} فایل شبیه قسمت بود اما فصل یا قسمت آن روشن نبود؛ " +
+                        "برای جلوگیری از گروه‌بندی اشتباه جدا ماند.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
     }

@@ -34,6 +34,7 @@ import com.path.player.ui.components.OsSegmentedControl
 
 internal enum class LibraryHubMode(val label: String) {
     FOLDERS("پوشه‌ها"),
+    SERIES("سریال‌ها"),
     ALL("همهٔ ویدیوها")
 }
 
@@ -74,7 +75,7 @@ internal fun LibraryHubScreen(
                 state.videos.map { video ->
                     ClassifiedLibraryVideo(
                         video,
-                        SeriesModel.refine(MediaTitleParser.parse(video.displayName), video.displayName)
+                        SeriesModel.refine(MediaTitleParser.parse(video.displayName), video.displayName, video.relativePath)
                     )
                 }
             )
@@ -145,6 +146,15 @@ internal fun LibraryHubScreen(
                 onSetFavorite = onSetFavorite,
                 onAddToPlaylist = onAddToPlaylist,
                 onAddVideosToPlaylist = onAddVideosToPlaylist,
+                modifier = Modifier.weight(1f)
+            )
+            LibraryHubMode.SERIES -> SeriesOverviewScreen(
+                state = state,
+                onPlay = onPlay,
+                onToggleFavorite = onToggleFavorite,
+                onAddToPlaylist = onAddToPlaylist,
+                onScanDevice = onScanDevice,
+                onRescanFolder = onRescanFolder,
                 modifier = Modifier.weight(1f)
             )
             LibraryHubMode.ALL -> LibraryScreen(

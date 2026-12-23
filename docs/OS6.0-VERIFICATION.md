@@ -333,3 +333,46 @@ The audio surface reports the platform route and the real app volume; it does no
 route in-app, and it does not add effects the device did not grant. Search remains lexical (all-token
 substring), not semantic. See `docs/OS6.0-IMPLEMENTATION-ROADMAP.md` for the next phases and
 `docs/OS6.0-PHASE2-LIBRARY-REPORT.md` for the Phase 2 detail.
+
+## Phase 2 addendum — folder grouping, browse index, series tab (2026-12-23)
+
+A later pass completed three mission items on top of the Phase 2 commits. Nothing from the earlier
+pass was removed.
+
+### Changes
+- `library/SeriesModel.kt`: folder-assisted `detect(fileName, relativePath)` / `refine(...)` and
+  `ambiguousEntries` / `looksEpisodic`. Requires exactly one season segment, an explicit episode
+  marker and a parent title; ambiguous inputs stay ungrouped and are counted.
+- `ui/LibraryBrowseModel.kt` + `ui/LibraryScreen.kt`: `LibraryBrowseIndex` precomputes normalized
+  search text and narrows with character 3-gram postings; the screen applies it per keystroke.
+- `ui/LibraryHubScreen.kt` + `ui/LibraryScreen.kt`: `SERIES` tab and `SeriesOverviewScreen`.
+
+### Tests
+```
+./gradlew --no-daemon :app:testDebugUnitTest
+→ BUILD SUCCESSFUL
+→ 194 classes, 1408 tests, 0 failures, 0 errors, 0 skipped
+```
+New: `SeriesModelFolderTest` (7), `LibraryBrowseIndexTest` (3). Existing `SeriesModelTest` (19),
+`MediaIntelligenceIndexTest` (18), `MediaIntelligenceTest` (12) and `LibraryBrowseModelTest` (10)
+still pass.
+
+### Lint / Android-test compile / APK
+```
+:app:lintDebug → BUILD SUCCESSFUL, 0 errors, 94 warnings
+:app:compileDebugAndroidTestKotlin → BUILD SUCCESSFUL
+:app:assembleDebug → BUILD SUCCESSFUL
+app-debug.apk size 179,467,282 bytes
+sha256 39c6447ac609b77d5229a29e396664b62afcb2e14ef9b0178656c22646b17196
+```
+No lint issue is located in `LibraryBrowseModel.kt`, `SeriesModel.kt`, `LibraryScreen.kt`,
+`LibraryHubScreen.kt` or the new tests.
+
+### Benchmark
+Existing 5k-cue harness, local run:
+`build=30.07ms warmup=100 samples=200 median=0.247ms p95=0.498ms max=0.604ms`.
+Target is 16 ms; recorded, not asserted.
+
+### Device QA
+Still **not performed** (no emulator/device). The series tab, expandable rows, ambiguous notice and
+real-device typing latency are compile/logic verified only.
