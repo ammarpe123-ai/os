@@ -11,16 +11,28 @@ import com.path.player.subtitles.WebVttWriter
 /**
  * Result of a manual file translation.
  *
- * [untranslatedCues] counts the cues whose translation was rejected. Their source line is
- * kept in [text] so the timeline and every other cue survive; the caller must tell the user.
+ * [untranslatedCues] counts the cues whose translation was rejected. [rejectedCues] keeps
+ * their real index, timing, source line and reason, so the workspace can show exactly what
+ * was not translated instead of a bare count. Their source line is kept in [text] so the
+ * timeline and every other cue survive; the caller must tell the user.
  */
+data class RejectedTranslationCue(
+    val index: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val sourceText: String,
+    val reason: TranslationRejectionReason?
+)
+
 data class SubtitleTranslationOutcome(
     val text: String,
     val untranslatedCues: Int,
     /** Source cues exactly as parsed, for bilingual composition. */
     val sourceCues: List<SubtitleCue> = emptyList(),
     /** Delivered cues (translated, or source text for rejected cues), timing unchanged. */
-    val translatedCues: List<SubtitleCue> = emptyList()
+    val translatedCues: List<SubtitleCue> = emptyList(),
+    /** Every rejected cue, in document order, with its untouched source line. */
+    val rejectedCues: List<RejectedTranslationCue> = emptyList()
 )
 
 /**
@@ -32,14 +44,16 @@ class SubtitleTranslationPipeline(
     maxCuesPerBatch: Int = SubtitleTranslationEngine.DEFAULT_MAX_CUES_PER_BATCH,
     maxCharactersPerBatch: Int = SubtitleTranslationEngine.DEFAULT_MAX_CHARACTERS_PER_BATCH,
     glossary: TranslationGlossary = TranslationGlossary.EMPTY,
-    cache: TranslationCache? = null
+    cache: TranslationCache? = null,
+    requestedContextWindowCues: Int? = null
 ) {
     private val engine = SubtitleTranslationEngine(
         provider,
         maxCuesPerBatch,
         maxCharactersPerBatch,
         glossary,
-        cache
+        cache,
+        requestedContextWindowCues
     )
 
     suspend fun translate(
@@ -66,6 +80,19 @@ class SubtitleTranslationPipeline(
         require(untranslated < document.cues.size) {
             "ترجمهٔ $untranslated دیالوگ معتبر نبود؛ فایل خروجی ساخته نشد. دوباره تلاش کن."
         }
+        val rejectedCues = translated.mapIndexedNotNull { index, cue ->
+            if (!cue.untranslated) {
+                null
+            } else {
+                RejectedTranslationCue(
+                    index = index,
+                    startMs = cue.startMs,
+                    endMs = cue.endMs,
+                    sourceText = document.cues[index].text,
+                    reason = cue.rejectionReason
+                )
+            }
+        }
         val translatedDocument = document.copy(
             cues = document.cues.mapIndexed { index, cue ->
                 val result = translated[index]
@@ -86,7 +113,8 @@ class SubtitleTranslationPipeline(
             text = text,
             untranslatedCues = untranslated,
             sourceCues = document.cues,
-            translatedCues = translatedDocument.cues
+            translatedCues = translatedDocument.cues,
+            rejectedCues = rejectedCues
         )
     }
 }

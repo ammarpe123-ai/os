@@ -13,15 +13,32 @@ interface SubtitleProvider {
 
 data class TranslationRequest(val sourceLanguageTag: String, val targetLanguageTag: String, val cues: List<SubtitleCue>)
 /**
+ * Why a cue was returned untranslated. Kept as a small enum so UI text is never derived
+ * from a provider's free-form message.
+ */
+enum class TranslationRejectionReason {
+    /** The provider threw or aborted while translating this cue. */
+    PROVIDER_FAILED,
+
+    /** The provider returned text that failed the offline quality guard. */
+    QUALITY_GUARD,
+
+    /** A required glossary term was missing from the translated line. */
+    GLOSSARY_TERM_MISSING
+}
+
+/**
  * One translated cue. [untranslated] marks a cue the provider could not translate and
  * returned with its source text, so callers can decide between repairing or rejecting it
- * instead of silently attaching untranslated lines.
+ * instead of silently attaching untranslated lines. [rejectionReason] is null for an
+ * ordinary translated cue.
  */
 data class TranslatedCue(
     val startMs: Long,
     val endMs: Long,
     val text: String,
-    val untranslated: Boolean = false
+    val untranslated: Boolean = false,
+    val rejectionReason: TranslationRejectionReason? = null
 )
 
 interface SubtitleTranslationProvider {

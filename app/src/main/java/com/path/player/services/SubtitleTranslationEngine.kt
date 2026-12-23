@@ -20,7 +20,9 @@ class SubtitleTranslationEngine(
     private val maxCuesPerBatch: Int = DEFAULT_MAX_CUES_PER_BATCH,
     private val maxCharactersPerBatch: Int = DEFAULT_MAX_CHARACTERS_PER_BATCH,
     private val glossary: TranslationGlossary = TranslationGlossary.EMPTY,
-    private val cache: TranslationCache? = null
+    private val cache: TranslationCache? = null,
+    /** Requested adjacent-cue window; clamped to the provider's real capability. */
+    private val requestedContextWindowCues: Int? = null
 ) {
     init {
         require(maxCuesPerBatch in 1..100)
@@ -44,7 +46,7 @@ class SubtitleTranslationEngine(
 
         val pairGlossary = glossary.forPair(source, target)
         val glossaryVersion = TranslationCache.glossaryVersion(pairGlossary.entries)
-        val contextWindow = provider.capabilities.contextWindowCues.coerceIn(1, MAX_CONTEXT_CUES)
+        val contextWindow = TranslationContextPolicy.resolve(requestedContextWindowCues, provider.capabilities)
         val output = ArrayList<TranslatedCue>(cues.size)
         var start = 0
         while (start < cues.size) {
@@ -219,7 +221,8 @@ class SubtitleTranslationEngine(
                     startMs = translated.startMs,
                     endMs = translated.endMs,
                     text = source.text,
-                    untranslated = true
+                    untranslated = true,
+                    rejectionReason = TranslationRejectionReason.GLOSSARY_TERM_MISSING
                 )
         }
     }

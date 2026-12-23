@@ -150,6 +150,43 @@ Work:
 6. Acceptance: no subtitle timing change without an explicit user action; every rejected cue is
    visible with its source line.
 
+### Phase 3 completion (2026-12-23)
+
+Implemented on `development/os-6.0-media-intelligence-20261223`.
+
+- `ui/studio/SubtitleWorkspaceScreen.kt` is one screen with four sections: **منبع** (`SOURCE`),
+  **ترجمه** (`TRANSLATION`), **کیفیت** (`QUALITY`), **خروجی** (`EXPORT`). It embeds the existing
+  surfaces rather than forking them: `SubtitleStudioScreen` (source), `OsSubtitleTranslationPanel`
+  (translation), `SubtitleQualityScreen` (quality) and the shared `SubtitleExportPanel` (export).
+- `ui/studio/SubtitleExportPanel.kt` was extracted from `SubtitleStudioScreen` so both the editor and
+  the workspace use one export/attach implementation. SRT/VTT serialization still goes through
+  `SubtitleStudioEditor`; bilingual output still goes through `BilingualSubtitleComposer` inside
+  `OsSubtitleTranslationPanel`.
+- `services/TranslationContextPolicy.kt` resolves the requested adjacent-cue window against the
+  provider's real `contextWindowCues`. ML Kit and the OS server both report `1`; the UI shows the
+  single-cue explanation and never a multi-cue option for them. A future provider that reports
+  `2` or `3` gets the corresponding selectable windows, clamped to
+  `SubtitleTranslationEngine.MAX_CONTEXT_CUES = 3`.
+- `subtitles/SubtitleRepairRevisions.kt` records a dedupe/overlap repair through the existing
+  `SubtitleAttachmentStore`. The previous attachment file becomes a revision and undo restores that
+  exact file. A revision is created only when the attachment has no timing offset and its parsed
+  cues exactly match the edited transcript. A timing-shifted or different attachment is never
+  overwritten; a repair with no attachment still updates the transcript but is not undoable, and
+  the UI says so.
+- Rejected cues are no longer a bare count. `SubtitleTranslationOutcome.rejectedCues` carries the
+  real index, timing, source line and `TranslationRejectionReason`; the panel lists up to five rows
+  and says how many more were kept with their source line.
+- `ui/os6/SubtitleWorkspaceModel.kt` is the pure workspace state: source kind, section enablement,
+  status text, revision eligibility, repair labels and the honest "no undo without an attached
+  revision" notice.
+
+Tests added: `TranslationContextPolicyTest` (6), `TranslationContextWindowEngineTest` (5),
+`SubtitleTranslationPipelineRejectedCueTest` (2), `SubtitleRepairRevisionsTest` (6),
+`SubtitleWorkspaceModelTest` (11).
+
+No neural model is integrated or downloaded in this phase. ML Kit remains cue-by-cue. Device QA is
+still pending; see `docs/OS6.0-PHASE3-SUBTITLE-WORKSPACE-REPORT.md`.
+
 ---
 
 ## Phase 4 — Media AI that is real

@@ -27,7 +27,6 @@ import androidx.compose.material.icons.automirrored.outlined.CallMerge
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -94,7 +93,10 @@ internal fun SubtitleStudioScreen(
     onChanged: () -> Unit,
     onJumpTo: (LibraryVideo, Long) -> Unit,
     onAttachSubtitle: suspend (mediaUri: String, fileName: String, bytes: ByteArray) -> Result<Unit>,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Inside the workspace the parent owns the header and the export tab. */
+    embedded: Boolean = false,
+    showExportCard: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,7 +122,6 @@ internal fun SubtitleStudioScreen(
     var query by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var pendingExport by remember { mutableStateOf<String?>(null) }
     var evaluationReport by remember { mutableStateOf<PersianEvaluationReport?>(null) }
     var evaluationName by remember { mutableStateOf<String?>(null) }
     var evaluationError by remember { mutableStateOf<String?>(null) }
@@ -204,35 +205,6 @@ internal fun SubtitleStudioScreen(
         }
     }
 
-    val srtExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
-        val content = pendingExport
-        pendingExport = null
-        if (uri != null && content != null) {
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { writeTextToUri(context, uri, content) }
-                    notice = "فایل SRT ذخیره شد."
-                } catch (failure: Exception) {
-                    error = failure.message ?: "ذخیرهٔ SRT ناموفق بود."
-                }
-            }
-        }
-    }
-    val vttExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/vtt")) { uri ->
-        val content = pendingExport
-        pendingExport = null
-        if (uri != null && content != null) {
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { writeTextToUri(context, uri, content) }
-                    notice = "فایل VTT ذخیره شد."
-                } catch (failure: Exception) {
-                    error = failure.message ?: "ذخیرهٔ VTT ناموفق بود."
-                }
-            }
-        }
-    }
-
     val evaluationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         evaluationError = null
@@ -281,7 +253,9 @@ internal fun SubtitleStudioScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("استودیوی زیرنویس", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+        if (!embedded) {
+            item { StudioSubHeader("استودیوی زیرنویس", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+        }
         currentTranscript?.let { transcript ->
             if (transcript.providerId != null || transcript.hasRawText || transcript.lowConfidenceCueCount > 0) {
                 item {
@@ -843,67 +817,15 @@ internal fun SubtitleStudioScreen(
                     }
                 }
             }
-            item {
-                StudioCard {
-                    Text("خروجی و اتصال", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                runCatching { SubtitleStudioEditor.exportSrt(cues) }
-                                    .onSuccess {
-                                        pendingExport = it
-                                        srtExportLauncher.launch("os-subtitle.srt")
-                                    }
-                                    .onFailure { error = it.message }
-                            },
-                            enabled = validation.isValid && cues.isNotEmpty(),
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
-                        ) { Text("ذخیره SRT") }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching { SubtitleStudioEditor.exportVtt(cues) }
-                                    .onSuccess {
-                                        pendingExport = it
-                                        vttExportLauncher.launch("os-subtitle.vtt")
-                                    }
-                                    .onFailure { error = it.message }
-                            },
-                            enabled = validation.isValid && cues.isNotEmpty(),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("ذخیره VTT") }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            runCatching { SubtitleStudioEditor.exportSrt(cues) }
-                                .onSuccess { text ->
-                                    scope.launch {
-                                        onAttachSubtitle(
-                                            selectedVideo.uri,
-                                            "os-studio-subtitle.srt",
-                                            text.toByteArray(Charsets.UTF_8)
-                                        ).onSuccess {
-                                            notice = "زیرنویس برای همین ویدیو ذخیره شد و هنگام پخش خودکار نمایش داده می‌شود."
-                                        }.onFailure {
-                                            error = it.message ?: "ذخیرهٔ زیرنویس ناموفق بود."
-                                        }
-                                    }
-                                }
-                                .onFailure { error = it.message }
-                        },
-                        enabled = validation.isValid && cues.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = OsPalette.accent)
-                        Spacer(Modifier.width(6.dp))
-                        Text("ذخیره و اتصال به همین ویدیو", color = OsPalette.textPrimary)
-                    }
-                    Text(
-                        "ویرایش‌های بالا فقط متن ذخیره‌شده در استودیو را تغییر می‌دهند و روی پخش جاری اثر ندارند. " +
-                            "با «ذخیره و اتصال»، فایل در حافظهٔ خصوصی برنامه ذخیره و به همین هویت رسانه (URI) گره می‌خورد؛ " +
-                            "پس از بازکردن دوبارهٔ برنامه هم خودکار پیدا می‌شود. فایل اصلی رسانه تغییر نمی‌کند.",
-                        color = OsPalette.textMuted,
-                        style = MaterialTheme.typography.bodySmall
+            if (showExportCard) {
+                item {
+                    SubtitleExportPanel(
+                        video = selectedVideo,
+                        cues = cues,
+                        canExport = validation.isValid && cues.isNotEmpty(),
+                        onAttachSubtitle = onAttachSubtitle,
+                        onNotice = { notice = it },
+                        onError = { error = it }
                     )
                 }
             }

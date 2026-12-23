@@ -189,10 +189,11 @@ internal fun StudioScreen(
                 onOpenSubtitles = { page = StudioPage.SUBTITLES },
                 onBack = { page = StudioPage.HOME }
             )
-            StudioPage.SUBTITLES -> SubtitleStudioScreen(
+            StudioPage.SUBTITLES -> SubtitleWorkspaceScreen(
                 videos = selectableVideos,
                 selectedVideo = selectedVideo,
                 onSelectVideo = { selectedUri = it.uri },
+                transcripts = transcripts,
                 store = store,
                 onChanged = { dataVersion++ },
                 onJumpTo = actions.onJumpTo,
@@ -273,13 +274,17 @@ internal fun StudioScreen(
                 onJumpTo = actions.onJumpTo,
                 onBack = { page = StudioPage.HOME }
             )
-            StudioPage.QUALITY -> SubtitleQualityScreen(
+            StudioPage.QUALITY -> SubtitleWorkspaceScreen(
                 videos = selectableVideos,
+                selectedVideo = selectedVideo,
+                onSelectVideo = { selectedUri = it.uri },
                 transcripts = transcripts,
                 store = store,
                 onChanged = { dataVersion++ },
                 onJumpTo = actions.onJumpTo,
-                onBack = { page = StudioPage.HOME }
+                onAttachSubtitle = actions.onAttachSubtitle,
+                onBack = { page = StudioPage.HOME },
+                initialTab = com.path.player.ui.os6.SubtitleWorkspaceTab.QUALITY
             )
             StudioPage.EXPORT -> MediaExportScreen(
                 videos = selectableVideos,

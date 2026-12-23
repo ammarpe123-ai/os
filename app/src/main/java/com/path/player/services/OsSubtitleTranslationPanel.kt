@@ -49,8 +49,21 @@ private data class TranslatedFile(
     val name: String,
     val bytes: ByteArray,
     val untranslatedCues: Int,
-    val bilingual: Boolean
-)
+    val bilingual: Boolean,
+    val rejectedCues: List<RejectedTranslationCue>
+) {
+    fun rejectedCueRows(limit: Int = 5): List<String> = rejectedCues.take(limit).map { cue ->
+        val reason = when (cue.reason) {
+            TranslationRejectionReason.PROVIDER_FAILED -> "موتور ترجمه این دیالوگ را ترجمه نکرد"
+            TranslationRejectionReason.QUALITY_GUARD -> "خروجی از بررسی کیفیت عبور نکرد"
+            TranslationRejectionReason.GLOSSARY_TERM_MISSING -> "واژهٔ واژه‌نامه در ترجمه رعایت نشد"
+            null -> "ترجمهٔ معتبری برای این دیالوگ برنگشت"
+        }
+        "${cue.index + 1}. «${cue.sourceText}» — $reason"
+    }
+
+    val hiddenRejectedCount: Int get() = (rejectedCues.size - 5).coerceAtLeast(0)
+}
 
 @Composable
 fun OsSubtitleTranslationPanel(
@@ -76,7 +89,12 @@ fun OsSubtitleTranslationPanel(
     var modelReady by remember(modelKey) { mutableStateOf(preferences.getBoolean(modelKey, false)) }
     val cache = remember { TranslationCache() }
     val scope = rememberCoroutineScope()
-    val capabilities = if (useOnDevice) MlKitTranslationProvider.CAPABILITIES else null
+    val capabilities = if (useOnDevice) MlKitTranslationProvider.CAPABILITIES else OsTranslationProvider.CAPABILITIES
+    val supportedContext = remember(capabilities) {
+        TranslationContextPolicy.supportedWindowSizes(capabilities)
+    }
+    var requestedContext by remember(useOnDevice) { mutableStateOf(capabilities.contextWindowCues) }
+    val effectiveContext = TranslationContextPolicy.resolve(requestedContext, capabilities)
 
     OsSpatialSurface(
         modifier = Modifier.fillMaxWidth(),
@@ -103,14 +121,39 @@ fun OsSubtitleTranslationPanel(
                 color = OsPalette.textMuted,
                 fontSize = 10.sp
             )
-            capabilities?.let { caps ->
+            capabilities.let { caps ->
                 Text(
                     "موتور: ${caps.displayName} • " +
                         (if (caps.worksOffline) "پس از دانلود آفلاین" else "نیازمند شبکه") +
-                        " • پنجرهٔ زمینه: ${caps.contextWindowCues} دیالوگ",
+                        " • پنجرهٔ زمینه: ${effectiveContext} دیالوگ",
                     color = OsPalette.textSecondary,
                     fontSize = 10.sp
                 )
+                if (TranslationContextPolicy.supportsContext(caps)) {
+                    Text(
+                        "این موتور می‌تواند چند دیالوگ مجاور را یک‌جا ببیند. تقسیم ترجمه به همان دیالوگ‌ها " +
+                            "فقط وقتی انجام می‌شود که هر بخش بررسی کیفیت را رد نکند؛ زمان‌بندی تغییر نمی‌کند.",
+                        color = OsPalette.textMuted,
+                        fontSize = 9.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        supportedContext.forEach { size ->
+                            OutlinedButton(onClick = { requestedContext = size; translated = null }) {
+                                Text(
+                                    if (effectiveContext == size) "✓ $size دیالوگ" else "$size دیالوگ",
+                                    color = OsPalette.textPrimary,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        "این موتور زمینهٔ چنددیالوگی ندارد؛ متن هر دیالوگ جدا ترجمه می‌شود و زمان‌بندی دست‌نخورده می‌ماند.",
+                        color = OsPalette.textMuted,
+                        fontSize = 9.sp
+                    )
+                }
                 Text(caps.notes, color = OsPalette.textMuted, fontSize = 9.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -268,7 +311,8 @@ fun OsSubtitleTranslationPanel(
                                     val pipeline = SubtitleTranslationPipeline(
                                         provider,
                                         glossary = TranslationGlossaryStore.create(context).load(),
-                                        cache = cache
+                                        cache = cache,
+                                        requestedContextWindowCues = effectiveContext
                                     )
                                     val outcome = pipeline.translate(sourceText, format, source, target) { done, total ->
                                         progress = done to total
@@ -301,7 +345,8 @@ fun OsSubtitleTranslationPanel(
                                         name = "${stem}-$marker.$suffix",
                                         bytes = outputText.toByteArray(Charsets.UTF_8),
                                         untranslatedCues = outcome.untranslatedCues,
-                                        bilingual = bilingual
+                                        bilingual = bilingual,
+                                        rejectedCues = outcome.rejectedCues
                                     )
                                 } finally {
                                     (provider as? java.io.Closeable)?.close()
@@ -333,7 +378,11 @@ fun OsSubtitleTranslationPanel(
                     " • $done از $total دیالوگ"
                 }.orEmpty()
                 Text(
-                    "دیالوگ‌ها با زمینهٔ محدود و حفظ زمان‌بندی ترجمه می‌شوند$progressText",
+                    if (effectiveContext > 1) {
+                        "دیالوگ‌ها با پنجرهٔ $effectiveContext دیالوگی و حفظ زمان‌بندی ترجمه می‌شوند$progressText"
+                    } else {
+                        "دیالوگ‌ها یکی‌یکی و با حفظ زمان‌بندی ترجمه می‌شوند$progressText"
+                    },
                     color = OsPalette.textMuted,
                     fontSize = 10.sp
                 )
@@ -351,6 +400,16 @@ fun OsSubtitleTranslationPanel(
                         color = OsPalette.warning,
                         fontSize = 11.sp
                     )
+                    result.rejectedCueRows().forEach { row ->
+                        Text(row, color = OsPalette.textSecondary, fontSize = 10.sp)
+                    }
+                    if (result.hiddenRejectedCount > 0) {
+                        Text(
+                            "و ${result.hiddenRejectedCount} دیالوگ دیگر با همین وضعیت؛ متن اصلی همه‌شان در فایل خروجی حفظ شده است.",
+                            color = OsPalette.textMuted,
+                            fontSize = 9.sp
+                        )
+                    }
                 }
                 if (result.bilingual) {
                     Text(

@@ -376,3 +376,39 @@ Target is 16 ms; recorded, not asserted.
 ### Device QA
 Still **not performed** (no emulator/device). The series tab, expandable rows, ambiguous notice and
 real-device typing latency are compile/logic verified only.
+
+## Phase 3 addendum — subtitle workspace (2026-12-23)
+
+Branch `development/os-6.0-media-intelligence-20261223`, base `9a3024b9b4636cc6b02ca34b6e4f61c24f096d67`.
+
+### Commands and results
+
+```
+./gradlew --no-daemon :app:compileDebugKotlin
+→ BUILD SUCCESSFUL
+
+./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin :app:assembleDebug
+→ BUILD SUCCESSFUL in 2m 54s
+```
+
+- `:app:testDebugUnitTest`: **199 test classes, 1,438 tests, 0 failures, 0 errors, 0 skipped**.
+  New classes: `TranslationContextPolicyTest` (6), `TranslationContextWindowEngineTest` (5),
+  `SubtitleTranslationPipelineRejectedCueTest` (2), `SubtitleRepairRevisionsTest` (6),
+  `SubtitleWorkspaceModelTest` (11). The previous 194 classes / 1,408 tests still pass.
+- `:app:lintDebug`: **0 errors**, 94 warnings, 15 hints. No error is located in the new workspace,
+  export, revision or context-policy files.
+- `:app:compileDebugAndroidTestKotlin`: BUILD SUCCESSFUL. This **compiles** the instrumentation
+  sources; no instrumentation test was executed (there is no emulator or device here).
+- `:app:assembleDebug`: BUILD SUCCESSFUL. APK `app/build/outputs/apk/debug/app-debug.apk`,
+  180,339,354 bytes, SHA-256
+  `f9983a408bfa1331a89a79b148d9d59b51a19bdf99f32111e9220231f9998b7f`, debug-signed.
+
+### What is and is not proven
+
+- Proven at JVM/compile level: provider capability clamping, adjacent-cue grouping and
+  reassembly bounds, source-line preservation for rejected cues, the attachment revision
+  round-trip, and the workspace state model.
+- Not proven here: Compose rendering, RTL layout, file-picker flows, persistence on a real device,
+  and the actual ML Kit download/translation path. Device QA is **not performed**.
+- ML Kit and the OS server both still report `contextWindowCues = 1`; no neural translation model
+  is integrated or downloaded in this phase.

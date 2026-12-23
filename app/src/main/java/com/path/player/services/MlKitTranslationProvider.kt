@@ -88,13 +88,25 @@ class MlKitTranslationProvider(
             throw cancelled
         } catch (_: Exception) {
             // A cue-level failure stays local; the caller repairs this cue only.
-            return TranslatedCue(cue.startMs, cue.endMs, cue.text, untranslated = true)
+            return TranslatedCue(
+                cue.startMs,
+                cue.endMs,
+                cue.text,
+                untranslated = true,
+                rejectionReason = TranslationRejectionReason.PROVIDER_FAILED
+            )
         }
         val joined = translated.joinToString(" ").trim()
         // One unusable cue is marked, not thrown: the caller repairs it with the source line
         // and a warning instead of discarding every other translated cue.
         if (qualityIssue(cue, joined, targetTag) != null || joined.isBlank()) {
-            return TranslatedCue(cue.startMs, cue.endMs, cue.text, untranslated = true)
+            return TranslatedCue(
+                cue.startMs,
+                cue.endMs,
+                cue.text,
+                untranslated = true,
+                rejectionReason = TranslationRejectionReason.QUALITY_GUARD
+            )
         }
         return TranslatedCue(cue.startMs, cue.endMs, joined)
     }

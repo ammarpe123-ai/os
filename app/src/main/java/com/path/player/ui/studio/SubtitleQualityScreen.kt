@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,8 @@ import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
 import com.path.player.subtitles.GlossaryEntry
 import com.path.player.subtitles.SpeakerTurnSegmentation
+import com.path.player.subtitles.SubtitleAttachmentStore
+import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleIssue
 import com.path.player.subtitles.SubtitleIssueKind
 import com.path.player.subtitles.SubtitleIssueSeverity
@@ -49,8 +52,13 @@ import com.path.player.subtitles.SubtitleMerger
 import com.path.player.subtitles.SubtitleQuality
 import com.path.player.subtitles.SubtitleQualityFixer
 import com.path.player.subtitles.SubtitleQualityReport
+import com.path.player.subtitles.SubtitleRepairRevisions
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
+import com.path.player.ui.os6.SubtitleRepairKind
+import com.path.player.ui.os6.SubtitleRepairState
+import com.path.player.ui.os6.SubtitleWorkspaceModel
+import com.path.player.ui.os6.SubtitleWorkspaceSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,18 +76,31 @@ internal fun SubtitleQualityScreen(
     store: StudioStore,
     onChanged: () -> Unit,
     onJumpTo: (LibraryVideo, Long) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Inside the workspace the parent owns the header. */
+    embedded: Boolean = false,
+    initialSelectedUri: String? = null,
+    /** When provided, safe repairs are recorded in the real attachment revision store. */
+    revisionStore: SubtitleAttachmentStore? = null,
+    onRevisionChanged: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val videoByUri = remember(videos) { videos.associateBy { it.uri } }
-    var selectedUri by remember { mutableStateOf(transcripts.keys.firstOrNull().orEmpty()) }
+    var selectedUri by remember(initialSelectedUri) {
+        mutableStateOf(
+            initialSelectedUri?.takeIf { transcripts.containsKey(it) }
+                ?: transcripts.keys.firstOrNull().orEmpty()
+        )
+    }
     var severityFilter by remember { mutableStateOf<SubtitleIssueSeverity?>(null) }
     var mergeOffsetDraft by remember { mutableStateOf("0") }
     var mergeError by remember { mutableStateOf<String?>(null) }
     var mergeNotice by remember { mutableStateOf<String?>(null) }
     var fixNotice by remember { mutableStateOf<String?>(null) }
     var fixError by remember { mutableStateOf<String?>(null) }
+    var revisionVersion by remember { mutableIntStateOf(0) }
+    var repairState by remember(selectedUri) { mutableStateOf<SubtitleRepairState?>(null) }
 
     val transcript = transcripts[selectedUri]
     val cues = remember(transcript) { transcript?.toSubtitleCues().orEmpty() }
@@ -87,6 +108,59 @@ internal fun SubtitleQualityScreen(
     val glossary = remember(cues) { com.path.player.subtitles.SubtitleGlossary.build(cues) }
     val turns = remember(cues) { SpeakerTurnSegmentation.segment(cues) }
     val video = videoByUri[selectedUri]
+    val attached = remember(selectedUri, revisionVersion, revisionStore) {
+        revisionStore?.let { selectedUri.takeIf(String::isNotBlank)?.let(it::load) }
+    }
+    val revisionCount = remember(selectedUri, revisionVersion, revisionStore) {
+        revisionStore?.versions(selectedUri)?.size ?: 0
+    }
+    val revisionSnapshot = SubtitleWorkspaceSnapshot(
+        mediaUri = transcript?.mediaUri,
+        cueCount = cues.size,
+        transcriptAvailable = transcript != null,
+        attachedFileName = attached?.displayName,
+        attachmentTimingShifted = (attached?.appliedOffsetMs ?: 0) != 0,
+        revisionCount = revisionCount,
+        repair = repairState
+    )
+    val revisionNotice = if (revisionStore != null) SubtitleWorkspaceModel.revisionNotice(revisionSnapshot) else null
+
+    fun transcriptWith(target: VideoTranscript, updatedCues: List<SubtitleCue>): VideoTranscript = VideoTranscript(
+        mediaUri = target.mediaUri,
+        languageTag = target.languageTag,
+        cues = TranscriptProvenance.merge(target.cues, updatedCues),
+        source = target.source,
+        updatedAtMs = System.currentTimeMillis(),
+        providerId = target.providerId,
+        modelId = target.modelId,
+        translatedFrom = target.translatedFrom,
+        translationProviderId = target.translationProviderId,
+        sourceLanguageTag = target.sourceLanguageTag,
+        detectionEvidence = target.detectionEvidence
+    )
+
+    suspend fun recordRepair(
+        target: VideoTranscript,
+        currentCues: List<SubtitleCue>,
+        repairedCues: List<SubtitleCue>,
+        kind: SubtitleRepairKind
+    ): SubtitleRepairState? {
+        val revision = revisionStore?.takeIf { revisionSnapshot.canRecordRevision }?.let { storeForRevision ->
+            withContext(Dispatchers.IO) {
+                SubtitleRepairRevisions.commit(storeForRevision, target.mediaUri, currentCues, repairedCues)
+            }
+        }
+        if (revision == null) return null
+        revisionVersion++
+        onRevisionChanged()
+        return SubtitleRepairState(kind = kind, undone = false, versionId = revision.id)
+    }
+
+    fun repairNotice(state: SubtitleRepairState?, base: String): String = when {
+        state != null -> "$base نسخهٔ قبلی برای واگرد ثبت شد."
+        revisionStore == null -> base
+        else -> "$base نسخه‌ای برای واگرد ثبت نشد."
+    }
 
     fun jumpTo(timeMs: Long) {
         video?.let { onJumpTo(it, timeMs) }
@@ -157,12 +231,14 @@ internal fun SubtitleQualityScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            StudioSubHeader(
-                title = "کیفیت زیرنویس و واژه‌نامه",
-                subtitle = "سنجش خوانایی، واژه‌های پرتکرار و نوبت گفتار از متن موجود",
-                onBack = onBack
-            )
+        if (!embedded) {
+            item {
+                StudioSubHeader(
+                    title = "کیفیت زیرنویس و واژه‌نامه",
+                    subtitle = "سنجش خوانایی، واژه‌های پرتکرار و نوبت گفتار از متن موجود",
+                    onBack = onBack
+                )
+            }
         }
         if (transcripts.isEmpty()) {
             item { StudioEmpty("برای تحلیل، ابتدا یک زیرنویس یا رونویسی ذخیره کن.") }
@@ -222,11 +298,15 @@ internal fun SubtitleQualityScreen(
                 item {
                     StudioCard {
                         Text(
-                            "این دو اصلاح فقط زمان‌بندی و ردیف‌های کاملاً یکسان را تغییر می‌دهند و هیچ متنی را بازنویسی نمی‌کنند. " +
+                            "این دو اصلاح متن را بازنویسی نمی‌کنند: «حذف تکراری» فقط ردیف‌های کاملاً یکسان را برمی‌دارد و " +
+                                "«رفع هم‌پوشانی» تنها زمانی جابه‌جا می‌کند که کاربر همین دکمه را بزند. " +
                                 "تغییرات بلافاصله در همان متن ذخیره می‌شوند.",
                             color = OsPalette.textSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        revisionNotice?.let { message ->
+                            Text(message, color = OsPalette.textMuted, style = MaterialTheme.typography.labelSmall)
+                        }
                         OutlinedButton(
                             onClick = {
                                 val target = transcript
@@ -234,22 +314,22 @@ internal fun SubtitleQualityScreen(
                                 fixNotice = null
                                 scope.launch {
                                     try {
-                                        val fixed = SubtitleQualityFixer.removeDuplicateCues(target.toSubtitleCues())
-                                        val updated = VideoTranscript(
-                                            mediaUri = target.mediaUri,
-                                            languageTag = target.languageTag,
-                                            cues = TranscriptProvenance.merge(target.cues, fixed.cues),
-                                            source = target.source,
-                                            updatedAtMs = System.currentTimeMillis(),
-                                            providerId = target.providerId,
-                                            modelId = target.modelId,
-                                            translatedFrom = target.translatedFrom,
-                                            translationProviderId = target.translationProviderId,
-                                            sourceLanguageTag = target.sourceLanguageTag,
-                                            detectionEvidence = target.detectionEvidence
+                                        val currentCues = target.toSubtitleCues()
+                                        val fixed = SubtitleQualityFixer.removeDuplicateCues(currentCues)
+                                        withContext(Dispatchers.IO) {
+                                            store.saveTranscript(transcriptWith(target, fixed.cues))
+                                        }
+                                        val state = recordRepair(
+                                            target,
+                                            currentCues,
+                                            fixed.cues,
+                                            SubtitleRepairKind.DEDUPLICATE
                                         )
-                                        withContext(Dispatchers.IO) { store.saveTranscript(updated) }
-                                        fixNotice = "تعداد ${OsNumbers.count(fixed.removed)} ردیف تکراری حذف شد."
+                                        repairState = state
+                                        fixNotice = repairNotice(
+                                            state,
+                                            "تعداد ${OsNumbers.count(fixed.removed)} ردیف تکراری حذف شد."
+                                        )
                                         onChanged()
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
@@ -270,39 +350,91 @@ internal fun SubtitleQualityScreen(
                                 fixNotice = null
                                 scope.launch {
                                     try {
-                                        val fixed = SubtitleQualityFixer.resolveOverlaps(target.toSubtitleCues())
-                                        val updated = VideoTranscript(
-                                            mediaUri = target.mediaUri,
-                                            languageTag = target.languageTag,
-                                            cues = TranscriptProvenance.merge(target.cues, fixed.cues),
-                                            source = target.source,
-                                            updatedAtMs = System.currentTimeMillis(),
-                                            providerId = target.providerId,
-                                            modelId = target.modelId,
-                                            translatedFrom = target.translatedFrom,
-                                            translationProviderId = target.translationProviderId,
-                                            sourceLanguageTag = target.sourceLanguageTag,
-                                            detectionEvidence = target.detectionEvidence
+                                        val currentCues = target.toSubtitleCues()
+                                        val fixed = SubtitleQualityFixer.resolveOverlaps(currentCues)
+                                        withContext(Dispatchers.IO) {
+                                            store.saveTranscript(transcriptWith(target, fixed.cues))
+                                        }
+                                        val state = recordRepair(
+                                            target,
+                                            currentCues,
+                                            fixed.cues,
+                                            SubtitleRepairKind.RESOLVE_OVERLAPS
                                         )
-                                        withContext(Dispatchers.IO) { store.saveTranscript(updated) }
-                                        fixNotice = "تعداد ${OsNumbers.count(fixed.resolved)} همپوشانی اصلاح شد" +
+                                        repairState = state
+                                        val base = "تعداد ${OsNumbers.count(fixed.resolved)} هم‌پوشانی اصلاح شد" +
                                             if (fixed.unresolved > 0) {
                                                 "؛ ${OsNumbers.count(fixed.unresolved)} مورد نیازمند تصمیم دستی است."
                                             } else {
                                                 "."
                                             }
+                                        fixNotice = repairNotice(state, base)
                                         onChanged()
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (failure: Exception) {
-                                        fixError = failure.message ?: "اصلاح همپوشانی ناموفق بود."
+                                        fixError = failure.message ?: "اصلاح هم‌پوشانی ناموفق بود."
                                     }
                                 }
                             },
                             enabled = report.count(SubtitleIssueKind.OVERLAP) > 0,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("اصلاح همپوشانی‌ها (${OsNumbers.count(report.count(SubtitleIssueKind.OVERLAP))})")
+                            Text("اصلاح هم‌پوشانی‌ها (${OsNumbers.count(report.count(SubtitleIssueKind.OVERLAP))})")
+                        }
+                        val lastRepair = repairState
+                        if (lastRepair != null && revisionStore != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    val target = transcript
+                                    fixError = null
+                                    fixNotice = null
+                                    scope.launch {
+                                        try {
+                                            val restored = withContext(Dispatchers.IO) {
+                                                SubtitleRepairRevisions.restoreLatest(revisionStore, target.mediaUri)
+                                            }
+                                            if (restored == null) {
+                                                fixError = "نسخهٔ قبلی برای واگرد پیدا نشد."
+                                            } else {
+                                                withContext(Dispatchers.IO) {
+                                                    store.saveTranscript(transcriptWith(target, restored.cues))
+                                                }
+                                                val undone = !lastRepair.undone
+                                                repairState = lastRepair.copy(
+                                                    undone = undone,
+                                                    versionId = restored.replacedByVersionId
+                                                )
+                                                revisionVersion++
+                                                fixNotice = if (undone) {
+                                                    "نسخهٔ قبلی دقیقاً بازیابی شد؛ متن و زمان‌بندی مطابق نسخهٔ پیش از اصلاح است."
+                                                } else {
+                                                    "اصلاح دوباره اعمال شد؛ متن و زمان‌بندی نسخهٔ اصلاح‌شده است."
+                                                }
+                                                onChanged()
+                                                onRevisionChanged()
+                                            }
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Exception) {
+                                            fixError = failure.message ?: "واگرد اصلاح ناموفق بود."
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(lastRepair.actionLabel)
+                            }
+                            Text(
+                                "${lastRepair.statusLabel} • ${lastRepair.kind.label}" +
+                                    if (lastRepair.kind.changesTiming) {
+                                        " (این اصلاح زمان‌بندی را تغییر می‌دهد و فقط با انتخاب تو اجرا شد)"
+                                    } else {
+                                        " (زمان‌بندی دیالوگ‌های باقی‌مانده تغییر نکرد)"
+                                    },
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                         fixError?.let { message ->
                             Text(message, color = OsPalette.error, style = MaterialTheme.typography.bodySmall)
