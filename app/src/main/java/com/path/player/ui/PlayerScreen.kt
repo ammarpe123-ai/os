@@ -96,7 +96,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import com.path.player.AudioStudioPanel
 import com.path.player.AudioStudioSettings
 import com.path.player.MediaPreflightPanel
 import com.path.player.OsGesturePlayerView
@@ -139,6 +138,10 @@ import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
 import com.path.player.ui.components.OsFilterChip
+import com.path.player.ui.components.Os6PillTone
+import com.path.player.ui.components.Os6StatusPill
+import com.path.player.ui.components.OsPrismMark
+import com.path.player.feature.player.AudioSurfaceModel
 
 private enum class PlayerSheetKind { NONE, TOOLS, PLAYBACK, SPEED, TRACKS, SUBTITLES, AUDIO, DETAILS, SLEEP, DIALOGUE }
 
@@ -167,6 +170,7 @@ internal fun PlayerScreen(
     onSubtitleOffsetChange: (Int) -> Unit,
     onSubtitleAppearance: (SubtitleAppearance) -> Unit,
     onAudioStudio: (AudioStudioSettings) -> Unit,
+    onVolume: (Float) -> Unit,
     onToggleFullscreen: () -> Unit,
     onToggleLock: () -> Unit,
     onResize: (Int) -> Unit,
@@ -271,6 +275,16 @@ internal fun PlayerScreen(
     val effectiveControlScale =
         if (ui.oneHandMode) OsPlayerControlScale.LARGE else ui.controlScale
     val quickControls = quickControlsFor(ui)
+    val playerStatuses = AuroraPlayerChromeModel.statuses(
+        hasSubtitle = ui.subtitleUri != null || ui.subtitleTracks.any { it.selected },
+        hasTranscript = ui.dialogueCues.isNotEmpty(),
+        queueSize = ui.queueSize,
+        audioRouteLabel = if (ui.audioRoute.hasExternal) {
+            AudioSurfaceModel.routeLabel(ui.audioRoute.primary)
+        } else {
+            null
+        }
+    )
 
     if (pipMode) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
@@ -309,6 +323,7 @@ internal fun PlayerScreen(
             onSubtitleOffsetChange = onSubtitleOffsetChange,
             onApplySubtitleOffset = onApplySubtitleOffset,
             onAudioStudio = onAudioStudio,
+            onVolume = onVolume,
             onSleepTimer = onSleepTimer,
             onRepeatMode = onRepeatMode,
             onShuffle = onShuffle
@@ -357,7 +372,13 @@ internal fun PlayerScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(OsPalette.background)) {
         val landscape = maxWidth > maxHeight
-        val videoHeight = if (landscape) maxHeight else maxWidth * 9f / 16f
+        // Audio-only media has no 16:9 frame to protect, so the stage gets a taller canvas
+        // while still leaving room for the info card and the bottom navigation area.
+        val videoHeight = when {
+            landscape -> maxHeight
+            ui.isAudioOnly -> (maxWidth * 0.92f).coerceAtMost(maxHeight * 0.62f)
+            else -> maxWidth * 9f / 16f
+        }
         // Portrait keeps its controls clear of the gesture bar. Landscape video stays
         // full-bleed; its overlays apply their own insets.
         val contentModifier =
@@ -382,6 +403,11 @@ internal fun PlayerScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                // Visual-only layer above the gesture host: it takes no pointer input, so
+                // tap-to-reveal and seek gestures still reach the Media3 view underneath.
+                if (ui.isAudioOnly) {
+                    AudioStage(ui = ui, modifier = Modifier.fillMaxSize())
+                }
                 if (ui.seekFeedback != null) {
                     Box(
                         modifier = Modifier.align(Alignment.Center)
@@ -495,7 +521,9 @@ internal fun PlayerScreen(
                             )
                         }
                     }
-                    if (!landscape) {
+                    // Audio-only media already shows title, source, clock and pills in AudioStage;
+                    // skipping the card here keeps the taller stage from squeezing the controls.
+                    if (!landscape && !ui.isAudioOnly) {
                         // Informational only: every tool lives in the single floating chevron,
                         // so this row cannot become a second, always-visible control surface.
                         Surface(
@@ -506,34 +534,53 @@ internal fun PlayerScreen(
                             shape = RoundedCornerShape(18.dp),
                             color = OsPalette.surface
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    OsPrismMark(size = 18.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            ui.displayName,
+                                            color = OsPalette.textPrimary,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            ui.sourceDescription,
+                                            color = OsPalette.textMuted,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Text(
-                                        ui.displayName,
-                                        color = OsPalette.textPrimary,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        ui.sourceDescription,
-                                        color = OsPalette.textMuted,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        OsBidiText.clockPair(
+                                            ui.playback.positionMs,
+                                            ui.playback.durationMs
+                                        ),
+                                        color = OsPalette.textSecondary,
+                                        style = MaterialTheme.typography.labelSmall
                                     )
                                 }
-                                Text(
-                                    OsBidiText.clockPair(
-                                        ui.playback.positionMs,
-                                        ui.playback.durationMs
-                                    ),
-                                    color = OsPalette.textSecondary,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
+                                if (playerStatuses.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        playerStatuses.forEach { status ->
+                                            Os6StatusPill(
+                                                text = status.label,
+                                                tone = Os6PillTone.ACCENT
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -584,6 +631,7 @@ private fun PlayerSheetHost(
     onSubtitleOffsetChange: (Int) -> Unit,
     onApplySubtitleOffset: () -> Unit,
     onAudioStudio: (AudioStudioSettings) -> Unit,
+    onVolume: (Float) -> Unit,
     onSleepTimer: (com.path.player.feature.player.SleepTimerOption?) -> Unit,
     onRepeatMode: (Int) -> Unit,
     onShuffle: (Boolean) -> Unit
@@ -822,13 +870,10 @@ private fun PlayerSheetHost(
             )
         }
         PlayerSheetKind.AUDIO -> PlayerSheet("صدا", { onSheetChange(PlayerSheetKind.NONE) }) {
-            AudioStudioPanel(
-                settings = ui.audioStudioSettings,
-                bands = ui.audioStudioBands,
-                equalizerAvailable = ui.equalizerAvailable,
-                bassBoostAvailable = ui.bassBoostAvailable,
-                loudnessAvailable = ui.loudnessAvailable,
-                onSettingsChange = onAudioStudio
+            AudioSurfacePanel(
+                ui = ui,
+                onVolume = onVolume,
+                onAudioStudio = onAudioStudio
             )
         }
         PlayerSheetKind.DETAILS -> PlayerSheet("جزئیات فنی", { onSheetChange(PlayerSheetKind.NONE) }) {
@@ -979,14 +1024,22 @@ private fun PlayerTopOverlay(
         IconButton(onClick = onBack, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "بازگشت", tint = Color.White)
         }
-        Text(
-            title,
-            color = Color.White,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-        )
+        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            Text(
+                title,
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "پخش · ${OsBidiText.isolateLtr("OS PRISM")}",
+                color = Color(0xB3FFFFFF),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         if (sleepTimerLabel != null) {
             Text(
                 "خواب",
@@ -1479,6 +1532,9 @@ private fun FullscreenPlayer(
             onSurfaceTap = onSurfaceTap,
             modifier = Modifier.fillMaxSize()
         )
+        if (ui.isAudioOnly) {
+            AudioStage(ui = ui, modifier = Modifier.fillMaxSize())
+        }
         if (ui.seekFeedback != null) {
             Box(
                 modifier = Modifier.align(Alignment.Center)

@@ -162,4 +162,40 @@ class AuroraPlayerChromeModelTest {
         assertTrue(noTracks.hint.contains("فارسی"))
         assertTrue(noTracks.hint.contains("مدل"))
     }
+
+    @Test
+    fun `status pills only appear for facts that are true`() {
+        assertTrue(AuroraPlayerChromeModel.statuses(false, false, 1).isEmpty())
+
+        val statuses = AuroraPlayerChromeModel.statuses(
+            hasSubtitle = true,
+            hasTranscript = true,
+            queueSize = 3,
+            audioRouteLabel = "هدفون سیمی"
+        )
+
+        assertEquals(
+            listOf(
+                AuroraPlayerStatusId.SUBTITLES,
+                AuroraPlayerStatusId.TRANSCRIPT,
+                AuroraPlayerStatusId.QUEUE,
+                AuroraPlayerStatusId.ROUTE
+            ),
+            statuses.map { it.id }
+        )
+        assertTrue(statuses.first { it.id == AuroraPlayerStatusId.QUEUE }.label.contains("۳"))
+        assertEquals("هدفون سیمی", statuses.first { it.id == AuroraPlayerStatusId.ROUTE }.label)
+    }
+
+    @Test
+    fun `a single item queue and no route add no pills`() {
+        val statuses = AuroraPlayerChromeModel.statuses(
+            hasSubtitle = false,
+            hasTranscript = false,
+            queueSize = 1,
+            audioRouteLabel = null
+        )
+
+        assertTrue(statuses.isEmpty())
+    }
 }

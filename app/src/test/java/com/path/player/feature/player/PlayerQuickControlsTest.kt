@@ -151,4 +151,38 @@ class PlayerQuickControlsTest {
         }
         assertTrue(PlayerTouchTarget.primaryHeightDp(OsPlayerControlScale.STANDARD) >= OsLayoutMetrics.MIN_TOUCH_TARGET_DP)
     }
+
+    @Test
+    fun `non finite speed falls back to normal and is never highlighted`() {
+        listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY).forEach { speed ->
+            val control = PlayerQuickControls.plan(input(speed = speed)).speed
+            assertEquals("۱×", control.label)
+            assertFalse(control.active)
+        }
+    }
+
+    @Test
+    fun `negative speed is clamped in the label`() {
+        assertEquals("۰×", PlayerQuickControls.speedLabel(-1.5f))
+    }
+
+    @Test
+    fun `a zero seek step is announced as zero, not a negative value`() {
+        val plan = PlayerQuickControls.plan(input(seekStepMs = -5_000L))
+        val zero = OsBidiText.isolateLtr("0")
+
+        assertEquals("عقب رفتن $zero ثانیه", plan.rewind.contentDescription)
+    }
+
+    @Test
+    fun `speed and subtitle highlights need media`() {
+        val noMedia = PlayerQuickControls.plan(
+            input(hasMedia = false, speed = 1.5f, subtitleActive = true)
+        )
+
+        assertFalse(noMedia.speed.active)
+        assertFalse(noMedia.subtitle.active)
+        assertFalse(noMedia.speed.enabled)
+        assertFalse(noMedia.subtitle.enabled)
+    }
 }

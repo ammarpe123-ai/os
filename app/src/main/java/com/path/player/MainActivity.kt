@@ -116,6 +116,7 @@ import com.path.player.engine.playback.OsPlaybackService
 import com.path.player.engine.playback.PlaybackAccessGate
 import com.path.player.engine.playback.PlaybackAccessState
 import com.path.player.engine.playback.Media3PlaybackController
+import com.path.player.engine.playback.rememberAudioRouteSnapshot
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.requestedOrientationFor
 import com.path.player.feature.library.LocalPlaylist
@@ -166,6 +167,7 @@ import com.path.player.security.vault.VaultItem
 import com.path.player.feature.player.PlaybackOverlayActions
 import com.path.player.feature.player.PlaybackProgressPanel
 import com.path.player.feature.player.PlaybackUiState
+import com.path.player.feature.player.AudioSurfaceModel
 import com.path.player.feature.player.PlaybackRecoveryPolicy
 import com.path.player.feature.player.MediaRequestGate
 import com.path.player.feature.player.PlaybackHistoryCoordinator
@@ -1343,6 +1345,14 @@ private fun OsPlayerApp(
                 if (!isPlaying && player.playbackState == Player.STATE_READY) {
                     saveCurrentToHistory(player.currentPosition, player.duration)
                 }
+            }
+
+            override fun onVolumeChanged(volume: Float) {
+                playbackUiState = playbackUiState.copy(volume = AudioSurfaceModel.clampVolume(volume))
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(suppressionReason: Int) {
+                playbackUiState = playbackUiState.copy(suppressionReason = suppressionReason)
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -2710,6 +2720,7 @@ private fun OsPlayerApp(
             storageStatus = storageLifecycleStatus,
             historyRecoveryAvailable = historyRecoveryAvailable
         )
+        val audioRouteSnapshot = rememberAudioRouteSnapshot()
         val playerUiState = PlayerUiState(
             mediaUri = currentMediaUri,
             displayName = currentMediaDisplayName,
@@ -2763,9 +2774,10 @@ private fun OsPlayerApp(
                 isVaultMedia = isVaultMedia,
                 gatesEntireApp = appLock.gatesEntireApp,
                 appLocked = appLocked
-            ),
+            ) && !(currentAudioFormat != null && currentVideoFormat == null),
             smartTimeline = smartTimeline,
-            dialogueCues = dialogueCues
+            dialogueCues = dialogueCues,
+            audioRoute = audioRouteSnapshot
         )
         val vaultGateVisible = vaultPlaybackLocked && appLock.gatesVault && isVaultMedia
         if (!inPipMode && ((appLocked && appLock.gatesEntireApp) || vaultGateVisible)) {
@@ -3038,6 +3050,7 @@ private fun OsPlayerApp(
                 onSubtitleOffsetChange = { subtitleOffsetMs = SubtitleDelayPolicy.normalize(it) },
                 onSubtitleAppearance = ::updateSubtitleAppearance,
                 onAudioStudio = { audioStudioSettings = it },
+                onVolume = { volume -> player.volume = AudioSurfaceModel.clampVolume(volume) },
                 onToggleFullscreen = { isFullscreen = !isFullscreen },
                 onToggleLock = { isControlsLocked = !isControlsLocked },
                 onResize = {

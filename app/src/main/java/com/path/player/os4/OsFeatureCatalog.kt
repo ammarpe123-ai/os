@@ -113,6 +113,12 @@ object OsFeatureCatalog {
             "MainActivity.kt + ui/PlayerScreen.kt + ui/OsUiModels.kt"
         ),
         feature(
+            "playback.audio.surface", "سطح صدا و مسیر خروجی", OsFeaturePillar.PLAYBACK,
+            OsFeatureStatus.IMPLEMENTED,
+            "مسیرهای خروجی متصل از AudioManager خوانده می‌شوند، بلندی صدای برنامه و وضعیت واقعی تمرکز صدا نمایش داده می‌شود و افکت‌ها فقط وقتی دستگاه پشتیبانی کند فعال‌اند. تغییر دستی مسیر رسانه در اندروید API ندارد و ارائه نمی‌شود.",
+            "feature/player/AudioSurfaceModel.kt + engine/playback/AudioRouteMonitor.kt + ui/AudioPlayerScreen.kt + AudioSurfaceModelTest"
+        ),
+        feature(
             "library.scan", "اسکن کتابخانه", OsFeaturePillar.LIBRARY,
             OsFeatureStatus.IMPLEMENTED,
             "MediaStore، پوشه و SAF با اسکن افزایشی.",

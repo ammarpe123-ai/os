@@ -98,8 +98,18 @@ internal data class PlayerUiState(
     val pipAvailable: Boolean = true,
     val smartTimeline: com.path.player.feature.player.SmartTimeline =
         com.path.player.feature.player.SmartTimeline(0L),
-    val dialogueCues: List<SubtitleCue> = emptyList()
+    val dialogueCues: List<SubtitleCue> = emptyList(),
+    /** Connected output routes reported by AudioManager; read-only by platform design. */
+    val audioRoute: com.path.player.feature.player.AudioRouteSnapshot =
+        com.path.player.feature.player.AudioRouteSnapshot.UNKNOWN
 ) {
     val hasMedia: Boolean get() = mediaUri != null
     val supportsTimingOffset: Boolean get() = subtitleSource?.supportsTimingOffset == true
+
+    /**
+     * True only when the player reported an audio track and no video track. Both being null
+     * (still loading) is never treated as audio-only, so the video surface never flashes into
+     * an audio stage during a normal video start.
+     */
+    val isAudioOnly: Boolean get() = hasMedia && audioFormat != null && videoFormat == null
 }

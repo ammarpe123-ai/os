@@ -56,7 +56,12 @@ object PlayerQuickControls {
         val hasMedia = input.hasMedia
         val seekable = hasMedia && input.isSeekable
         val seekLabel = seekSecondsLabel(input.seekStepMs)
-        val defaultSpeed = abs(input.speed - PlaybackEnginePolicy.DEFAULT_SPEED) < 0.001f
+        val safeSpeed = if (input.speed.isFinite()) {
+            input.speed.coerceAtLeast(0f)
+        } else {
+            PlaybackEnginePolicy.DEFAULT_SPEED
+        }
+        val defaultSpeed = abs(safeSpeed - PlaybackEnginePolicy.DEFAULT_SPEED) < 0.001f
         val speedText = persianSpeed(input.speed)
 
         return PlayerQuickControlPlan(
@@ -87,7 +92,7 @@ object PlayerQuickControls {
                     "سرعت پخش $speedText برابر؛ تغییر سرعت"
                 },
                 enabled = hasMedia,
-                active = !defaultSpeed
+                active = hasMedia && !defaultSpeed
             ),
             subtitle = PlayerQuickAction(
                 id = PlayerQuickActionId.SUBTITLE,
@@ -98,7 +103,7 @@ object PlayerQuickControls {
                     "زیرنویس خاموش؛ مدیریت زیرنویس"
                 },
                 enabled = hasMedia,
-                active = input.subtitleActive
+                active = hasMedia && input.subtitleActive
             )
         )
     }

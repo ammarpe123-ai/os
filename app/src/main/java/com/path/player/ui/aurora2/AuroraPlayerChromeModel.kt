@@ -47,6 +47,14 @@ internal data class AuroraTransportSummary(
     val queueLabel: String?
 )
 
+internal enum class AuroraPlayerStatusId { SUBTITLES, TRANSCRIPT, QUEUE, ROUTE }
+
+/** A measured fact about the current playback, rendered as a status pill. */
+internal data class AuroraPlayerStatus(
+    val id: AuroraPlayerStatusId,
+    val label: String
+)
+
 /**
  * Pure chrome policy for the player. It answers two questions: what may be shown right now,
  * and which tools are genuinely usable. Playback itself stays in Media3 and is untouched.
@@ -136,6 +144,25 @@ internal object AuroraPlayerChromeModel {
             }
         )
     )
+
+    /**
+     * Real, measured facts only. A pill appears when the fact is true and never as decoration.
+     */
+    fun statuses(
+        hasSubtitle: Boolean,
+        hasTranscript: Boolean,
+        queueSize: Int,
+        audioRouteLabel: String? = null
+    ): List<AuroraPlayerStatus> = buildList {
+        if (hasSubtitle) add(AuroraPlayerStatus(AuroraPlayerStatusId.SUBTITLES, "زیرنویس روشن"))
+        if (hasTranscript) add(AuroraPlayerStatus(AuroraPlayerStatusId.TRANSCRIPT, "متن موجود"))
+        if (queueSize > 1) {
+            add(AuroraPlayerStatus(AuroraPlayerStatusId.QUEUE, "${OsNumbers.count(queueSize)} در صف"))
+        }
+        if (audioRouteLabel != null) {
+            add(AuroraPlayerStatus(AuroraPlayerStatusId.ROUTE, audioRouteLabel))
+        }
+    }
 
     fun transport(positionMs: Long, durationMs: Long, queueIndex: Int, queueSize: Int): AuroraTransportSummary =
         AuroraTransportSummary(

@@ -92,6 +92,17 @@
       "dependencies": []
     },
     {
+      "id": "playback.audio.surface",
+      "title": "سطح صدا و مسیر خروجی",
+      "pillar": "PLAYBACK",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "مسیرهای خروجی متصل از AudioManager خوانده می\u200cشوند، بلندی صدای برنامه و وضعیت واقعی تمرکز صدا نمایش داده می\u200cشود و افکت\u200cها فقط وقتی دستگاه پشتیبانی کند فعال\u200cاند. تغییر دستی مسیر رسانه در اندروید API ندارد و ارائه نمی\u200cشود.",
+      "evidence": "feature/player/AudioSurfaceModel.kt + engine/playback/AudioRouteMonitor.kt + ui/AudioPlayerScreen.kt + AudioSurfaceModelTest",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
       "id": "library.scan",
       "title": "اسکن کتابخانه",
       "pillar": "LIBRARY",

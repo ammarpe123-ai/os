@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -237,6 +238,9 @@ internal fun Os6StatusPill(
         Os6PillTone.NEUTRAL -> OsPalette.surfaceElevated to OsPalette.textSecondary
         Os6PillTone.ACCENT -> OsPalette.accentContainer to OsPalette.textPrimary
         Os6PillTone.SUCCESS -> OsPalette.successContainer to OsPalette.success
+        // Over media the pill sits on a black scrim in both themes, so it must not read the
+        // theme surface: a light-theme surface would vanish against the video.
+        Os6PillTone.OVERLAY -> Color(0x66000000) to Color.White
     }
     Row(
         modifier = modifier
@@ -259,4 +263,4 @@ internal fun Os6StatusPill(
     }
 }
 
-internal enum class Os6PillTone { NEUTRAL, ACCENT, SUCCESS }
+internal enum class Os6PillTone { NEUTRAL, ACCENT, SUCCESS, OVERLAY }

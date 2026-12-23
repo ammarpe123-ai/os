@@ -11,7 +11,11 @@ internal data class PlaybackUiState(
     val durationMs: Long = 0L,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
-    val hasEnded: Boolean = false
+    val hasEnded: Boolean = false,
+    /** App-level volume reported by the player, 0..1. Independent of system volume. */
+    val volume: Float = 1f,
+    /** Real Media3 suppression reason; a non-zero value means playback is held back. */
+    val suppressionReason: Int = Player.PLAYBACK_SUPPRESSION_REASON_NONE
 ) {
     fun normalized(): PlaybackUiState {
         val duration = durationMs.coerceAtLeast(0L)
@@ -27,7 +31,9 @@ internal data class PlaybackUiState(
                 durationMs = player.duration.takeIf { it > 0L } ?: 0L,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
-                hasEnded = player.playbackState == Player.STATE_ENDED
+                hasEnded = player.playbackState == Player.STATE_ENDED,
+                volume = AudioSurfaceModel.clampVolume(player.volume),
+                suppressionReason = player.playbackSuppressionReason
             ).normalized()
     }
 }
