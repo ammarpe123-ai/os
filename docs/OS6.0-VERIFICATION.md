@@ -303,6 +303,14 @@ not asserted so shared CI hardware cannot make it flaky.
 Phase 2 changes no `OsFeatureCatalog` entry, so `os4-capability-matrix.json` was not regenerated and
 the snapshot test stays green as part of `testDebugUnitTest`.
 
+### 6. GitHub CI evidence
+
+**None for this branch.** `.github/workflows/android-ci.yml` triggers on push only to `main`,
+`redesign/**` and `openhands/**`, plus `workflow_dispatch`. The Phase 2 branch
+`development/os-6.0-media-intelligence-20261223` matches none of those, and the Actions API reports
+`total_count = 0` for it. Every result above is an **agent-reported local run** in this container,
+not independently reproduced GitHub CI. No PR or manual dispatch was created.
+
 ## What was not run
 
 - No emulator or physical device. Layout, RTL wrapping, IME, back handling and jump-to-cue playback are

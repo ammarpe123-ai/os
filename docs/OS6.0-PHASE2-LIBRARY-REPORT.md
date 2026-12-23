@@ -133,6 +133,11 @@ Delta from Phase 1 (188 classes / 1353 tests): +4 classes, +45 tests.
 
 The full command transcript is in `docs/OS6.0-VERIFICATION.md` (§ Phase 2).
 
+GitHub CI did **not** run for this branch: `.github/workflows/android-ci.yml` only triggers on push
+to `main`/`redesign/**`/`openhands/**`, and the Actions API reports 0 runs for
+`development/os-6.0-media-intelligence-20261223`. All gate results here are local agent runs, not
+independently reproduced CI.
+
 ## 6. APK
 
 ```
