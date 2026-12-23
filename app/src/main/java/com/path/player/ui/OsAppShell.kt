@@ -124,6 +124,9 @@ internal data class LibraryActions(
     val onOpenPlayer: () -> Unit,
     val onClosePlayer: () -> Unit,
     val onCloseHistory: () -> Unit,
+    val onOpenIntelligence: () -> Unit,
+    val onCloseIntelligence: () -> Unit,
+    val onPlayAt: (String, Long) -> Unit,
     val onDownloadSubtitle: (String, ByteArray) -> Unit,
     val onSaveTranslatedSubtitle: (String, ByteArray) -> Unit,
     val onSaveTranscript: (String, ByteArray) -> Unit
@@ -150,11 +153,14 @@ internal fun OsAppShell(
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
     appLock: AppLockSettings = AppLockSettings.DEFAULT,
     onAppLockChange: (AppLockSettings) -> Unit = {},
-    onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit = {}
+    onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit = {},
+    showIntelligence: Boolean = false,
+    intelligenceTranscripts: Map<String, com.path.player.studio.VideoTranscript> = emptyMap()
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val effectiveDestination = OsNavigationModel.effectiveDestination(selectedDestination, experienceMode)
-    val showChrome = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !isInPictureInPicture
+    val showChrome = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !showIntelligence &&
+        !isInPictureInPicture
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -173,6 +179,8 @@ internal fun OsAppShell(
                     player = player,
                     isPlayerOpen = isPlayerOpen,
                     showHistory = showHistory,
+                    showIntelligence = showIntelligence,
+                    intelligenceTranscripts = intelligenceTranscripts,
                     selectedDestination = effectiveDestination,
                     appearance = appearance,
                     onSelectDestination = onSelectDestination,
@@ -211,6 +219,8 @@ internal fun OsAppShell(
                             player = player,
                             isPlayerOpen = isPlayerOpen,
                             showHistory = showHistory,
+                            showIntelligence = showIntelligence,
+                            intelligenceTranscripts = intelligenceTranscripts,
                             selectedDestination = effectiveDestination,
                             appearance = appearance,
                             onSelectDestination = onSelectDestination,
@@ -253,6 +263,8 @@ internal fun OsAppShell(
                             player = player,
                             isPlayerOpen = isPlayerOpen,
                             showHistory = showHistory,
+                            showIntelligence = showIntelligence,
+                            intelligenceTranscripts = intelligenceTranscripts,
                             selectedDestination = effectiveDestination,
                             appearance = appearance,
                             onSelectDestination = onSelectDestination,
@@ -297,6 +309,8 @@ private fun OsDestinationContent(
     player: Player?,
     isPlayerOpen: Boolean,
     showHistory: Boolean,
+    showIntelligence: Boolean,
+    intelligenceTranscripts: Map<String, com.path.player.studio.VideoTranscript>,
     selectedDestination: OsMainDestination,
     appearance: OsAppearance,
     onSelectDestination: (OsMainDestination) -> Unit,
@@ -350,6 +364,15 @@ private fun OsDestinationContent(
             onVideoSizeChanged = onVideoSizeChanged
         )
 
+        showIntelligence -> MediaIntelligenceScreen(
+            videos = state.videos,
+            transcripts = intelligenceTranscripts,
+            history = state.history,
+            onBack = libraryActions.onCloseIntelligence,
+            onPlay = libraryActions.onPlay,
+            onPlayAt = libraryActions.onPlayAt
+        )
+
         showHistory -> HistoryScreen(
             history = state.history,
             videos = state.videos,
@@ -377,7 +400,8 @@ private fun OsDestinationContent(
                 onAddToPlaylist = libraryActions.onAddToPlaylist,
                 onRemoveHistory = libraryActions.onRemoveHistory,
                 onboardingVisible = !personalization.onboardingCompleted,
-                onDismissOnboarding = personalizationActions.onDismissOnboarding
+                onDismissOnboarding = personalizationActions.onDismissOnboarding,
+                onOpenIntelligence = libraryActions.onOpenIntelligence
             )
 
             OsMainDestination.STUDIO -> StudioScreen(
@@ -428,7 +452,8 @@ private fun OsDestinationContent(
                 onScanDevice = libraryActions.onScanDevice,
                 onChooseFolder = libraryActions.onChooseFolder,
                 onRescanFolder = libraryActions.onRescanFolder,
-                onClearFolder = libraryActions.onClearFolder
+                onClearFolder = libraryActions.onClearFolder,
+                onOpenIntelligence = libraryActions.onOpenIntelligence
             )
 
             OsMainDestination.FOLDERS -> FoldersScreen(

@@ -236,6 +236,7 @@ import androidx.compose.runtime.SideEffect
 import com.path.player.studio.BackupRestoreJournal
 import com.path.player.studio.StudioStore
 import com.path.player.studio.WatchTimeAccumulator
+import com.path.player.studio.VideoTranscript
 import com.path.player.studio.asr.AsrEngineId
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
@@ -762,6 +763,9 @@ private fun OsPlayerApp(
         )
     }
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showIntelligence by rememberSaveable { mutableStateOf(false) }
+    // Transcripts are loaded only when the intelligence screen opens; keystrokes never touch disk.
+    var intelligenceTranscripts by remember { mutableStateOf<Map<String, VideoTranscript>>(emptyMap()) }
     val favoritesPreferences = remember {
         context.getSharedPreferences("os_library_favorites", Context.MODE_PRIVATE)
     }
@@ -828,7 +832,10 @@ private fun OsPlayerApp(
     }
     BackHandler(enabled = !isFullscreen && isPlayerOpen) { isPlayerOpen = false }
     BackHandler(enabled = !isFullscreen && !isPlayerOpen && showHistory) { showHistory = false }
-    BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && selectedDestination != OsMainDestination.HOME) {
+    BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && showIntelligence) {
+        showIntelligence = false
+    }
+    BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && !showIntelligence && selectedDestination != OsMainDestination.HOME) {
         selectedDestination = OsMainDestination.HOME
     }
     LaunchedEffect(seekFeedbackVersion) {
@@ -2788,12 +2795,15 @@ private fun OsPlayerApp(
             player = player,
             isPlayerOpen = isPlayerOpen,
             showHistory = showHistory,
+            showIntelligence = showIntelligence,
+            intelligenceTranscripts = intelligenceTranscripts,
             selectedDestination = selectedDestination,
             appearance = appearance,
             onAppearanceChange = ::updateAppearance,
             onSelectDestination = {
                 selectedDestination = it
                 showHistory = false
+                showIntelligence = false
             },
             isInPictureInPicture = inPipMode,
             experienceMode = appearance.experienceMode,
@@ -2941,6 +2951,26 @@ private fun OsPlayerApp(
                     isFullscreen = false
                 },
                 onCloseHistory = { showHistory = false },
+                onOpenIntelligence = {
+                    showIntelligence = true
+                    coroutineScope.launch {
+                        intelligenceTranscripts = withContext(Dispatchers.IO) {
+                            runCatching { studioStore.transcripts() }
+                                .getOrDefault(emptyMap())
+                        }
+                    }
+                },
+                onCloseIntelligence = { showIntelligence = false },
+                onPlayAt = { uri, positionMs ->
+                    isPlayerOpen = true
+                    isFullscreen = true
+                    startPlayback(
+                        Uri.parse(uri),
+                        null,
+                        "پرش به دیالوگ",
+                        resumeAtMs = positionMs
+                    )
+                },
                 onDownloadSubtitle = { fileName, bytes ->
                     pendingDownloadedSubtitle = bytes
                     subtitleSaveLauncher.launch(fileName)

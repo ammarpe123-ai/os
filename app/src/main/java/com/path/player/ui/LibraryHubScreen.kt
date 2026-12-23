@@ -19,7 +19,9 @@ import com.path.player.library.LibraryVideo
 import com.path.player.designsystem.OsNumbers
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Movie
-import com.path.player.ui.components.AuroraPageHeader
+import androidx.compose.material.icons.outlined.Search
+import com.path.player.designsystem.OsIdentity
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsIconAction
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsSegmentedControl
@@ -48,6 +50,7 @@ internal fun LibraryHubScreen(
     onChooseFolder: () -> Unit,
     onRescanFolder: () -> Unit,
     onClearFolder: () -> Unit,
+    onOpenIntelligence: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var mode by rememberSaveable { mutableStateOf(LibraryHubMode.FOLDERS) }
@@ -56,10 +59,15 @@ internal fun LibraryHubScreen(
     val folderCount = FolderBrowseModel.group(state.videos, appearance.showHiddenFolders).size
     Column(modifier = modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = padding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AuroraPageHeader(
-                eyebrow = "AURORA LIBRARY",
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_LIBRARY,
                 title = "کتابخانه",
                 actions = {
+                    OsIconAction(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = "جست‌وجوی هوشمند رسانه",
+                        onClick = onOpenIntelligence
+                    )
                     OsIconAction(
                         icon = Icons.Outlined.Movie,
                         contentDescription = "باز کردن فایل ویدیو از گوشی",

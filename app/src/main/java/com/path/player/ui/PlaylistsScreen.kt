@@ -100,7 +100,7 @@ internal fun PlaylistsScreen(
     ) {
         item {
             AuroraPageHeader(
-                eyebrow = "AURORA QUEUE",
+                eyebrow = "صف و فهرست",
                 title = "فهرست‌های پخش",
                 subtitle = "چند ویدیو را پشت سر هم بچین و بدون توقف تماشا کن"
             )

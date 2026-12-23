@@ -85,6 +85,7 @@ import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDensity
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsLibraryView
 import com.path.player.designsystem.OsPalette
@@ -112,7 +113,7 @@ import com.path.player.ui.components.OsInputField
 import com.path.player.ui.aurora2.AuroraSettingsModel
 import com.path.player.ui.aurora2.AuroraSettingsSection
 import com.path.player.ui.components.AuroraNotice
-import com.path.player.ui.components.AuroraPageHeader
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsPrimaryButton
 import com.path.player.ui.components.OsSecondaryButton
@@ -174,8 +175,8 @@ internal fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(OsDimens.cardGap(density))
     ) {
         item {
-            AuroraPageHeader(
-                eyebrow = "AURORA SETTINGS",
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_SETTINGS,
                 title = "تنظیمات",
                 subtitle = "ظاهر، پخش، زیرنویس و حریم خصوصی — همه روی همین دستگاه"
             )
@@ -605,14 +606,19 @@ internal fun SettingsScreen(
         item { OsSectionHeader("دربارهٔ OS", eyebrow = "درباره") }
         item {
             OsSectionCard(
-                title = "پخش‌کنندهٔ رسانهٔ OS",
-                subtitle = "نسخهٔ ${BuildConfig.VERSION_NAME} • بستهٔ ${BuildConfig.APPLICATION_ID}",
+                title = OsIdentity.PRODUCT_NAME,
+                subtitle = "نسخهٔ نصب‌شدهٔ اندروید ${BuildConfig.VERSION_NAME} • بستهٔ ${BuildConfig.APPLICATION_ID}",
                 icon = Icons.Outlined.Info
             ) {
                 Text(
                     "پخش‌کنندهٔ آفلاین‌محور اندروید. کتابخانه، تاریخچه، علاقه‌مندی‌ها و فهرست‌های پخش روی همین دستگاه نگه‌داری می‌شوند.",
                     color = OsPalette.textSecondary,
                     style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    OsIdentity.IDENTITY_LINE_FA,
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OsStatusPill("آفلاین‌محور", icon = Icons.Outlined.Info)

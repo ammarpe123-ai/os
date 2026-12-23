@@ -106,7 +106,7 @@ internal fun HistoryScreen(
     ) {
         item {
             AuroraPageHeader(
-                eyebrow = "AURORA HISTORY",
+                eyebrow = "تاریخچهٔ تماشا",
                 title = "تاریخچهٔ تماشا",
                 subtitle = if (history.isEmpty()) "هنوز چیزی تماشا نکرده‌ای" else "${OsNumbers.count(history.size)} ویدیوی اخیر",
                 onBack = onBack

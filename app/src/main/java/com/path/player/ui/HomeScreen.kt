@@ -51,6 +51,7 @@ import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
@@ -70,8 +71,9 @@ import com.path.player.ui.components.AuroraActionTile
 import com.path.player.ui.components.AuroraHeroCard
 import com.path.player.ui.components.AuroraNotice
 import com.path.player.ui.components.AuroraNoticeTone
-import com.path.player.ui.components.AuroraPageHeader
 import com.path.player.ui.components.AuroraSectionHeading
+import com.path.player.ui.components.Os6CommandBar
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsIconAction
 import com.path.player.ui.components.OsLoadingCard
 import com.path.player.ui.components.OsMediaGridCard
@@ -103,6 +105,7 @@ internal fun HomeScreen(
     onRemoveHistory: (String) -> Unit,
     onboardingVisible: Boolean,
     onDismissOnboarding: () -> Unit,
+    onOpenIntelligence: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalOsDensity.current
@@ -166,8 +169,8 @@ internal fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(OsDimens.sectionGap(density))
     ) {
         item {
-            AuroraPageHeader(
-                eyebrow = "AURORA HOME",
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_HOME,
                 title = "خانه",
                 subtitle = if (state.videos.isEmpty()) {
                     "یک ویدیو باز کن؛ کتابخانه بعداً هم ساخته می‌شود."
@@ -177,8 +180,8 @@ internal fun HomeScreen(
                 actions = {
                     OsIconAction(
                         icon = Icons.Outlined.Search,
-                        contentDescription = "جست‌وجو در کتابخانه",
-                        onClick = { onOpenDestination(OsMainDestination.LIBRARY) }
+                        contentDescription = "جست‌وجوی هوشمند رسانه",
+                        onClick = onOpenIntelligence
                     )
                     OsIconAction(
                         icon = Icons.Outlined.Settings,
@@ -186,6 +189,18 @@ internal fun HomeScreen(
                         onClick = { onOpenDestination(OsMainDestination.SETTINGS) }
                     )
                 }
+            )
+        }
+
+        item {
+            Os6CommandBar(
+                hint = "جست‌وجوی هوشمند",
+                supporting = if (state.videos.isEmpty()) {
+                    "نام فیلم و دیالوگ‌ها، همه روی دستگاه"
+                } else {
+                    "در نام ${OsNumbers.count(state.videos.size)} ویدیو و دیالوگ‌های ذخیره‌شده"
+                },
+                onClick = onOpenIntelligence
             )
         }
 

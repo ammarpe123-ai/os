@@ -326,7 +326,7 @@ private fun StudioHub(
     ) {
         item {
             com.path.player.ui.components.AuroraPageHeader(
-                eyebrow = "AURORA STUDIO",
+                eyebrow = com.path.player.designsystem.OsIdentity.EYEBROW_STUDIO,
                 title = "مدیریت OS ۴٫۱",
                 subtitle = "مدل، کتابخانه و امنیت؛ ابزارهای پخش از دکمهٔ شناور درون پخش‌کننده در دسترس‌اند."
             )
@@ -628,7 +628,7 @@ internal fun StudioSubHeader(
     trailing: (@Composable () -> Unit)? = null
 ) {
     com.path.player.ui.components.AuroraPageHeader(
-        eyebrow = "AURORA STUDIO",
+        eyebrow = com.path.player.designsystem.OsIdentity.EYEBROW_STUDIO,
         title = title,
         subtitle = subtitle,
         onBack = onBack,
