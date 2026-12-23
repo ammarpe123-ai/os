@@ -425,3 +425,26 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Verification: 1,323 debug and 1,323 release JVM tests, 0 failures; lint 0 errors;
   `compileDebugAndroidTestKotlin`, `assembleDebug`, `assembleRelease` pass. No device/emulator QA.
 - Doc: `docs/OS5.2-TRANSLATION-AND-EXPERIENCE-2026-12-23.md`.
+
+## OS 6.0 — PRISM media intelligence (branch `development/os-6.0-media-intelligence-20261223`)
+
+- Base: OS 5.2 @ `cf39bc2a20fd7e0528d0c0c1ff64b34c6250321c`. Isolated development branch; never modify
+  `main`, shared OS 4.1, OS 5.1 integration, OS 5.2 feature, PR #11, release branches/tags or signing.
+  Installed `app-version-name` stays `4.1.0`; OS 6.0 is the program/design generation until a release step.
+- Identity: `designsystem/OsIdentity.kt` (`OsPrismMark`, `osPrismBrush`, `osPrismEdgeBrush`, shared
+  Persian eyebrows). Shared header/command bar/status pill: `ui/components/Os6Components.kt`.
+- Intelligence search: `ui/os6/MediaIntelligence.kt` is a pure lexical search over normalized library
+  titles and stored transcript cues (Arabic/Persian folding, all-token matching, vault excluded,
+  bounded results, missing-media rows unplayable). Caption says lexical, not semantic.
+- UI: `ui/MediaIntelligenceScreen.kt` (Home/Library entry, honest transcript-coverage pill, dialogue
+  hits show real cue time). Home and Library hub use PRISM headers; Settings About separates the
+  installed version from the OS generation.
+- Jump to line: `MainActivity` passes `onPlayAt(uri, startMs)` into `startPlayback(resumeAtMs)`.
+  Transcripts are loaded from `StudioStore.transcripts()` only when the search screen opens.
+- Capability catalog: `assistant.library.intelligence` = IMPLEMENTED; snapshot regenerated with
+  `OS_MATRIX_WRITE=1 ./gradlew :app:testDebugUnitTest --tests '*CapabilityMatrixSnapshotTest'`.
+- Verification: 187 classes / 1334 tests, 0 failures; lint 0 errors; `compileDebugAndroidTestKotlin`
+  and `assembleDebug` pass. Debug APK SHA-256
+  `7bb18efa6c278a1c670f556e2a232c46898c9bcb2624d93bf3361ddb49bf41d2`. No emulator or device QA.
+- Docs: `docs/OS6.0-PRODUCT-AND-DESIGN-SPEC.md`, `OS6.0-BASELINE-AUDIT.md`,
+  `OS6.0-IMPLEMENTATION-ROADMAP.md`, `OS6.0-VERIFICATION.md`, `OS6.0-IMPLEMENTATION-REPORT.md`.

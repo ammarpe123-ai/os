@@ -1,0 +1,83 @@
+# OS 6.0 — Implementation Report (Phase 0)
+
+Date: 2026-12-23
+Branch: `development/os-6.0-media-intelligence-20261223`
+Base SHA: `cf39bc2a20fd7e0528d0c0c1ff64b34c6250321c`
+
+## What this is
+
+The first complete OS 6.0 slice: the PRISM visual identity and a real library-wide media intelligence
+search. It is a working increment, not a mock and not only documentation. Playback, library, subtitle
+and translation logic are untouched except for the new search entry points and the jump-to-cue action.
+
+## Implemented behaviour
+
+1. **PRISM identity.** Vector brand mark, shared Persian eyebrows, prism hairline and static accent
+   sweep. No bitmap assets, no new animation.
+2. **Home.** Header now uses the PRISM mark and Persian copy. A single command bar opens intelligence
+   search; the header search icon does the same instead of jumping to the library.
+3. **Library hub.** PRISM header with search and open-file actions.
+4. **Settings.** PRISM header, and the About card shows the installed version separately from the OS
+   generation identity.
+5. **Intelligence search.** New screen that searches:
+   - normalized library titles (Arabic/Persian letter folding, ZWNJ removal, digit folding),
+   - stored transcript dialogue across the whole library.
+   It reports how many videos actually have transcripts, shows cue time and media title for each
+   dialogue hit, excludes vault media entirely, and marks transcripts whose media no longer exists as
+   visible but unplayable.
+6. **Jump to line.** Tapping a dialogue hit opens the video at the real cue time through the existing
+   `startPlayback(resumeAtMs)` path.
+7. **Honesty.** The screen states that search is lexical and does not understand synonyms. The
+   capability catalog records `assistant.library.intelligence` as `IMPLEMENTED` with its limits, and
+   the machine-readable snapshot is regenerated.
+8. **Coherent secondary headers.** History, playlists and Studio no longer show English eyebrows.
+
+## Changed files
+
+New:
+- `app/src/main/java/com/path/player/designsystem/OsIdentity.kt`
+- `app/src/main/java/com/path/player/ui/os6/MediaIntelligence.kt`
+- `app/src/main/java/com/path/player/ui/MediaIntelligenceScreen.kt`
+- `app/src/main/java/com/path/player/ui/components/Os6Components.kt`
+- `app/src/test/java/com/path/player/ui/os6/MediaIntelligenceTest.kt`
+- `app/src/test/java/com/path/player/designsystem/OsIdentityTest.kt`
+- `docs/OS6.0-PRODUCT-AND-DESIGN-SPEC.md`
+- `docs/OS6.0-BASELINE-AUDIT.md`
+- `docs/OS6.0-IMPLEMENTATION-ROADMAP.md`
+- `docs/OS6.0-VERIFICATION.md`
+- `docs/OS6.0-IMPLEMENTATION-REPORT.md`
+
+Modified:
+- `MainActivity.kt` — intelligence state, transcript load on open, back handling, jump-to-cue.
+- `ui/OsAppShell.kt` — intelligence branch, callbacks, chrome suppression.
+- `ui/HomeScreen.kt`, `ui/LibraryHubScreen.kt`, `ui/SettingsScreen.kt` — PRISM headers/actions.
+- `ui/HistoryScreen.kt`, `ui/PlaylistsScreen.kt`, `ui/studio/StudioScreen.kt` — Persian eyebrows.
+- `os4/OsFeatureCatalog.kt` — truthful capability entry.
+- `app/src/test/resources/os4-capability-matrix.json` — regenerated snapshot.
+
+## Verification
+
+- `:app:compileDebugKotlin` — success.
+- `:app:testDebugUnitTest` — 187 classes, **1334 tests, 0 failures**.
+- `:app:lintDebug` — **0 errors**, 94 warnings, 14 hints; none in changed files.
+- `:app:compileDebugAndroidTestKotlin` — success.
+- `:app:assembleDebug` — success; APK
+  `app/build/outputs/apk/debug/app-debug.apk`, SHA-256
+  `7bb18efa6c278a1c670f556e2a232c46898c9bcb2624d93bf3361ddb49bf41d2`.
+
+## Not done / risks
+
+- No emulator or device; `/dev/kvm` is absent. All UI claims are compile/logic verified only.
+- Search is a linear scan per keystroke; fine for current libraries, indexed in Phase 2.
+- Transcripts are loaded when the screen opens; newly created transcripts appear on the next open.
+- Vault, app lock, PiP, HDR, sync and diarization remain device-unverified.
+- Installed version still reports 4.1.0 by design. OS 6.0 is the program/design generation until a
+  separate release step.
+
+## Exact next steps
+
+1. Phase 1: PRISM chrome in the player overlay; real audio surface limited to supported platform
+   effects.
+2. Phase 2: precomputed intelligence index; series/episode grouping; migration tests.
+3. Phase 3: unified subtitle workspace with provider context windows and repair undo.
+4. Phase 5: schedule device QA for vault, app lock and playback gating.
