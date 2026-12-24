@@ -173,8 +173,14 @@ cross-checked for equality and ordering. `CapabilityMatrixSnapshotTest` itself w
 
 ## 9. Git status
 
-- Phase 6 changes are committed on `development/os-6.0-media-intelligence-20261223` on top of the
-  verified `815e181` (Phase 5). The exact commit SHA and independent remote verification are recorded
-  in the follow-up docs commit and in the delivery summary.
+- Phase 6 code, tests, catalog, matrix and docs were committed on
+  `development/os-6.0-media-intelligence-20261223` as
+  **`5bae0a07acc771891991bc5e44cf70c7a5fc32f8`** on top of the verified `815e181` (Phase 5).
+- The commit was pushed with a normal fast-forward push (`815e181..5bae0a0`).
+- Independent verification after the push:
+  - `git ls-remote origin development/os-6.0-media-intelligence-20261223` →
+    `5bae0a07acc771891991bc5e44cf70c7a5fc32f8` (matches local HEAD);
+  - `git merge-base --is-ancestor 815e181 HEAD` → true (Phase 5 is an ancestor);
+  - `git merge-base --is-ancestor 290a292 HEAD` → true (Phase 4 is an ancestor).
 - No change was made to `main`, shared OS 4.1, OS 5.1 integration, OS 5.2 feature, PR #11, release
   branches, tags or signing configuration.
