@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.feature.player.SmartTimeline
 import com.path.player.feature.player.formatPlaybackTime
 
@@ -216,7 +217,7 @@ internal fun SmartTimelinePanel(
             "فصل‌ها و سکوت‌ها فقط از زمان‌بندی زیرنویس محاسبه می‌شوند؛ خط زرد نقطهٔ ادامه است.",
             color = OsPalette.textMuted,
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = OsSpacing.xxs)
         )
         if (timeline.markers.size > 1) {
             Row(
@@ -234,7 +235,7 @@ internal fun SmartTimelinePanel(
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onSeek(marker.positionMs) }
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = OsSpacing.xs)
                     )
                 }
             }

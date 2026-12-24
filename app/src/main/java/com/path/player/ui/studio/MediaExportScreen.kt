@@ -34,6 +34,7 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.services.MediaExportProbe
 import com.path.player.services.MediaExportSourceInfo
@@ -43,6 +44,7 @@ import com.path.player.studio.MediaExportPlanner
 import com.path.player.studio.MediaExportRequest
 import com.path.player.studio.formatTimestamp
 import com.path.player.ui.components.Os6PageHeader
+import com.path.player.ui.components.OsInlineTone
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.CancellationException
@@ -142,7 +144,7 @@ internal fun MediaExportScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item {
             Os6PageHeader(
@@ -165,9 +167,9 @@ internal fun MediaExportScreen(
         if (videos.isEmpty()) {
             item { StudioEmpty("برای برش، ابتدا ویدیویی در کتابخانه اسکن کن.") }
         } else if (probeError != null) {
-            item { StudioEmpty(probeError ?: "اطلاعات ویدیو در دسترس نیست.") }
+            item { StudioEmpty(probeError ?: "اطلاعات ویدیو در دسترس نیست.", tone = OsInlineTone.ERROR) }
         } else if (sourceInfo == null) {
-            item { StudioEmpty("در حال خواندن ترک‌های واقعی فایل…") }
+            item { StudioEmpty("در حال خواندن ترک‌های واقعی فایل…", tone = OsInlineTone.LOADING) }
         } else {
             item {
                 StudioCard {
@@ -238,7 +240,7 @@ internal fun MediaExportScreen(
             }
             item { OsSectionHeader("نوع خروجی", eyebrow = "حالت") }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OutlinedButton(
                         onClick = { mode = MediaExportMode.VIDEO_AND_AUDIO },
                         enabled = sourceInfo.hasVideo
@@ -313,7 +315,7 @@ internal fun MediaExportScreen(
             result?.let { exported ->
                 item {
                     StudioCard {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                             OsStatusPill("خروجی آماده")
                             OsStatusPill(if (exported.hasAudio) "با صدا" else "بدون صدا")
                         }
@@ -337,7 +339,7 @@ internal fun MediaExportScreen(
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                             OutlinedButton(
                                 onClick = {
                                     onPlay(

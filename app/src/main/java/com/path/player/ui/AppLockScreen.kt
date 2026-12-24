@@ -45,6 +45,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.path.player.designsystem.OsAmbientBackground
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.osAccentBrush
 import com.path.player.ui.components.OsPrimaryButton
@@ -125,7 +126,7 @@ internal fun AppLockScreen(
 
     OsAmbientBackground(modifier = modifier.fillMaxSize()) {
         Box(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(OsSpacing.xxl),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -170,7 +171,7 @@ internal fun AppLockScreen(
                             "این دستگاه قفل صفحه ندارد. بدون PIN، الگو یا رمز، قفل برنامه قابل اجرا نیست.",
                             color = OsPalette.warning,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(12.dp)
+                            modifier = Modifier.padding(OsSpacing.md)
                         )
                     }
                 }

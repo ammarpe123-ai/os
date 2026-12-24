@@ -3,6 +3,7 @@ package com.path.player.ui.studio
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.path.player.designsystem.OsIdentity
+import com.path.player.designsystem.OsSpacing
 import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.Os6PageHeader
 
@@ -53,6 +54,7 @@ import com.path.player.studio.TranscriptSearchIndex
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
 import com.path.player.ui.components.OsDialogTone
+import com.path.player.ui.components.OsInlineTone
 import com.path.player.ui.components.OsInputField
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.Dispatchers
@@ -122,7 +124,7 @@ internal fun TranscriptSearchScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "جست‌وجو در ویدیو", subtitle = "جست‌وجوی واقعی در متن زیرنویس و پرش به زمان", onBack = onBack) }
         if (transcripts.isEmpty()) {
@@ -168,7 +170,7 @@ internal fun TranscriptSearchScreen(
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OutlinedButton(
                         onClick = { semanticRanking = false },
                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
@@ -202,7 +204,7 @@ internal fun TranscriptSearchScreen(
             if (query.isBlank()) {
                 item { StudioEmpty("برای جست‌وجو، حداقل یک عبارت بنویس.") }
             } else if (searching) {
-                item { StudioEmpty("در حال جست‌وجو…") }
+                item { StudioEmpty("در حال جست‌وجو…", tone = OsInlineTone.LOADING) }
             } else if (hits.isEmpty()) {
                 item { StudioEmpty("در این متن، نتیجه‌ای برای «$query» پیدا نشد.") }
             } else {
@@ -214,7 +216,7 @@ internal fun TranscriptSearchScreen(
                             .clickable {
                                 videoByUri[selectedUri]?.let { video -> onJumpTo(video, hit.startMs) }
                             }
-                            .padding(12.dp),
+                            .padding(OsSpacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -302,7 +304,7 @@ internal fun ChapterScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "فصل‌بندی پایه", subtitle = "بازه‌های مبتنی بر فاصلهٔ زمانی زیرنویس، نه درک معنایی", onBack = onBack) }
         if (transcripts.isEmpty()) {
@@ -360,7 +362,7 @@ internal fun ChapterScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Outlined.Segment, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text(
                         "${OsNumbers.count(chapters.size)} بازه پیدا شد",
                         color = OsPalette.textPrimary,
@@ -378,7 +380,7 @@ internal fun ChapterScreen(
                 }
             }
             if (activePlan == null) {
-                item { StudioEmpty("در حال ساخت فصل‌ها از زمان‌بندی زیرنویس…") }
+                item { StudioEmpty("در حال ساخت فصل‌ها از زمان‌بندی زیرنویس…", tone = OsInlineTone.LOADING) }
             } else if (chapters.isEmpty()) {
                 item { StudioEmpty("با این آستانه، بازه‌ای پیدا نشد. آستانه را کمتر کن.") }
             } else {
@@ -433,8 +435,8 @@ private fun ChapterRow(
     Column(
         modifier = Modifier.fillMaxWidth()
             .background(OsPalette.card, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(OsSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable(onClick = onJump),
@@ -447,7 +449,7 @@ private fun ChapterRow(
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.width(24.dp)
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                 Text(chapter.title, color = OsPalette.textPrimary, style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "${formatTimestamp(chapter.startMs)} → ${formatTimestamp(chapter.endMs)}",

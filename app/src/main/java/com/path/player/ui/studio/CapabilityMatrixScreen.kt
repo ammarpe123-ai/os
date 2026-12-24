@@ -28,6 +28,7 @@ import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.os4.AndroidMediaCapabilityProbe
 import com.path.player.os4.MediaCapabilityReport
 import com.path.player.os4.OsFeatureCatalog
@@ -123,8 +124,8 @@ internal fun CapabilityMatrixScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(OsPalette.card, RoundedCornerShape(14.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(OsSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(

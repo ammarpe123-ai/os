@@ -58,6 +58,7 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.SubtitleStudioEditor
 import com.path.player.studio.StudioStore
@@ -253,7 +254,7 @@ internal fun SubtitleStudioScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         if (!embedded) {
             item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "استودیوی زیرنویس", subtitle = "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack = onBack) }
@@ -406,7 +407,7 @@ internal fun SubtitleStudioScreen(
                     endDraft = ""
                     onSelectVideo(video)
                 })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     OsStatusPill(
                         text = "${OsNumbers.count(cues.size)} دیالوگ",
                         positive = cues.isNotEmpty()
@@ -422,7 +423,7 @@ internal fun SubtitleStudioScreen(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OutlinedButton(
                         onClick = { importLauncher.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream")) },
                         enabled = selectedVideo != null,
@@ -492,7 +493,7 @@ internal fun SubtitleStudioScreen(
                         valueRange = -10_000f..10_000f,
                         steps = 39
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         OutlinedButton(onClick = { offsetMs = (offsetMs - 250).coerceAtLeast(-10_000) }) { Text("− ۲۵۰") }
                         OutlinedButton(onClick = { offsetMs = (offsetMs + 250).coerceAtMost(10_000) }) { Text("+ ۲۵۰") }
                         Spacer(Modifier.weight(1f))
@@ -523,7 +524,7 @@ internal fun SubtitleStudioScreen(
                     item {
                         StudioCard {
                             Text("ویرایش دیالوگ ${OsNumbers.count(index + 1)}", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                                 OutlinedTextField(
                                     value = startDraft,
                                     onValueChange = { startDraft = it },
@@ -586,7 +587,7 @@ internal fun SubtitleStudioScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = OsPalette.accent, contentColor = OsPalette.onAccent)
                                 ) {
                                     Icon(Icons.Outlined.Save, contentDescription = null)
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(OsSpacing.xs))
                                     Text("ذخیره")
                                 }
                                 OutlinedButton(onClick = { editorIndex = null }) { Text("بستن") }
@@ -638,7 +639,7 @@ internal fun SubtitleStudioScreen(
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -721,7 +722,7 @@ internal fun SubtitleStudioScreen(
                                 startDraft = formatTimestamp(cue.startMs)
                                 endDraft = formatTimestamp(cue.endMs)
                             }
-                            .padding(12.dp),
+                            .padding(OsSpacing.md),
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {

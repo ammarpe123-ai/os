@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.LearningMode
 import com.path.player.studio.VideoTranscript
@@ -58,7 +59,7 @@ internal fun LearningScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item {
             Os6PageHeader(
@@ -90,7 +91,7 @@ internal fun LearningScreen(
                                     answers = emptyMap()
                                 }
                                 .padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
                         ) {
                             Text(
                                 videoByUri[uri]?.displayName ?: uri.takeLast(60),
@@ -138,7 +139,7 @@ internal fun LearningScreen(
                                 .clickable {
                                     revealed = if (index in revealed) revealed - index else revealed + index
                                 }
-                                .padding(12.dp),
+                                .padding(OsSpacing.md),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
@@ -170,7 +171,7 @@ internal fun LearningScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(OsPalette.card, RoundedCornerShape(14.dp))
-                                    .padding(12.dp),
+                                    .padding(OsSpacing.md),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(

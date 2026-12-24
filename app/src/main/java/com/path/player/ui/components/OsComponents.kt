@@ -319,6 +319,63 @@ internal fun OsErrorCard(
     }
 }
 
+/**
+ * Tone of an inline, non-blocking content state inside a scrolling page. An empty list, an
+ * in-flight read and a failure must not look the same: the tone changes the icon and the
+ * colour role, so the difference survives both greyscale and TalkBack.
+ */
+enum class OsInlineTone { NEUTRAL, LOADING, ERROR }
+
+/**
+ * One inline state body: a quiet muted note, a spinner with a message, or an error row with a
+ * warning glyph. Used where a whole-page empty state would be too heavy.
+ */
+@Composable
+internal fun OsInlineState(
+    message: String,
+    modifier: Modifier = Modifier,
+    tone: OsInlineTone = OsInlineTone.NEUTRAL
+) {
+    when (tone) {
+        OsInlineTone.LOADING -> OsLoadingCard(message, modifier)
+
+        OsInlineTone.ERROR -> OsSpatialSurface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(OsRadius.sm),
+            depth = OsDepth.BASE,
+            color = OsPalette.surface
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(OsSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
+            ) {
+                Icon(
+                    OsIconography.error,
+                    contentDescription = null,
+                    tint = OsPalette.error,
+                    modifier = Modifier.size(OsSizing.iconSm)
+                )
+                Text(message, color = OsPalette.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        OsInlineTone.NEUTRAL -> OsSpatialSurface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(OsRadius.sm),
+            depth = OsDepth.BASE,
+            color = OsPalette.surface
+        ) {
+            Text(
+                message,
+                color = OsPalette.textMuted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(OsSpacing.md)
+            )
+        }
+    }
+}
+
 @Composable
 internal fun OsLoadingCard(message: String, modifier: Modifier = Modifier) {
     OsSpatialSurface(

@@ -1,5 +1,6 @@
 package com.path.player.ui.studio
 
+import com.path.player.designsystem.OsSpacing
 import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.OsDialogTone
 
@@ -489,7 +490,7 @@ internal fun AutoSubtitlePanel(
     StudioCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Mic, contentDescription = null, tint = OsPalette.accent)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(OsSpacing.sm))
             Text(
                 "ساخت زیرنویس خودکار (پردازش روی گوشی)",
                 color = OsPalette.textPrimary,
@@ -708,7 +709,7 @@ internal fun AutoSubtitlePanel(
                     "زیرنویس دوزبانه (متن اصلی و ترجمه در یک دیالوگ)",
                     color = OsPalette.textSecondary,
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(start = 8.dp)
+                    modifier = Modifier.padding(start = OsSpacing.sm)
                 )
             }
             if (bilingual) {
@@ -769,7 +770,7 @@ internal fun AutoSubtitlePanel(
                 null -> Unit
             }
             OsProgressBar(fraction = running?.progress ?: 0f)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 OutlinedButton(
                     onClick = { TranscriptionService.pause(context) },
                     enabled = running?.phase == TranscriptionPhase.TRANSCRIBING
@@ -799,7 +800,7 @@ internal fun AutoSubtitlePanel(
                     color = OsPalette.warning,
                     style = MaterialTheme.typography.bodySmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     Button(
                         onClick = { requestOneTap(canResume, pausedState.detectedLanguageTag) },
                         enabled = selectedVideo != null && !vaultMedia,
@@ -957,7 +958,7 @@ internal fun AutoSubtitlePanel(
                 style = MaterialTheme.typography.bodySmall
             )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 Button(
                     onClick = { startTranscription(checkpointExists) },
                     enabled = selectedVideo != null && !vaultMedia && !isTranscribing &&

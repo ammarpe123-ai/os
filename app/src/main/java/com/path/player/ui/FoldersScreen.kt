@@ -69,6 +69,7 @@ import com.path.player.designsystem.OsLibraryView
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.library.LibraryVideo
 import com.path.player.ui.components.Aurora3Menu
@@ -266,7 +267,7 @@ internal fun FoldersScreen(
                     color = OsPalette.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     Button(
                         onClick = onChooseFolder,
                         modifier = Modifier.weight(1f),
@@ -307,7 +308,7 @@ internal fun FoldersScreen(
 
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                     Text("پوشه‌ها", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
                     Text(
                         "${OsNumbers.count(sortedFolders.size)} پوشه • ${OsNumbers.count(state.videos.size)} ویدیو",
@@ -419,9 +420,9 @@ private fun FolderRow(folder: FolderEntry, onClick: () -> Unit) {
         color = OsPalette.card
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(OsSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             Box(
                 modifier = Modifier.size(42.dp).clip(CircleShape).background(OsPalette.accentContainer),
@@ -429,7 +430,7 @@ private fun FolderRow(folder: FolderEntry, onClick: () -> Unit) {
             ) {
                 Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = OsPalette.accent)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                 Text(
                     folder.name,
                     color = OsPalette.textPrimary,

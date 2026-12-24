@@ -92,6 +92,7 @@ import com.path.player.applySubtitleAppearance
 import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsA11y
 import com.path.player.designsystem.OsActionId
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.osPlayerChrome
 import com.path.player.ui.components.Aurora3Menu
 import com.path.player.ui.components.Aurora3MenuItem
@@ -517,7 +518,7 @@ internal fun PlayerScreen(
                         modifier = Modifier.align(Alignment.Center)
                             .clip(RoundedCornerShape(16.dp))
                             .background(OsPalette.scrim)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = OsSpacing.lg, vertical = 10.dp)
                     ) {
                         Text(ui.seekFeedback, color = chrome.content, fontWeight = FontWeight.Bold)
                     }
@@ -569,7 +570,7 @@ internal fun PlayerScreen(
                             isBuffering = ui.playback.isBuffering,
                             onSeek = { markInteraction(); onSeek(it) },
                             onTogglePlayback = { markInteraction(); onTogglePlay() },
-                            modifier = Modifier.padding(horizontal = 8.dp),
+                            modifier = Modifier.padding(horizontal = OsSpacing.sm),
                             showPlayPause = false
                         )
                         PlayerQuickControlRow(
@@ -598,7 +599,7 @@ internal fun PlayerScreen(
                         },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .padding(12.dp)
+                            .padding(OsSpacing.md)
                     )
                 }
             }
@@ -609,8 +610,8 @@ internal fun PlayerScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                .padding(horizontal = OsSpacing.md, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)
                         ) {
                             if (ui.smartTimeline.hasChapters) {
                                 SmartTimelineCaption(
@@ -633,18 +634,18 @@ internal fun PlayerScreen(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .padding(horizontal = OsSpacing.md, vertical = 8.dp)
                                 .clip(RoundedCornerShape(18.dp)),
                             shape = RoundedCornerShape(18.dp),
                             color = OsPalette.surface
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     OsPrismMark(size = 18.dp)
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.width(OsSpacing.sm))
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             ui.displayName,
@@ -699,7 +700,7 @@ internal fun PlayerScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = if (landscape) 76.dp else 12.dp)
+                    .padding(horizontal = OsSpacing.md, vertical = if (landscape) 76.dp else 12.dp)
             ) {
                 OsErrorCard(
                     message = ui.error,
@@ -762,7 +763,7 @@ private fun PlayerSheetHost(
                 color = OsPalette.textSecondary,
                 style = MaterialTheme.typography.bodySmall
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 PlayerToolTile(
                     icon = OsIconography.speed,
                     title = "سرعت پخش",
@@ -778,7 +779,7 @@ private fun PlayerSheetHost(
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.TRACKS) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 PlayerToolTile(
                     icon = OsIconography.subtitles,
                     title = "زیرنویس",
@@ -794,7 +795,7 @@ private fun PlayerSheetHost(
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.AUDIO) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 PlayerToolTile(
                     icon = OsIconography.sleepTimer,
                     title = "تایمر خواب",
@@ -836,7 +837,7 @@ private fun PlayerSheetHost(
                     timeline = ui.smartTimeline,
                     positionMs = ui.playback.positionMs,
                     onSeek = onSeek,
-                    modifier = Modifier.padding(top = 4.dp)
+                    modifier = Modifier.padding(top = OsSpacing.xs)
                 )
             }
             Row(
@@ -1124,13 +1125,13 @@ private fun PlayerTopOverlay(
         modifier = Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(chrome.scrimBottom, chrome.scrimTop)))
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = OsSpacing.xs, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
             Icon(OsIconography.back, contentDescription = OsA11y.label(OsActionId.BACK), tint = chrome.content)
         }
-        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = OsSpacing.xs)) {
             Text(
                 title,
                 color = chrome.content,
@@ -1156,7 +1157,7 @@ private fun PlayerTopOverlay(
                     .background(chrome.pillContainer)
                     .clickable(role = Role.Button, onClick = onOpenSleepTimer)
                     .heightIn(min = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .padding(horizontal = OsSpacing.sm, vertical = 5.dp)
                     .semantics {
                         contentDescription = "تایمر خواب فعال؛ $sleepTimerLabel. تغییر تایمر خواب"
                     }
@@ -1247,7 +1248,7 @@ private fun PlayerQuickControlRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = OsSpacing.sm, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1391,7 +1392,7 @@ private fun PlayerToolTile(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = OsSpacing.md, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1399,7 +1400,7 @@ private fun PlayerToolTile(
                 contentDescription = null,
                 tint = if (enabled) OsPalette.accent else OsPalette.disabledContent
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(OsSpacing.sm))
             Column {
                 Text(
                     title,
@@ -1452,10 +1453,10 @@ private fun SubtitleSheet(
         depth = OsDepth.RAISED,
         color = OsPalette.card
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(OsSpacing.md), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(OsIconography.subtitles, contentDescription = null, tint = OsPalette.accent)
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Column(Modifier.weight(1f).padding(start = OsSpacing.sm)) {
                     Text("زیرنویس جداگانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
                         ui.subtitleUri?.lastPathSegment?.substringAfterLast('/')?.take(80)
@@ -1617,7 +1618,7 @@ private fun FullscreenPlayer(
             modifier = Modifier.align(Alignment.TopStart)
         ) {
             Row(
-                modifier = Modifier.padding(8.dp),
+                modifier = Modifier.padding(OsSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -1652,7 +1653,7 @@ private fun FullscreenPlayer(
                 onOrientationModeChange = { onInteraction(); onOrientation(it) },
                 onToggleLock = { onInteraction(); onToggleLock() },
                 onExitFullscreen = onExitFullscreen,
-                modifier = Modifier.padding(8.dp)
+                modifier = Modifier.padding(OsSpacing.sm)
             )
         }
         androidx.compose.animation.AnimatedVisibility(
@@ -1677,7 +1678,7 @@ private fun FullscreenPlayer(
                     isBuffering = ui.playback.isBuffering,
                     onSeek = { onInteraction(); onSeek(it) },
                     onTogglePlayback = { onInteraction(); onTogglePlay() },
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    modifier = Modifier.padding(horizontal = OsSpacing.sm),
                     showPlayPause = false
                 )
                 PlayerQuickControlRow(
@@ -1697,7 +1698,7 @@ private fun FullscreenPlayer(
                 onClick = onOpenTools,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(12.dp)
+                    .padding(OsSpacing.md)
             )
         }
         sheetHost()
@@ -1717,7 +1718,7 @@ private fun SubtitleTimingCard(
         depth = OsDepth.RAISED,
         color = OsPalette.card
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "هماهنگی زمان زیرنویس",
@@ -1737,7 +1738,7 @@ private fun SubtitleTimingCard(
                 valueRange = SubtitleDelayPolicy.MIN_OFFSET_MS.toFloat()..SubtitleDelayPolicy.MAX_OFFSET_MS.toFloat(),
                 steps = 79
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
                     onClick = { onChange(SubtitleDelayPolicy.step(offsetMs, -250)) },
                     enabled = offsetMs > SubtitleDelayPolicy.MIN_OFFSET_MS
@@ -1778,7 +1779,7 @@ private fun SleepTimerPanel(
     SleepTimerOption.entries.chunked(2).forEach { rowOptions ->
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
         ) {
             rowOptions.forEach { option ->
                 Box(Modifier.weight(1f)) {

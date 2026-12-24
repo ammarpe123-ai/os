@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.ClassifiedLibraryVideo
 import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaTitleParser
@@ -86,7 +87,7 @@ internal fun LibraryHubScreen(
         }
     }
     Column(modifier = modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = padding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = padding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(OsSpacing.md)) {
             Os6PageHeader(
                 eyebrow = OsIdentity.EYEBROW_LIBRARY,
                 title = "کتابخانه",

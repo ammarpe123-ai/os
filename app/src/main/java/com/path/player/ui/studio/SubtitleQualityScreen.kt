@@ -35,6 +35,7 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.StudioStore
 import com.path.player.studio.SubtitleStudioEditor
@@ -231,7 +232,7 @@ internal fun SubtitleQualityScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         if (!embedded) {
             item {
@@ -449,7 +450,7 @@ internal fun SubtitleQualityScreen(
                 }
                 item { OsSectionHeader("مشکلات قابل اندازه‌گیری", eyebrow = "بررسی") }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         SeverityChip("همه", severityFilter == null) { severityFilter = null }
                         SeverityChip("خطا", severityFilter == SubtitleIssueSeverity.ERROR) {
                             severityFilter = SubtitleIssueSeverity.ERROR
@@ -533,7 +534,7 @@ internal fun SubtitleQualityScreen(
                             modifier = Modifier.fillMaxWidth()
                                 .background(OsPalette.card, RoundedCornerShape(14.dp))
                                 .clickable { jumpTo(turn.startMs) }
-                                .padding(12.dp),
+                                .padding(OsSpacing.md),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -606,12 +607,12 @@ private fun QualitySummaryCard(report: SubtitleQualityReport) {
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)) {
             QualityMetric("دیالوگ", OsNumbers.count(report.cueCount), Modifier.weight(1f))
             QualityMetric("میانگین نویسه/ثانیه", formatDecimal(report.averageCharactersPerSecond, 1), Modifier.weight(1f))
             QualityMetric("بیشینه", formatDecimal(report.maxCharactersPerSecond, 1), Modifier.weight(1f))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)) {
             QualityMetric("خطا", OsNumbers.count(report.errorCount), Modifier.weight(1f))
             QualityMetric("هشدار", OsNumbers.count(report.warningCount), Modifier.weight(1f))
             QualityMetric("اطلاع", OsNumbers.count(report.infoCount), Modifier.weight(1f))
@@ -644,7 +645,7 @@ private fun IssueRow(issue: SubtitleIssue, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
             .background(OsPalette.card, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(12.dp),
+            .padding(OsSpacing.md),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -678,10 +679,10 @@ private fun GlossaryRow(entry: GlossaryEntry, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
             .background(OsPalette.card, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(OsSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
             Text(entry.term, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
             OsStatusPill("${OsNumbers.count(entry.frequency)} بار")
         }

@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.path.player.designsystem.OsSpacing
 import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.OsDialogTone
 
@@ -118,7 +119,7 @@ internal fun PlaylistsScreen(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("فهرست تازه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                         OsInputField(
                             value = newName,
                             onValueChange = { newName = it.take(LocalPlaylistPolicy.MAX_NAME_LENGTH + 4) },
@@ -162,9 +163,9 @@ internal fun PlaylistsScreen(
                     borderColor = if (active) OsPalette.accent.copy(alpha = 0.5f) else OsPalette.border
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(OsSpacing.md),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
                     ) {
                         Box(
                             modifier = Modifier.size(40.dp).clip(CircleShape)
@@ -177,7 +178,7 @@ internal fun PlaylistsScreen(
                                 tint = if (active) OsPalette.onAccent else OsPalette.accent
                             )
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                             Text(playlist.name, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                             Text("${OsNumbers.count(playlist.videoUris.size)} ویدیو", color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
                         }
@@ -212,7 +213,7 @@ internal fun PlaylistsScreen(
                             }
                             TextButton(onClick = { addTarget = selected.id }) {
                                 Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(OsSpacing.xs))
                                 Text("افزودن", color = OsPalette.accent)
                             }
                         }
@@ -247,7 +248,7 @@ internal fun PlaylistsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(OsSpacing.xxs)
                                 ) {
                                     Text(
                                         "${index + 1}",
@@ -379,7 +380,7 @@ private fun AddVideosDialog(
         onConfirm = { onConfirm(selected.toList()) },
         dismissLabel = "لغو",
         content = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 OsInputField(
                     value = query,
                     onValueChange = { query = it },

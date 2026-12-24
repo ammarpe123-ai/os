@@ -27,6 +27,7 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.studio.LocalModelCatalog
 import com.path.player.studio.LocalModelFormat
 import com.path.player.studio.LocalModelPackageStore
@@ -63,14 +64,14 @@ internal fun ProcessingQueueScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "صف پردازش", subtitle = "وضعیت زندهٔ رونویسی آفلاین و مدل‌های نصب‌شده", onBack = onBack) }
         item {
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Queue, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text(
                         "رونویسی در حال اجرا",
                         color = OsPalette.textPrimary,

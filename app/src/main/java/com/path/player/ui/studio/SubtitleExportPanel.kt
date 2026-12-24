@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.SubtitleStudioEditor
 import com.path.player.subtitles.SubtitleCue
@@ -89,7 +90,7 @@ internal fun SubtitleExportPanel(
 
     StudioCard {
         Text("خروجی و اتصال", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             Button(
                 onClick = {
                     runCatching { SubtitleStudioEditor.exportSrt(cues) }

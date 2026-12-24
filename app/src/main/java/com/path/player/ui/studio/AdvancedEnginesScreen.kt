@@ -37,6 +37,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.feature.player.HdrToneMappingPolicy
 import com.path.player.library.LibraryVideo
 import com.path.player.plugin.InstalledPlugin
@@ -100,7 +101,7 @@ internal fun AdvancedEnginesScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 OutlinedButton(onClick = onBack) { Text("بازگشت", color = OsPalette.textPrimary) }
                 OsStatusPill("موتورهای پیشرفتهٔ OS 4.1")
             }
@@ -473,7 +474,7 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
         title = "همگام‌سازی و کنترل دستگاه دوم",
         subtitle = "جفت‌سازی با کلید مشترک، کانال AES-256-GCM و فرمان‌های محدود در شبکهٔ محلی."
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             Button(
                 onClick = {
                     val newSecret = PairingSecret.generate()
@@ -539,7 +540,7 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
         OutlinedTextField(joinAddress, { joinAddress = it }, label = { Text("نشانی میزبان") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(joinPort, { joinPort = it }, label = { Text("پورت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(joinSecret, { joinSecret = it }, label = { Text("کلید جفت‌سازی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             Button(
                 onClick = {
                     scope.launch {
@@ -661,7 +662,7 @@ private fun PluginCard(context: Context) {
         title = "افزونه‌ها (Plugin System)",
         subtitle = "مانیفست نسخه‌دار، مجوز محدود، امضای ECDSA و اجرای قاعدهٔ محدود بدون کد دلخواه درون‌فرایندی."
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             OutlinedTextField(
                 value = keyInput,
                 onValueChange = { keyInput = it },

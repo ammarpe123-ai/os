@@ -6,6 +6,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.path.player.designsystem.OsIdentity
+import com.path.player.designsystem.OsSpacing
 import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsDialogTone
@@ -246,7 +247,7 @@ internal fun VaultScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item {
             Os6PageHeader(
@@ -260,7 +261,7 @@ internal fun VaultScreen(
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Lock, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text(
                         when (available) {
                             null -> "در حال بررسی کلید Keystore…"
@@ -339,8 +340,8 @@ internal fun VaultScreen(
                     color = OsPalette.card
                 ) {
                   Column(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth().padding(OsSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)
                   ) {
                     Text(
                         item.displayName,
@@ -358,13 +359,13 @@ internal fun VaultScreen(
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         OutlinedButton(
                             onClick = { onPlayVault(item) },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = OsPalette.accent)
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(OsSpacing.xs))
                             Text("پخش")
                         }
                         OutlinedButton(

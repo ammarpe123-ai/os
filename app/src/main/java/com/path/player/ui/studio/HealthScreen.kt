@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.path.player.designsystem.OsIdentity
+import com.path.player.designsystem.OsSpacing
 import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsDialogTone
@@ -79,13 +80,13 @@ internal fun HealthScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "سلامت دستگاه", subtitle = "تشخیص حافظه، کش و وضعیت کتابخانه", onBack = onBack) }
         item {
             StudioCard {
                 Text("حافظهٔ دستگاه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OsStatusPill(
                         "RAM آزاد: ${OsNumbers.size(memoryInfo.availMem)}",
                         positive = !memoryInfo.lowMemory
@@ -121,7 +122,7 @@ internal fun HealthScreen(
                     color = OsPalette.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OutlinedButton(onClick = { refreshSizes() }) { Text("به‌روزرسانی") }
                     Button(
                         onClick = { confirmClear = true },
@@ -139,7 +140,7 @@ internal fun HealthScreen(
         item {
             StudioCard {
                 Text("کتابخانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OsStatusPill("${OsNumbers.count(state.videos.size)} ویدیو")
                     OsStatusPill("${OsNumbers.count(state.history.size)} تاریخچه")
                     OsStatusPill("${OsNumbers.count(state.favorites.size)} علاقه‌مندی")

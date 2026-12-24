@@ -66,6 +66,7 @@ import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsLayoutMetrics
@@ -284,7 +285,7 @@ internal fun LibraryScreen(
                             },
                             color = OsPalette.textMuted,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = OsSpacing.xs)
                         )
                         duplicateGroups.take(3).forEach { group ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -525,8 +526,8 @@ internal fun LibraryScreen(
 
             fullWidth {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth().padding(top = OsSpacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
                 ) {
                     TextButton(onClick = onScanDevice) { Text("اسکن دوبارهٔ دستگاه", color = OsPalette.accent) }
                     TextButton(onClick = onOpenFolders) { Text("مدیریت پوشه‌ها", color = OsPalette.accent) }
@@ -605,7 +606,7 @@ internal fun SeriesGroupCard(
         depth = OsDepth.RAISED,
         color = OsPalette.card
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.padding(OsSpacing.md), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(

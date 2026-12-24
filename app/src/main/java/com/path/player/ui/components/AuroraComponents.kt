@@ -458,7 +458,7 @@ internal fun OsDialogSurface(
             content()
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions
             )

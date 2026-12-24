@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.subtitles.TranslationGlossaryStore
 import com.path.player.subtitles.TranslationTerm
@@ -61,8 +62,8 @@ internal fun TranslationGlossaryEditor(
         color = OsPalette.surface
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(OsSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)
         ) {
             Text(
                 "واژه‌نامهٔ ترجمه (فقط روی این دستگاه)",

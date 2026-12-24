@@ -42,6 +42,7 @@ import com.path.player.designsystem.LocalOsDensity
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
@@ -198,7 +199,7 @@ private fun HistoryEntryRow(
                     }
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
                 Text(
                     entry.displayName,
                     color = OsPalette.textPrimary,

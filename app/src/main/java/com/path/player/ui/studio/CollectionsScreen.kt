@@ -39,6 +39,7 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.LocalMediaMetadata
 import com.path.player.studio.SmartCollection
@@ -86,7 +87,7 @@ internal fun CollectionsScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "مجموعه‌های هوشمند", subtitle = "قواعد محلی روی کتابخانه، بدون هوش مصنوعی یا سرور", onBack = onBack) }
         if (state.videos.isEmpty()) {
@@ -115,7 +116,7 @@ internal fun CollectionsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Outlined.Bookmarks, contentDescription = null, tint = OsPalette.accent)
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(OsSpacing.sm))
                             Column(Modifier.weight(1f)) {
                                 Text(collection.name, color = OsPalette.textPrimary, style = MaterialTheme.typography.bodyMedium)
                                 Text(
@@ -163,10 +164,10 @@ internal fun CollectionsScreen(
                             modifier = Modifier.fillMaxWidth()
                                 .background(OsPalette.card, RoundedCornerShape(14.dp))
                                 .clickable { onPlay(video) }
-                                .padding(12.dp),
+                                .padding(OsSpacing.md),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                                 Text(
                                     video.displayName,
                                     color = OsPalette.textPrimary,

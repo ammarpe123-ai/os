@@ -46,6 +46,7 @@ import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.VideoTranscript
@@ -106,7 +107,7 @@ internal fun MediaIntelligenceScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 OsInputField(
                     value = query,
                     onValueChange = { query = it },
@@ -243,10 +244,10 @@ private fun TitleHitRow(hit: IntelligenceTitleHit, onPlay: () -> Unit) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(13.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.auroraIce, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                 Text(
                     hit.title,
                     color = OsPalette.textPrimary,
@@ -288,7 +289,7 @@ private fun DialogueHitRow(hit: IntelligenceDialogueHit, onSeek: () -> Unit) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(13.dp),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             Text(
                 OsBidiText.clock(hit.startMs),
@@ -311,7 +312,7 @@ private fun DialogueHitRow(hit: IntelligenceDialogueHit, onSeek: () -> Unit) {
                         tint = OsPalette.textMuted,
                         modifier = Modifier.size(13.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(OsSpacing.xs))
                     Text(
                         hit.mediaTitle ?: "ویدیوی خارج از کتابخانه",
                         color = OsPalette.textMuted,
@@ -354,10 +355,10 @@ private fun TranscriptSummaryRow(
         Row(
             modifier = Modifier.fillMaxWidth().padding(13.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = OsPalette.auroraIce, modifier = Modifier.size(20.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                 Text(
                     title,
                     color = OsPalette.textPrimary,

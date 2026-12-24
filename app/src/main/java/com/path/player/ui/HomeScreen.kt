@@ -55,6 +55,7 @@ import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.feature.onboarding.OnboardingModel
 import com.path.player.library.LibraryVideo
@@ -371,12 +372,12 @@ private fun HomeOnboardingCard(
         borderColor = OsPalette.accent.copy(alpha = 0.45f)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(OsSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Column(Modifier.weight(1f).padding(start = OsSpacing.sm)) {
                     Text(
                         plan.title,
                         color = OsPalette.textPrimary,
@@ -399,7 +400,7 @@ private fun HomeOnboardingCard(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 OsPrimaryButton(
                     text = plan.primaryLabel,
                     onClick = onOpenVideo,
@@ -480,7 +481,7 @@ private fun HistoryCard(
                     onClick = onRemove,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
+                        .padding(OsSpacing.xs)
                         .size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                         .clip(CircleShape)
                         .background(OsPalette.scrim)
@@ -498,7 +499,7 @@ private fun HistoryCard(
                     .fillMaxWidth()
                     .clickable(onClick = onResume)
                     .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)
             ) {
                 Text(
                     entry.displayName,

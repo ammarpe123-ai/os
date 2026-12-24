@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.services.OsSubtitleTranslationPanel
 import com.path.player.studio.StudioStore
@@ -126,7 +127,7 @@ internal fun SubtitleWorkspaceScreen(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = OsDimens.screenPadding, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SubtitleWorkspaceTab.entries.forEach { section ->
@@ -244,7 +245,7 @@ private fun SubtitleWorkspaceTranslationTab(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item {
             StudioCard {
@@ -325,7 +326,7 @@ private fun SubtitleWorkspaceExportTab(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item {
             StudioCard {

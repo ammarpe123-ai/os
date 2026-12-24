@@ -26,6 +26,7 @@ import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 
 @Composable
@@ -70,7 +71,7 @@ internal fun MediaTechnicalInfoCard(
         depth = OsDepth.RAISED,
         color = OsPalette.card
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(OsIconography.info, contentDescription = null, tint = OsPalette.accent)
                 Column(Modifier.weight(1f).padding(start = 9.dp)) {

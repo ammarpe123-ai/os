@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.LocalMediaKind
 import com.path.player.studio.LocalMediaMetadata
@@ -71,14 +72,14 @@ internal fun MetadataScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "فرادادهٔ محلی", subtitle = "فقط اطلاعاتی که خودت وارد می‌کنی؛ بدون منبع آنلاین", onBack = onBack) }
         item {
             StudioCard {
                 VideoSelector(videos, selectedVideo, onSelectVideo)
                 parsed?.let {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         OsStatusPill(
                             text = if (it.titleSource == TitleSource.USER) "عنوان کاربر" else "از نام فایل",
                             positive = it.titleSource == TitleSource.USER
@@ -137,7 +138,7 @@ internal fun MetadataScreen(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         OutlinedTextField(
                             value = year,
                             onValueChange = { year = it.filter(Char::isDigit).take(4) },
@@ -154,7 +155,7 @@ internal fun MetadataScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         OutlinedTextField(
                             value = season,
                             onValueChange = { season = it.filter(Char::isDigit).take(3) },
@@ -192,7 +193,7 @@ internal fun MetadataScreen(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         Button(
                             onClick = {
                                 val record = LocalMediaMetadata(

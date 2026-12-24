@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.path.player.designsystem.OsIdentity
+import com.path.player.designsystem.OsSpacing
 import com.path.player.studio.SmartCollection
 import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.Os6PageHeader
@@ -310,7 +311,7 @@ internal fun BackupScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "پشتیبان و بازیابی", subtitle = "داده‌های محلی؛ بدون فایل رسانه، پیوست زیرنویس یا گنجینه", onBack = onBack) }
         item {
@@ -321,7 +322,7 @@ internal fun BackupScreen(
                     color = OsPalette.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OsStatusPill("${OsNumbers.count(state.history.size)} تاریخچه")
                     OsStatusPill("${OsNumbers.count(state.playlists.size)} فهرست")
                     OsStatusPill("${OsNumbers.count(transcripts.size)} زیرنویس")
@@ -399,7 +400,7 @@ internal fun BackupScreen(
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         OsStatusPill("${OsNumbers.count(backup.history.size)} تاریخچه")
                         OsStatusPill("${OsNumbers.count(backup.playlists.size)} فهرست")
                         OsStatusPill("${OsNumbers.count(backup.metadata.size)} فراداده")
@@ -417,7 +418,7 @@ internal fun BackupScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         Button(
                             onClick = { applyBackup(backup, replace = false) },
                             enabled = !busy,

@@ -83,6 +83,7 @@ import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDensity
 import com.path.player.designsystem.OsIdentity
@@ -409,7 +410,7 @@ internal fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Outlined.Refresh
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OsSecondaryButton(
                         text = if (state.folderSelected) "تغییر پوشه" else "انتخاب پوشه",
                         onClick = onChooseFolder,
@@ -458,7 +459,7 @@ internal fun SettingsScreen(
             }
             item {
                 AnimatedVisibility(visible = disclosure.advancedExpanded) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.md)) {
                         if (visible(AuroraSettingsSection.ONLINE)) {
                             OsSpatialSurface(
                                 shape = MaterialTheme.shapes.medium,
@@ -622,7 +623,7 @@ internal fun SettingsScreen(
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.labelSmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OsStatusPill("آفلاین‌محور", icon = Icons.Outlined.Info)
                     OsStatusPill("بدون تبلیغ", icon = Icons.Outlined.AutoAwesome)
                 }
@@ -648,7 +649,7 @@ private fun AccentSwatch(
     onClick: () -> Unit
 ) {
     val colors = osColors(isDark = isDark, accent = accent)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -703,7 +704,7 @@ private fun ExpandableHeader(
             ) {
                 Icon(icon, contentDescription = null, tint = OsPalette.accent)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                 Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 Text(subtitle, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
             }

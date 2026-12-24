@@ -71,6 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsSpacing
+import com.path.player.ui.components.OsInlineState
+import com.path.player.ui.components.OsInlineTone
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsSpatialSurface
@@ -342,7 +345,7 @@ private fun StudioHub(
                 color = OsPalette.accentContainer,
                 borderColor = OsPalette.accent.copy(alpha = 0.35f)
             ) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(OsSpacing.md), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -618,7 +621,7 @@ internal fun StudioCard(
         depth = OsDepth.RAISED,
         color = OsPalette.card
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             content()
         }
     }
@@ -640,7 +643,7 @@ internal fun VideoSelector(
             shape = RoundedCornerShape(14.dp)
         ) {
             Icon(Icons.Outlined.Movie, contentDescription = null, tint = OsPalette.accent)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(OsSpacing.sm))
             Text(
                 selected?.displayName ?: "یک ویدیو انتخاب کن",
                 color = OsPalette.textPrimary,
@@ -681,7 +684,7 @@ internal fun DeferredFeatureScreen(
             top = 8.dp,
             bottom = 100.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item {
             com.path.player.ui.components.Os6PageHeader(
@@ -737,18 +740,8 @@ internal fun writeTextToUri(context: Context, uri: Uri, text: String) {
     } ?: throw IllegalStateException("فایل مقصد برای ذخیره باز نشد.")
 }
 
+/** Neutral inline note inside a Studio page; delegates to the shared tone-aware body. */
 @Composable
-internal fun StudioEmpty(message: String) {
-    OsSpatialSurface(
-        shape = RoundedCornerShape(16.dp),
-        depth = OsDepth.BASE,
-        color = OsPalette.surface
-    ) {
-        Text(
-            message,
-            color = OsPalette.textMuted,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.fillMaxWidth().padding(14.dp)
-        )
-    }
+internal fun StudioEmpty(message: String, tone: OsInlineTone = OsInlineTone.NEUTRAL) {
+    OsInlineState(message, tone = tone)
 }

@@ -54,6 +54,7 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.InstalledLocalModel
 import com.path.player.studio.LocalAiProviders
@@ -368,7 +369,7 @@ internal fun AiStudioScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "مرکز مدل هوش مصنوعی", subtitle = "مدل‌های گفتار به متن، نصب یک‌ضربه‌ای و رونویسی آفلاین", onBack = onBack) }
         item {
@@ -386,7 +387,7 @@ internal fun AiStudioScreen(
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Mic, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text(
                         "گفتار به متن (آفلاین)",
                         color = OsPalette.textPrimary,
@@ -449,7 +450,7 @@ internal fun AiStudioScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = { startTranscription(checkpointExists) },
                         enabled = selectedVideo != null && speechProvider != null && !isAnyTranscribing && busy == null,
@@ -525,7 +526,7 @@ internal fun AiStudioScreen(
                 StudioCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(OsSpacing.sm))
                         Text(
                             "بینش‌های متن (آفلاین)",
                             color = OsPalette.textPrimary,
@@ -607,7 +608,7 @@ internal fun AiStudioScreen(
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Language, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text(
                         "ترجمهٔ زیرنویس",
                         color = OsPalette.textPrimary,
@@ -650,7 +651,7 @@ internal fun AiStudioScreen(
                 val model = models[index]
                 StudioCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                             Text(model.displayName, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "${OsNumbers.size(model.sizeBytes)} • ${model.languageTag ?: "بدون زبان"} • " +
@@ -710,7 +711,7 @@ internal fun AiStudioScreen(
                 LocalModelCatalog.definitions.forEach { definition ->
                     val isInstalled = models.any { it.id == definition.id }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(definition.displayName, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                                 if (isInstalled) {
@@ -737,7 +738,7 @@ internal fun AiStudioScreen(
                                 .onFailure { error = "مرورگر برای باز کردن صفحهٔ مدل در دسترس نیست." }
                         }) {
                             Icon(Icons.Outlined.Download, contentDescription = null, tint = OsPalette.accent)
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(OsSpacing.xs))
                             Text("منبع", color = OsPalette.accent)
                         }
                     }
@@ -846,7 +847,7 @@ internal fun AiStudioScreen(
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text(
                         "حریم خصوصی: صدا، زیرنویس‌ها و فراداده در حافظهٔ خصوصی برنامه می‌مانند و به هیچ سروری ارسال نمی‌شوند.",
                         color = OsPalette.textSecondary,

@@ -38,6 +38,7 @@ import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
+import com.path.player.designsystem.OsSpacing
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.DuplicateVerification
 import com.path.player.studio.DuplicateVerifier
@@ -77,11 +78,11 @@ internal fun StorageScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "ابزار حافظه", subtitle = "فقط خواندن؛ هیچ فایلی حذف یا جابه‌جا نمی‌شود", onBack = onBack) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 OsStatusPill("${overview.totalVideos} ویدیو")
                 OsStatusPill(OsNumbers.size(overview.totalBytes))
                 OsStatusPill("${OsNumbers.count(overview.duplicateCandidates.size)} گروه هم‌حجم", positive = overview.duplicateCandidates.isEmpty())
@@ -91,7 +92,7 @@ internal fun StorageScreen(
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text("حجم پوشه‌ها", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 }
                 if (overview.folders.isEmpty()) {
@@ -121,7 +122,7 @@ internal fun StorageScreen(
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text("نامزدهای فایل تکراری", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 }
                 Text(
@@ -196,7 +197,7 @@ internal fun StorageScreen(
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.HealthAndSafety, contentDescription = null, tint = OsPalette.accent)
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(OsSpacing.sm))
                     Text("بررسی سلامت فایل‌ها", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 }
                 Text(
@@ -262,7 +263,7 @@ internal fun StorageScreen(
                 StudioCard {
                     Text("فایل‌های حجیم (بیش از ۱ گیگابایت)", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     overview.largeVideos.take(10).forEach { video ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = OsSpacing.xxs), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 video.displayName,
                                 color = OsPalette.textPrimary,

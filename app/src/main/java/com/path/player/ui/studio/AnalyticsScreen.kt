@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.path.player.designsystem.OsIdentity
+import com.path.player.designsystem.OsSpacing
 import com.path.player.studio.WatchSummary
 import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.Os6PageHeader
@@ -64,17 +65,17 @@ internal fun AnalyticsScreen(
             top = 8.dp,
             bottom = 110.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "آمار تماشا", subtitle = "محاسبهٔ محلی زمان واقعی تماشا، بدون ارسال داده", onBack = onBack) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 WatchStatCard("امروز", summary.todayMs, Modifier.weight(1f))
                 WatchStatCard("۷ روز", summary.last7DaysMs, Modifier.weight(1f))
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 WatchStatCard("۳۰ روز", summary.last30DaysMs, Modifier.weight(1f))
                 WatchStatCard("کل", summary.totalMs, Modifier.weight(1f))
             }
@@ -87,7 +88,7 @@ internal fun AnalyticsScreen(
                     Text("روند ۱۴ روز اخیر", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     summary.daily.take(14).reversed().forEach { day ->
                         val date = LocalDate.ofEpochDay(day.epochDay)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                             Text(
                                 date.format(DateTimeFormatter.ofPattern("MM-dd")),
                                 color = OsPalette.textMuted,
@@ -121,7 +122,7 @@ internal fun AnalyticsScreen(
                 StudioCard {
                     Text("بیشترین تماشا", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     summary.topMedia.forEach { item ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = OsSpacing.xxs), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 nameByUri[item.mediaUri] ?: item.mediaUri.takeLast(50),
                                 color = OsPalette.textPrimary,
@@ -180,7 +181,7 @@ private fun WatchStatCard(label: String, valueMs: Long, modifier: Modifier = Mod
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)
         ) {
             Text(label, color = OsPalette.textMuted, style = MaterialTheme.typography.labelSmall)
             Text(formatWatchDuration(valueMs), color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)

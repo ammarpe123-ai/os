@@ -41,6 +41,7 @@ import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.osPlayerChrome
 import com.path.player.designsystem.OsRadius
 import com.path.player.designsystem.OsSpatialSurface
@@ -270,7 +271,7 @@ internal fun AudioSurfacePanel(
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                     Text(
                         plan.focusLabel,
                         color = OsPalette.textPrimary,
@@ -293,7 +294,7 @@ internal fun AudioSurfacePanel(
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
