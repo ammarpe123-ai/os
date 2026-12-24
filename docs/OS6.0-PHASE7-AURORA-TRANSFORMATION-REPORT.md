@@ -266,6 +266,7 @@ device-checked. OS 6.0 remains incomplete.
 | Slice-1 implementation commit | `ce3dcd0d0cc43600f934e9e1183598f25d6b6170` — proven an ancestor of HEAD after `git fetch --deepen=100` |
 | Worktree before work | clean, no untracked files |
 | Local vs remote before work | 0 ahead / 0 behind |
+| Ending HEAD | `84c99d0a5ffcac32540281acf4eac619d275b053` (slice-2 commit), pushed fast-forward and re-verified with `git ls-remote` |
 
 Reconnaissance corrected two claims in the slice-1 report and found the real remaining gaps:
 

@@ -507,7 +507,8 @@ six-round independent bug audit starts only after Phase 7.
 Branch `development/os-6.0-media-intelligence-20261223`. Start HEAD
 `11fe13bcb490b2930777dfa719940bc00b0eff3c`; slice-1 implementation `ce3dcd0d0cc43600f934e9e1183598f25d6b6170`
 proven an ancestor after `git fetch --deepen=100`. Worktree clean; 0 ahead / 0 behind the remote before
-work.
+work. Slice-2 commit `84c99d0a5ffcac32540281acf4eac619d275b053`, pushed fast-forward and re-verified
+with `git ls-remote`.
 
 ### What was run
 
