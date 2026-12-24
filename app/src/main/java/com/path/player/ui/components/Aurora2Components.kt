@@ -67,7 +67,11 @@ import com.path.player.ui.aurora2.AuroraHero
 import com.path.player.ui.aurora2.AuroraHomeStat
 import com.path.player.ui.aurora2.AuroraHomeStatKind
 
-/** Large, calm page header used by every top-level AURORA 2.0 screen. */
+/**
+ * AURORA 2.0 header entry point. It now delegates to [Os6PageHeader] so there is exactly one
+ * header body in the app; the parameter list is kept so existing screens (and Studio's shared
+ * sub-header) did not need a mechanical rewrite.
+ */
 @Composable
 internal fun AuroraPageHeader(
     eyebrow: String,
@@ -77,63 +81,14 @@ internal fun AuroraPageHeader(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                OsIconAction(
-                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "بازگشت",
-                    onClick = onBack,
-                    tint = OsPalette.textPrimary
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(auroraIceVioletBrush())
-                    )
-                    Text(
-                        eyebrow,
-                        color = OsPalette.auroraIce,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-                Text(
-                    title,
-                    color = OsPalette.textPrimary,
-                    style = MaterialTheme.typography.headlineLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (subtitle != null) {
-                    Text(
-                        subtitle,
-                        color = OsPalette.textSecondary,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            actions()
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(OsPalette.auroraIce.copy(alpha = 0.45f), OsPalette.border.copy(alpha = 0.15f), Color.Transparent)
-                    )
-                )
-        )
-    }
+    Os6PageHeader(
+        title = title,
+        modifier = modifier,
+        eyebrow = eyebrow,
+        subtitle = subtitle,
+        onBack = onBack,
+        actions = actions
+    )
 }
 
 /** Four compact, real measurements. Never rendered with invented values. */
@@ -597,7 +552,10 @@ internal fun AuroraEmptyState(
     }
 }
 
-/** Section heading with a real count badge and an optional action. */
+/**
+ * Section heading with a real count badge and an optional action. The rail, eyebrow and title
+ * typography come from [OsSectionHeader] so a section heading is one component, not three.
+ */
 @Composable
 internal fun AuroraSectionHeading(
     title: String,
@@ -607,32 +565,25 @@ internal fun AuroraSectionHeading(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .width(3.dp)
-                .height(30.dp)
-                .clip(CircleShape)
-                .background(auroraIceVioletBrush())
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(eyebrow, color = OsPalette.auroraIce, style = MaterialTheme.typography.labelSmall)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
+    OsSectionHeader(
+        title = title,
+        modifier = modifier,
+        eyebrow = eyebrow,
+        action = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 AuroraCountBadge(count)
+                if (actionLabel != null && onAction != null) {
+                    Text(
+                        actionLabel,
+                        color = OsPalette.accent,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                            .clickable(role = Role.Button, onClick = onAction)
+                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
-        if (actionLabel != null && onAction != null) {
-            Text(
-                actionLabel,
-                color = OsPalette.accent,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
-                    .clickable(role = Role.Button, onClick = onAction)
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
-            )
-        }
-    }
+    )
 }

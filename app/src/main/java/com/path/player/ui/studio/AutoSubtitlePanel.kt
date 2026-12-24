@@ -1,5 +1,8 @@
 package com.path.player.ui.studio
 
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
+
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,7 +21,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -465,28 +467,22 @@ internal fun AutoSubtitlePanel(
     }
 
     consentPending?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { consentPending = null },
-            title = { Text("دانلود مدل ترجمهٔ روی‌دستگاه") },
-            text = {
-                Text(
-                    "اگر زبان صدا با ${pending.targetLanguageTag?.let(TranslationLanguages::displayName).orEmpty()} متفاوت باشد، " +
-                        "مدل ترجمهٔ ML Kit یک‌بار از سرویس گوگل دانلود می‌شود؛ این دانلود به Wi‑Fi نیاز دارد و ممکن است داده مصرف کند. " +
-                        "در این مرحله فقط درخواست مدل به گوگل می‌رود، نه متن زیرنویس. " +
-                        "پس از دانلود، ترجمه روی همین گوشی و آفلاین اجرا می‌شود و متن زیرنویس به سرورهای پروژه ارسال نمی‌شود. " +
-                        "ادامه می‌دهی؟"
-                )
+        Aurora3Dialog(
+            title = "دانلود مدل ترجمهٔ روی‌دستگاه",
+            message = "اگر زبان صدا با ${pending.targetLanguageTag?.let(TranslationLanguages::displayName).orEmpty()} متفاوت باشد، " +
+                "مدل ترجمهٔ ML Kit یک‌بار از سرویس گوگل دانلود می‌شود؛ این دانلود به Wi‑Fi نیاز دارد و ممکن است داده مصرف کند. " +
+                "در این مرحله فقط درخواست مدل به گوگل می‌رود، نه متن زیرنویس. " +
+                "پس از دانلود، ترجمه روی همین گوشی و آفلاین اجرا می‌شود و متن زیرنویس به سرورهای پروژه ارسال نمی‌شود. " +
+                "ادامه می‌دهی؟",
+            tone = OsDialogTone.WARNING,
+            confirmLabel = "موافقم و ادامه",
+            onConfirm = {
+                val start = pending
+                consentPending = null
+                launch(start, consent = true)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val start = pending
-                    consentPending = null
-                    launch(start, consent = true)
-                }) { Text("موافقم و ادامه") }
-            },
-            dismissButton = {
-                TextButton(onClick = { consentPending = null }) { Text("لغو") }
-            }
+            dismissLabel = "لغو",
+            onDismiss = { consentPending = null }
         )
     }
 

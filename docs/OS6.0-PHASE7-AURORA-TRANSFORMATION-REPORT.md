@@ -1,0 +1,251 @@
+# OS 6.0 — Phase 7: AURORA 3.0 Interface Transformation
+
+**status: PARTIAL — slice 1 delivered (shared foundation, dialogs/menus, player chrome, accessibility,
+keyboard). The transformation is not complete and is not verified.**
+
+Date: 2026-12-24
+Branch: `development/os-6.0-media-intelligence-20261223`
+Author: OpenHands agent, on the user's explicit instruction
+«مرحله بعدی رو توسعه بده @OpenHands» (Phase 7 implementation only; no release, merge, PR or tag).
+
+---
+
+## 1. Repository state
+
+| Item | Value |
+| --- | --- |
+| Repository | `/workspace/project/os` (`https://github.com/ammarpe123-ai/os.git`) |
+| Branch | `development/os-6.0-media-intelligence-20261223` |
+| Starting HEAD | `b3df09ad7563bb9e60d31e35c326ca85f4add64d` (Phase 6 docs follow-up) |
+| Starting worktree | clean, no untracked files |
+| Remote HEAD before work | `b3df09ad7563bb9e60d31e35c326ca85f4add64d` — verified with `git ls-remote`, not only the local tracking ref |
+| Local vs remote before work | 0 ahead / 0 behind |
+| Clone depth | shallow (`grafted`); ancestry was not needed for this phase |
+| Ending HEAD | recorded in `AGENTS.md` and in the commit that adds this file |
+
+No stash, reset, clean, rebase, amend, force push or history rewrite was performed. `main`, the shared
+OS 4.1 branch, the OS 5.1 integration branch, the OS 5.2 feature branch, PR #11, release branches, tags
+and signing configuration were never touched. Package id, `applicationId`, `versionCode`,
+`versionName`, permissions, dependencies, Gradle files and the capability catalog are unchanged.
+
+---
+
+## 2. Reconnaissance
+
+### 2.1 What the UI architecture actually is
+
+- `MainActivity.kt` (~3.2k lines) owns playback, library state, persistence and navigation. Screens are
+  stateless and callback-driven.
+- `ui/OsAppShell.kt` is the app shell: it renders either the navigation host (bottom bar under the
+  breakpoint, rail above it, via `AuroraNavigationModel.layoutFor`) or a full-bleed surface (player,
+  history, intelligence search).
+- `designsystem/` holds the token layer: `OsTheme.kt` (`OsColors`, `OsPalette` façade, `OsContrast`,
+  `OsSystemBars`), `OsTokens.kt` (`OsRadius`, `OsDepth`), `OsSpacing.kt`/`OsDimens`, `OsMotion.kt`
+  (`LocalOsMotion`, reduced-motion aware), `OsLayoutMetrics.kt` (`MIN_TOUCH_TARGET_DP = 48`), and the
+  AURORA surfaces (`AuroraSurfaces.kt`: `OsSpatialSurface`, `OsGlassPanel`, `auroraPressScale`).
+- `ui/components/` is the shared component set (`OsComponents.kt`, `AuroraComponents.kt`,
+  `Aurora2Components.kt`, `Os6Components.kt`, `MediaInfoCards.kt`).
+
+### 2.2 Drift found (the real gap)
+
+| Area | Finding |
+| --- | --- |
+| Page headers | **Three** competing implementations: `Os6PageHeader` (PRISM, used by 4 screens), `AuroraPageHeader` (used by Studio sub-pages and history/playlists), `OsAuroraToolbar` (Aurora 1.x). Different type scale, different divider, different back affordance. |
+| Section headers | `OsSectionHeader` → `OsAuroraSectionHeader`, plus a fourth hand-rolled heading (`AuroraSectionHeading`) duplicating the rail + eyebrow + title. |
+| Empty states | `OsEmptyState` and `AuroraEmptyState` both existed with different icon treatment and spacing. |
+| Status pills | `OsStatusPill` (border + `labelMedium`) and `Os6StatusPill` (no border + `labelSmall`) rendered the same facts differently. |
+| Notices | `OsMessageCard` and `AuroraNotice` were the same primitive twice. |
+| Dialogs | **10** raw `AlertDialog` call sites across 10 files; each chose its own container colour, confirm emphasis and dismiss wording ("لغو" vs "انصراف"). Destructive confirms used a hand-built red `Surface`. |
+| Menus | Player overflow used bare Material `DropdownMenu`/`DropdownMenuItem`, so its container/radius/elevation disagreed with every card in the app. |
+| Player colours | Raw literals: `Color.White` ×11, `Color(0xCC000000)`, `Color(0xA11111A)`, `Color(0xFFF4F2FA)`, `Color(0xFFB9A5FF)`, audio-stage gradient stops — spread over `PlayerScreen.kt`, `AudioPlayerScreen.kt`, `PlaybackOverlayActions.kt`. Light mode had no policy for "chrome over video" at all. |
+| Keyboard | No hardware-keyboard path anywhere, although `Phase 7` scope requires `/`, `Esc`, `Space`. |
+| Bidi | 23 `OsBidiText` call sites existed, but Settings → About interpolated the raw version name and application id into a Persian sentence. |
+
+### 2.3 Screen / component inventory (Phase 7 view)
+
+| Surface | Header | Foundation state after this slice |
+| --- | --- | --- |
+| Home | `Os6PageHeader` | shared; hero/sections on shared components |
+| Library hub / Library / Folder detail / Series | `Os6PageHeader` + `OsSectionHeader` | shared |
+| Media intelligence search | `Os6PageHeader` + `OsSectionHeader` | shared |
+| Player (portrait + fullscreen) | none (overlay) | **migrated to `OsPlayerChrome` + `Aurora3Menu` + `Aurora3Dialog` hosts** |
+| Player sheets (tools/speed/subtitles/audio/sleep/queue) | `Os6PageHeader` inside sheet | shared |
+| History | `AuroraPageHeader` → now the same body as `Os6PageHeader` | shared |
+| Playlists | `AuroraPageHeader`, 3 raw dialogs | **migrated** to shared dialogs |
+| Settings | `Os6PageHeader`, searchable sections, advanced disclosure | shared; About now isolates Latin runs |
+| Studio hub and every Studio sub-page | `Os6PageHeader`/`AuroraPageHeader` + `OsSectionHeader` | shared header body |
+| Vault / Backup / Health / Analytics / Chapters | Studio header | **dialogs migrated**; headers now one body |
+| App lock | `AuroraPageHeader` | shared |
+
+---
+
+## 3. What was implemented in this slice
+
+### 3.1 New foundation files
+
+| File | Purpose |
+| --- | --- |
+| `designsystem/OsPlayerChrome.kt` | Tokens for chrome painted over media: `content`, `contentMuted`, `scrimTop`, `scrimBottom`, `pillContainer`, `accentOnMedia`, audio-stage gradient stops, `backdrop`, `stageGlowPrimary/Secondary`, `stageHairline`. Pure `osPlayerChromeFor(isDark)` plus `OsPlayerChromeContrast` (ratio helpers and an alpha `composite`). |
+| `designsystem/OsAccessibility.kt` | `OsActionId` (28 actions) → canonical Persian label, `OsA11y.label/allLabels`, `Modifier.osIconAction(id)`, `Modifier.osActionSemantics(text)`, `MIN_TOUCH_TARGET_DP`. |
+| `designsystem/OsKeyboardShortcut.kt` | Pure keyboard policy: `OsShortcutInput`, `OsShortcutIntent`, `OsShortcutContext`, `OsKeyboardShortcuts.intent/hints`. Text entry, PiP and locked controls always win over a shortcut. |
+| `ui/components/Aurora3Dialog.kt` | `Aurora3Dialog` with `OsDialogTone` (confirm / warning / destructive) and pure `OsDialogTones.spec/icon`. Destructive confirm is filled with the **error** role, never the accent; every tone has its own icon so colour is never the only signal. |
+| `ui/components/Aurora3Menu.kt` | `Aurora3Menu`, `Aurora3MenuItem`, `Aurora3DestructiveMenuItem`: one container, one radius, one border, 48 dp rows, disabled items announced as disabled. |
+
+### 3.2 Duplicates collapsed (one implementation per primitive)
+
+- `AuroraPageHeader` and `OsAuroraToolbar` now **delegate** to `Os6PageHeader`. `Os6PageHeader` gained a
+  nullable `eyebrow` (a compact toolbar has no room for one) and uses the shared back label.
+- `AuroraSectionHeading` now renders through `OsSectionHeader` (rail, eyebrow and title typography live
+  in one place; the count badge and action sit in the action slot).
+- `OsEmptyState` → `AuroraEmptyState`; `OsStatusPill` → `Os6StatusPill` (with a new `WARNING` tone so the
+  `positive = false` case maps to a real tone instead of a private palette); `OsMessageCard` →
+  `AuroraNotice`; `OsConfirmDialog` → `Aurora3Dialog`.
+- `OsSelectableRow` gained an optional `trailing` slot (used by the playlist picker instead of a
+  hand-built `TextButton` list).
+
+All of these keep their original names and parameter lists, so **no call site outside this change set had
+to be touched** and the previously large surface (48 `OsStatusPill`, 4 `OsEmptyState` and 4
+`AuroraEmptyState` call sites) inherits the unified body automatically.
+
+### 3.3 Call-site migrations
+
+- **Dialogs (10 → 0 raw `AlertDialog`).** History (clear history), Analytics (clear stats), Backup
+  (replace-all import), Vault (delete item), Health (cache cleanup), Playlists (rename / delete /
+  add-videos picker), Chapters (rename), auto-subtitle translation consent, and the shell playlist picker
+  all render through `Aurora3Dialog` with an explicit tone. Wording and behaviour are unchanged; only
+  the surface, icon and confirm emphasis are shared. `AlertDialog` imports that became dead were removed.
+- **Player chrome.** `PlayerScreen.kt` (portrait overlay, transport buttons, quick chips, tools chevron,
+  fullscreen overlay, seek feedback, scrims), `AudioPlayerScreen.kt` (audio stage) and
+  `PlaybackOverlayActions.kt` now read `osPlayerChrome()` instead of literal colours. The player has
+  **zero** remaining raw colour literals.
+- **Menus.** The player overflow menu uses `Aurora3Menu`/`Aurora3MenuItem` with the same five actions in
+  the same order and the same `onDismiss` behaviour.
+- **Bidi.** Settings → About isolates the installed version name and application id with
+  `OsBidiText.isolateLtr`, so a Latin run inside a Persian sentence can no longer reorder.
+
+### 3.4 Keyboard wiring (real, not decorative)
+
+`PlayerScreen` installs `Modifier.onPreviewKeyEvent` on both its fullscreen and portrait roots:
+
+- `Space` → `onTogglePlay()` — only with media, no sheet open, controls unlocked.
+- `F` → `onToggleFullscreen()`.
+- `Esc` → closes the open sheet and the overflow menu; it never exits the player.
+- Held keys are ignored (`nativeKeyEvent.repeatCount > 0`) so a repeat cannot spam play/pause.
+
+The `/` → open search intent is defined in the pure policy but **deliberately not wired**: a shell-wide
+preview handler cannot know whether a text field has focus before the key is delivered, and typing `/`
+into Settings search must not open another screen. It is not advertised in `hints()` and is documented
+as reserved.
+
+---
+
+## 4. Feature preservation — evidence from source tracing
+
+| Feature | Why it still works |
+| --- | --- |
+| Playback transport, seek, speed, tracks | Only colours changed in `PlayerTransportButton`, `PlayerQuickChip`, `PlaybackProgressPanel`; every callback (`onTogglePlay`, `onSeek`, `onSpeed`, `onSelectAudio`, `onSelectSubtitle`) is untouched. |
+| Overlay reveal / auto-hide / lock | `PlayerControlsVisibility`, `chrome.showTopBar/showTransport`, `markInteraction()` calls are unchanged; the new key handler calls the same `markInteraction()`. |
+| Subtitle sheet, appearance, offset, tracks | `PlayerSheetHost`/`SubtitleSheet` untouched apart from inherited dialog/menu components; all sheet callbacks forwarded verbatim. |
+| Audio-only surface | `AudioStage` still renders the same content; the gradient stops now come from `chrome.stageTop/Middle/Bottom` with identical values (`#14141F`, `#090910`, `#050508`) — pixel-identical. |
+| PiP | The `pipMode` early return is untouched; `chrome.backdrop` replaces `Color.Black` (`0xFF000000`). |
+| Backup replace-all | Same `applyBackup(pending, replace = true)` call, same guard `pendingImport != null`; only the dialog body moved. |
+| Vault delete / cache cleanup / history clear / stats clear | Identical `repository.delete(target.id)`, `CacheCleanupPolicy.eligibleFiles(...)`, `onClear()` calls and identical user-visible outcomes. |
+| Subtitles consent (ML Kit download) | Same `launch(pending, consent = true)` and same consent text; only the dialog surface changed. |
+| Chapter rename | Same `ChapterEditor.rename(...)` result handling, including `ChapterEditResult.Rejected` notice. |
+| Playlist add/rename/delete | Same `onAddToPlaylist`, `onRenamePlaylist`, `onDeletePlaylist`, same `LocalPlaylistPolicy.MAX_NAME_LENGTH` clamp. |
+| Settings | Only the About subtitle string changed; every toggle and persisted key untouched. |
+| Navigation, deep links, back | No route, `BackHandler` or destination code was modified. The player's existing `BackHandler`s still run before the new key handler matters (`Esc` ≠ Back). |
+
+No capability was added, upgraded or removed. `app/src/test/resources/os4-capability-matrix.json` was
+not regenerated because the catalog did not change.
+
+---
+
+## 5. Design decisions
+
+- **Chrome over media is theme-independent.** Video is dark in both themes, so a light-mode variant
+  would reduce contrast. Only the accent step changes (`#B9A7FF` dark, `#C8BAFF` light) because the
+  lighter step is what reads on a black frame in light mode.
+- **Tone, not colour, at the call site.** A screen states `CONFIRM`/`WARNING`/`DESTRUCTIVE`; the shared
+  surface decides colour and emphasis. That is what stops the "red but not really red" drift.
+- **Destructive ≠ accent.** A delete confirmation is filled with `error`; the ordinary accent stays
+  reserved for "the thing you came here to do".
+- **Dialogs keep the platform implementation.** TalkBack focus trap, Back handling and window-level
+  dismissal come from `AlertDialog`; hand-rolling a `Dialog` would have been a regression in exactly the
+  behaviours Phase 7 asks for.
+- **Motion.** New components animate nothing: `auroraPressScale` collapses to identity under reduced
+  motion, dialog windows follow the system animator scale, and the prism/glow gradients are static.
+- **Accessibility.** Every icon-only action in the migrated surfaces uses `OsA11y.label(...)` (Persian,
+  unique per action) and keeps the 48 dp floor; menu items and dialog buttons are ≥ 48 dp; status pills
+  gained an explicit `WARNING` tone so meaning is not carried by colour alone (the tone also selects a
+  different label in the calling screen).
+- **Bidi.** Latin runs go through `OsBidiText`; the About row is the last place that interpolated one raw.
+- **Performance.** The new components add no state, no allocation in layout, and no extra recomposition:
+  `osPlayerChrome()` reads `LocalOsColors` once per composable and returns a small immutable data class.
+  No blur, no shader, no per-frame work was introduced.
+
+---
+
+## 6. Tests authored — NOT RUN
+
+Authored as source only. Nothing below was executed; per the user's explicit instruction **no Gradle
+task, unit test, instrumentation test, compile, lint, assemble, emulator or device QA was run in this
+phase.**
+
+| Test | What it pins |
+| --- | --- |
+| `designsystem/OsKeyboardShortcutTest` | Space/Esc/F gating (no sheet, unlocked, has media), text-field precedence, PiP inertness, hints never advertise the unwired `/` binding |
+| `designsystem/OsAccessibilityLabelsTest` | no blank/duplicate labels, Persian text, 48 dp floor, total lookup |
+| `designsystem/OsPlayerChromeContrastTest` | chrome text ≥ 7:1, muted ≥ 4.5:1, accent ≥ 3:1 on black, theme independence, stage gradient monotonicity, alpha flattening |
+| `ui/components/OsDialogToneTest` | destructive uses `error` (never `accent`) for every accent/theme pair, warning+destructive require an explicit press, body contrast ≥ 4.5, one icon per tone |
+
+These are pure JVM tests with no Compose test rule and no device dependency.
+
+---
+
+## 7. Remaining gaps (why this is PARTIAL)
+
+The Phase 7 acceptance list requires **every** screen on the shared foundation and device QA across
+phone/tablet/TV. That is not what this pass delivered. Still open:
+
+1. **Raw `.dp`/`.sp` literals.** `.sp` literals outside the theme are already zero, but roughly 900
+   `.dp` literals remain across screens. `OsSpacing`/`OsDimens` exist; migrating every literal is a
+   screen-by-screen pass with real visual risk and no compiler feedback in this environment.
+2. **Header adoption on the remaining Studio sub-pages.** They already resolve to one header body
+   through `AuroraPageHeader`, but the internal `StudioSubHeader` wrapper still exists and should be
+   removed in the next slice.
+3. **Menus.** Only the player overflow uses `Aurora3Menu`; other `DropdownMenu` sites (Studio overflow,
+   library sort/more) are unconverted.
+4. **Sheets.** `ModalBottomSheet` styling still relies on `OsTheme` defaults; a shared
+   `Aurora3Sheet` (drag handle, corner radius, scrim, reduced-motion enter/exit) is not written yet.
+5. **`/` search shortcut** is defined but not wired (see §3.4), and no shell-level `Esc` handler exists.
+6. **D-pad / TV focus maps**, keyboard focus order audits and screen-reader walkthroughs are untouched.
+7. **Iconography** is still a mix of Material outlined/filled; a single icon set was not enforced.
+8. **Performance measurement** (frame time on a mid-range device) was not attempted — it requires a
+   device, which this environment does not have.
+9. **Nothing is verified.** No compile evidence exists for these edits. The four gates
+   (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin`,
+   `:app:assembleDebug`) must run before any of this is called working, and the six-round independent
+   bug audit comes after Phase 7.
+
+Known risks introduced by this slice, to be checked at the first build:
+
+- `Aurora3Dialog`'s `content` parameter is nullable and every call site passes it by name; the trailing
+  lambda form was deliberately avoided.
+- `Os6PageHeader`'s parameter order changed (`title` first). All four call sites use named arguments;
+  this was verified by grep, not by the compiler.
+- `Aurora3Menu` relies on the Material3 `DropdownMenu` overload that accepts `shape`, `containerColor`,
+  `tonalElevation` and `border`. That overload exists in the Material3 version pinned by the Compose BOM
+  in `libs.versions.toml`, but this is a static reading, not a compile.
+- The player key handler depends on something in the subtree holding focus for key events to arrive;
+  a touch-only session will not exercise it.
+
+---
+
+## 8. Honest status
+
+Phase 7 = **PARTIAL, slice 1 of N**. The shared foundation, the dialog/menu vocabulary, the player
+chrome token layer, the accessibility label registry and the keyboard policy are implemented and wired
+at the call sites listed above. The application-wide transformation described in
+`docs/OS6.0-IMPLEMENTATION-ROADMAP.md` §Phase 7 is **not** complete, **not** verified, and **not**
+device-checked. OS 6.0 remains incomplete.

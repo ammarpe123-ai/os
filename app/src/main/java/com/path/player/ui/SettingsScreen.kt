@@ -607,7 +607,9 @@ internal fun SettingsScreen(
         item {
             OsSectionCard(
                 title = OsIdentity.PRODUCT_NAME,
-                subtitle = "نسخهٔ نصب‌شدهٔ اندروید ${BuildConfig.VERSION_NAME} • بستهٔ ${BuildConfig.APPLICATION_ID}",
+                subtitle = "نسخهٔ نصب‌شدهٔ اندروید " +
+                    OsBidiText.isolateLtr(BuildConfig.VERSION_NAME) + " • بستهٔ " +
+                    OsBidiText.isolateLtr(BuildConfig.APPLICATION_ID),
                 icon = Icons.Outlined.Info
             ) {
                 Text(

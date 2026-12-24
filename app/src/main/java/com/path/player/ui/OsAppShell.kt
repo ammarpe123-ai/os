@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +46,8 @@ import com.path.player.feature.player.TrackOption
 import com.path.player.library.LibraryVideo
 import com.path.player.os4.OsExperienceMode
 import com.path.player.security.lock.AppLockSettings
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsSelectableRow
 import com.path.player.ui.studio.StudioActions
 import com.path.player.ui.studio.StudioScreen
 import com.path.player.ui.aurora2.AuroraNavLayout
@@ -562,13 +562,12 @@ internal fun OsPlaylistPickerDialog(
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = OsPalette.surfaceElevated,
-        titleContentColor = OsPalette.textPrimary,
-        textContentColor = OsPalette.textSecondary,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = {
+    Aurora3Dialog(
+        title = title,
+        onDismiss = onDismiss,
+        confirmLabel = null,
+        dismissLabel = "بستن",
+        content = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -589,22 +588,22 @@ internal fun OsPlaylistPickerDialog(
                     )
                 } else {
                     playlists.forEach { playlist ->
-                        TextButton(
+                        OsSelectableRow(
+                            title = playlist.name,
+                            subtitle = null,
+                            selected = false,
                             onClick = { onSelect(playlist.id) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                "${playlist.name} (${OsNumbers.count(playlist.videoUris.size)})",
-                                color = OsPalette.textPrimary,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                            trailing = {
+                                Text(
+                                    OsNumbers.count(playlist.videoUris.size),
+                                    color = OsPalette.textMuted,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("بستن", color = OsPalette.textSecondary) }
         }
     )
 }

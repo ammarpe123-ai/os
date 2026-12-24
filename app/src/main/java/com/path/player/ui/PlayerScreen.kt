@@ -56,8 +56,6 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +72,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.path.player.designsystem.OsKeyboardShortcuts
+import com.path.player.designsystem.OsShortcutContext
+import com.path.player.designsystem.OsShortcutInput
+import com.path.player.designsystem.OsShortcutIntent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
@@ -102,6 +109,11 @@ import com.path.player.OsGesturePlayerView
 import com.path.player.SubtitleAppearance
 import com.path.player.applySubtitleAppearance
 import com.path.player.designsystem.LocalOsMotion
+import com.path.player.designsystem.OsA11y
+import com.path.player.designsystem.OsActionId
+import com.path.player.designsystem.osPlayerChrome
+import com.path.player.ui.components.Aurora3Menu
+import com.path.player.ui.components.Aurora3MenuItem
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsGlassPanel
@@ -190,6 +202,7 @@ internal fun PlayerScreen(
     pipMode: Boolean = false,
     onVideoSizeChanged: (VideoSize) -> Unit = {}
 ) {
+    val chrome = osPlayerChrome()
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -287,7 +300,7 @@ internal fun PlayerScreen(
     )
 
     if (pipMode) {
-        Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+        Box(modifier = modifier.fillMaxSize().background(chrome.backdrop)) {
             VideoSurface(
                 player = player,
                 ui = ui,
@@ -330,6 +343,51 @@ internal fun PlayerScreen(
         )
     }
 
+    // Hardware-keyboard support (tablet folio, TV remote, DeX). Escape closes the top sheet and
+    // never exits the player; Space/F only act while no sheet covers the surface. Held keys are
+    // ignored so a repeat cannot toggle play/pause repeatedly.
+    val keyModifier = modifier.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount > 0) {
+            return@onPreviewKeyEvent false
+        }
+        val input = when (event.key) {
+            Key.Spacebar -> OsShortcutInput.SPACE
+            Key.Escape -> OsShortcutInput.ESCAPE
+            Key.F -> OsShortcutInput.KEY_F
+            else -> null
+        } ?: return@onPreviewKeyEvent false
+        val intent = OsKeyboardShortcuts.intent(
+            input,
+            OsShortcutContext(
+                playerOpen = true,
+                sheetOpen = sheet != PlayerSheetKind.NONE,
+                hasMedia = true,
+                playbackControlsLocked = ui.controlsLocked
+            )
+        )
+        when (intent) {
+            OsShortcutIntent.TOGGLE_PLAYBACK -> {
+                markInteraction()
+                onTogglePlay()
+                true
+            }
+
+            OsShortcutIntent.CLOSE_SURFACE -> {
+                sheet = PlayerSheetKind.NONE
+                menuOpen = false
+                true
+            }
+
+            OsShortcutIntent.TOGGLE_FULLSCREEN -> {
+                markInteraction()
+                onToggleFullscreen()
+                true
+            }
+
+            else -> false
+        }
+    }
+
     if (ui.isFullscreen) {
         FullscreenPlayer(
             player = player,
@@ -364,13 +422,13 @@ internal fun PlayerScreen(
             onExitFullscreen = onToggleFullscreen,
             onSeekGesture = onSeekGesture,
             sheetHost = sheetHost,
-            modifier = modifier
+            modifier = keyModifier
         )
         return
     }
 
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(OsPalette.background)) {
+    BoxWithConstraints(modifier = keyModifier.fillMaxSize().background(OsPalette.background)) {
         val landscape = maxWidth > maxHeight
         // Audio-only media has no 16:9 frame to protect, so the stage gets a taller canvas
         // while still leaving room for the info card and the bottom navigation area.
@@ -388,7 +446,7 @@ internal fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(videoHeight)
-                    .background(Color.Black)
+                    .background(chrome.backdrop)
             ) {
                 VideoSurface(
                     player = player,
@@ -415,7 +473,7 @@ internal fun PlayerScreen(
                             .background(OsPalette.scrim)
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        Text(ui.seekFeedback, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(ui.seekFeedback, color = chrome.content, fontWeight = FontWeight.Bold)
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(
@@ -454,7 +512,7 @@ internal fun PlayerScreen(
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0x00000000), Color(0xCC000000))
+                                    listOf(chrome.scrimTop, chrome.scrimBottom)
                                 )
                             )
                     ) {
@@ -975,6 +1033,7 @@ private fun PlayerSheetHost(
 
 @Composable
 private fun PlayerToolsChevron(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val chrome = osPlayerChrome()
     Surface(
         modifier = modifier
             .size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
@@ -991,7 +1050,7 @@ private fun PlayerToolsChevron(onClick: () -> Unit, modifier: Modifier = Modifie
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                 contentDescription = "باز کردن ابزارهای پخش",
-                tint = Color.White
+                tint = chrome.content
             )
         }
     }
@@ -1014,27 +1073,28 @@ private fun PlayerTopOverlay(
     sleepTimerLabel: String?,
     onOpenSleepTimer: () -> Unit
 ) {
+    val chrome = osPlayerChrome()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color(0x00000000))))
+            .background(Brush.verticalGradient(listOf(chrome.scrimBottom, chrome.scrimTop)))
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "بازگشت", tint = Color.White)
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = OsA11y.label(OsActionId.BACK), tint = chrome.content)
         }
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(
                 title,
-                color = Color.White,
+                color = chrome.content,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 "پخش · ${OsBidiText.isolateLtr("OS PRISM")}",
-                color = Color(0xB3FFFFFF),
+                color = chrome.contentMuted,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1047,7 +1107,7 @@ private fun PlayerTopOverlay(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xAA11111A))
+                    .background(chrome.pillContainer)
                     .clickable(role = Role.Button, onClick = onOpenSleepTimer)
                     .heightIn(min = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                     .padding(horizontal = 8.dp, vertical = 5.dp)
@@ -1060,44 +1120,46 @@ private fun PlayerTopOverlay(
             Icon(
                 if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                 contentDescription = if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
-                tint = if (isFavorite) OsPalette.accent else Color.White
+                tint = if (isFavorite) chrome.accentOnMedia else chrome.content
             )
         }
         IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
             Icon(
                 Icons.Filled.Fullscreen,
-                contentDescription = "ورود به تمام صفحه",
-                tint = Color.White
+                contentDescription = OsA11y.label(OsActionId.FULLSCREEN_ENTER),
+                tint = chrome.content
             )
         }
         Box {
             IconButton(onClick = onMenuOpen, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = "گزینه‌های بیشتر", tint = Color.White)
+                Icon(Icons.Outlined.MoreVert, contentDescription = OsA11y.label(OsActionId.MORE), tint = chrome.content)
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
-                DropdownMenuItem(
-                    text = { Text("پنل پخش") },
-                    leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
+            Aurora3Menu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
+                Aurora3MenuItem(
+                    text = "پنل پخش",
+                    icon = Icons.Outlined.Tune,
                     onClick = { onMenuDismiss(); onOpenPlayback() }
                 )
-                DropdownMenuItem(
-                    text = { Text(if (sleepTimerLabel != null) "تایمر خواب • $sleepTimerLabel" else "تایمر خواب") },
-                    leadingIcon = { Icon(Icons.Outlined.Bedtime, contentDescription = null) },
+                Aurora3MenuItem(
+                    text = if (sleepTimerLabel != null) "تایمر خواب • $sleepTimerLabel" else "تایمر خواب",
+                    icon = Icons.Outlined.Bedtime,
                     onClick = { onMenuDismiss(); onOpenSleepTimer() }
                 )
-                DropdownMenuItem(
-                    text = { Text("افزودن به فهرست پخش") },
-                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                Aurora3MenuItem(
+                    text = "افزودن به فهرست پخش",
+                    icon = Icons.Outlined.Add,
                     onClick = { onMenuDismiss(); onAddToPlaylist() }
                 )
-                if (pipAvailable) DropdownMenuItem(
-                    text = { Text("پنجرهٔ شناور") },
-                    leadingIcon = { Icon(Icons.Outlined.PictureInPictureAlt, contentDescription = null) },
-                    onClick = { onMenuDismiss(); onPictureInPicture() }
-                )
-                DropdownMenuItem(
-                    text = { Text("تمام صفحه") },
-                    leadingIcon = { Icon(Icons.Filled.Fullscreen, contentDescription = null) },
+                if (pipAvailable) {
+                    Aurora3MenuItem(
+                        text = "پنجرهٔ شناور",
+                        icon = Icons.Outlined.PictureInPictureAlt,
+                        onClick = { onMenuDismiss(); onPictureInPicture() }
+                    )
+                }
+                Aurora3MenuItem(
+                    text = "تمام صفحه",
+                    icon = Icons.Filled.Fullscreen,
                     onClick = { onMenuDismiss(); onToggleFullscreen() }
                 )
             }
@@ -1196,6 +1258,7 @@ private fun PlayerTransportButton(
     primary: Boolean,
     onClick: () -> Unit
 ) {
+    val chrome = osPlayerChrome()
     Surface(
         modifier = Modifier
             .size(size)
@@ -1212,7 +1275,7 @@ private fun PlayerTransportButton(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (action.enabled) Color.White else Color.White.copy(alpha = 0.38f),
+                tint = if (action.enabled) chrome.content else chrome.content.copy(alpha = 0.42f),
                 modifier = Modifier.size(if (primary) 30.dp else 24.dp)
             )
         }
@@ -1228,6 +1291,7 @@ private fun PlayerQuickChip(
     minHeight: Dp,
     onClick: () -> Unit
 ) {
+    val chrome = osPlayerChrome()
     Surface(
         modifier = Modifier
             .heightIn(min = minHeight)
@@ -1238,7 +1302,7 @@ private fun PlayerQuickChip(
                 contentDescription = description
             },
         shape = RoundedCornerShape(12.dp),
-        color = if (active) OsPalette.accent.copy(alpha = 0.28f) else OsPalette.scrim,
+        color = if (active) OsPalette.accent.copy(alpha = 0.28f) else chrome.pillContainer,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
             if (active) OsPalette.accent else OsPalette.accent.copy(alpha = 0.4f)
@@ -1250,7 +1314,7 @@ private fun PlayerQuickChip(
         ) {
             Text(
                 text,
-                color = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
+                color = if (enabled) chrome.content else chrome.content.copy(alpha = 0.42f),
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1
             )
@@ -1524,7 +1588,8 @@ private fun FullscreenPlayer(
     sheetHost: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+    val chrome = osPlayerChrome()
+    Box(modifier = modifier.fillMaxSize().background(chrome.backdrop)) {
         VideoSurface(
             player = player,
             ui = ui,
@@ -1542,7 +1607,7 @@ private fun FullscreenPlayer(
                     .background(OsPalette.scrim)
                     .padding(horizontal = 22.dp, vertical = 14.dp)
             ) {
-                Text(ui.seekFeedback, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text(ui.seekFeedback, color = chrome.content, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
         }
         androidx.compose.animation.AnimatedVisibility(
@@ -1559,11 +1624,11 @@ private fun FullscreenPlayer(
                     onClick = onExitFullscreen,
                     modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "خروج از تمام‌صفحه", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = OsA11y.label(OsActionId.FULLSCREEN_EXIT), tint = chrome.content)
                 }
                 Text(
                     ui.displayName,
-                    color = Color.White,
+                    color = chrome.content,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1601,7 +1666,7 @@ private fun FullscreenPlayer(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0x00000000), Color(0xCC000000))
+                            listOf(chrome.scrimTop, chrome.scrimBottom)
                         )
                     )
             ) {

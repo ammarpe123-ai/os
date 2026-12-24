@@ -45,6 +45,7 @@ import com.path.player.AudioStudioSettings
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.osPlayerChrome
 import com.path.player.designsystem.OsRadius
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.feature.player.AudioEffectSupport
@@ -84,13 +85,14 @@ internal fun audioSurfacePlan(ui: PlayerUiState): AudioSurfacePlan = AudioSurfac
 @Composable
 internal fun AudioStage(ui: PlayerUiState, modifier: Modifier = Modifier) {
     val plan = audioSurfacePlan(ui)
+    val chrome = osPlayerChrome()
     Box(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF14141F), Color(0xFF090910), Color(0xFF050508))
+                    listOf(chrome.stageTop, chrome.stageMiddle, chrome.stageBottom)
                 )
             ),
         contentAlignment = Alignment.Center
@@ -101,8 +103,8 @@ internal fun AudioStage(ui: PlayerUiState, modifier: Modifier = Modifier) {
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            Color(0x3D3E7BFF),
-                            Color(0x1A12C8B8),
+                            chrome.stageGlowPrimary,
+                            chrome.stageGlowSecondary,
                             Color.Transparent
                         ),
                         radius = 900f
@@ -120,7 +122,7 @@ internal fun AudioStage(ui: PlayerUiState, modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .size(96.dp)
                     .clip(CircleShape)
-                    .background(Color(0x1FFFFFFF)),
+                    .background(chrome.stageHairline),
                 contentAlignment = Alignment.Center
             ) {
                 OsPrismMark(size = 62.dp)
@@ -133,7 +135,7 @@ internal fun AudioStage(ui: PlayerUiState, modifier: Modifier = Modifier) {
             )
             Text(
                 ui.displayName,
-                color = Color.White,
+                color = chrome.content,
                 style = MaterialTheme.typography.headlineSmall,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -142,7 +144,7 @@ internal fun AudioStage(ui: PlayerUiState, modifier: Modifier = Modifier) {
             if (ui.sourceDescription.isNotBlank()) {
                 Text(
                     ui.sourceDescription,
-                    color = Color(0xB3FFFFFF),
+                    color = chrome.contentMuted,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -171,7 +173,7 @@ internal fun AudioStage(ui: PlayerUiState, modifier: Modifier = Modifier) {
             }
             Text(
                 OsBidiText.clockPair(ui.playback.positionMs, ui.playback.durationMs),
-                color = Color.White,
+                color = chrome.content,
                 style = MaterialTheme.typography.titleMedium
             )
         }

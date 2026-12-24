@@ -1,10 +1,14 @@
 package com.path.player.ui
 
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +31,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -37,7 +40,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsNumbers
@@ -306,42 +309,39 @@ internal fun PlaylistsScreen(
 
     renameTarget?.let { (id, currentName) ->
         var value by remember(id) { mutableStateOf(currentName) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            title = { Text("تغییر نام فهرست") },
-            text = {
+        Aurora3Dialog(
+            title = "تغییر نام فهرست",
+            confirmLabel = "ذخیره",
+            onConfirm = {
+                onRenamePlaylist(id, value)
+                renameTarget = null
+            },
+            confirmEnabled = value.isNotBlank(),
+            dismissLabel = "لغو",
+            onDismiss = { renameTarget = null },
+            content = {
                 OsInputField(
                     value = value,
                     onValueChange = { value = it.take(LocalPlaylistPolicy.MAX_NAME_LENGTH + 4) },
                     label = "نام تازهٔ فهرست"
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onRenamePlaylist(id, value)
-                        renameTarget = null
-                    },
-                    enabled = value.isNotBlank()
-                ) { Text("ذخیره") }
-            },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("لغو") } }
+            }
         )
     }
 
     deleteTarget?.let { id ->
         val name = state.playlists.firstOrNull { it.id == id }?.name ?: "این فهرست"
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("حذف فهرست") },
-            text = { Text("«$name» حذف شود؟ فایل‌های ویدیو حذف نمی‌شوند.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDeletePlaylist(id)
-                    deleteTarget = null
-                }) { Text("حذف", color = OsPalette.error) }
+        Aurora3Dialog(
+            title = "حذف فهرست",
+            message = "«$name» حذف شود؟ فایل‌های ویدیو حذف نمی‌شوند.",
+            tone = OsDialogTone.DESTRUCTIVE,
+            confirmLabel = "حذف",
+            onConfirm = {
+                onDeletePlaylist(id)
+                deleteTarget = null
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("لغو") } }
+            dismissLabel = "لغو",
+            onDismiss = { deleteTarget = null }
         )
     }
 
@@ -371,10 +371,14 @@ private fun AddVideosDialog(
             normalized.isBlank() || com.path.player.library.normalizeLibrarySearchText(it.displayName).contains(normalized)
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("افزودن ویدیو از کتابخانه") },
-        text = {
+    Aurora3Dialog(
+        title = "افزودن ویدیو از کتابخانه",
+        onDismiss = onDismiss,
+        confirmLabel = "افزودن ${OsNumbers.count(selected.size)} مورد",
+        confirmEnabled = selected.isNotEmpty(),
+        onConfirm = { onConfirm(selected.toList()) },
+        dismissLabel = "لغو",
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OsInputField(
                     value = query,
@@ -385,9 +389,12 @@ private fun AddVideosDialog(
                 LazyColumn(modifier = Modifier.height(320.dp)) {
                     items(filtered, key = { it.uri }) { video ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                selected = if (video.uri in selected) selected - video.uri else selected + video.uri
-                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+                                .clickable {
+                                    selected = if (video.uri in selected) selected - video.uri else selected + video.uri
+                                },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
@@ -407,12 +414,6 @@ private fun AddVideosDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(selected.toList()) }, enabled = selected.isNotEmpty()) {
-                Text("افزودن ${OsNumbers.count(selected.size)} مورد")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } }
+        }
     )
 }

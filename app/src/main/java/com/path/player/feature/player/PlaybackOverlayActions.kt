@@ -23,12 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.path.player.designsystem.osPlayerChrome
 
 @Composable
 internal fun PlaybackOverlayActions(
@@ -43,18 +43,19 @@ internal fun PlaybackOverlayActions(
     modifier: Modifier = Modifier
 ) {
     var orientationMenuExpanded by remember { mutableStateOf(false) }
+    val chrome = osPlayerChrome()
 
     Row(
         modifier = modifier.padding(12.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xAA11111A)),
+            .background(chrome.pillContainer),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (!controlsLocked) {
             Text(
                 mediaTitle,
                 modifier = Modifier.padding(start = 12.dp),
-                color = Color(0xFFF4F2FA),
+                color = chrome.content,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -67,13 +68,13 @@ internal fun PlaybackOverlayActions(
                 }
                 onResizeModeChange(nextMode)
             }) {
-                Icon(Icons.Default.AspectRatio, contentDescription = "تغییر حالت نمایش تصویر", tint = Color(0xFFB9A5FF))
+                Icon(Icons.Default.AspectRatio, contentDescription = "تغییر حالت نمایش تصویر", tint = chrome.accentOnMedia)
             }
             IconButton(onClick = { orientationMenuExpanded = true }) {
                 Icon(
                     Icons.Default.ScreenRotation,
                     contentDescription = "جهت صفحه: ${orientationMode.label}",
-                    tint = Color(0xFFB9A5FF)
+                    tint = chrome.accentOnMedia
                 )
             }
             DropdownMenu(
@@ -100,12 +101,12 @@ internal fun PlaybackOverlayActions(
             Icon(
                 if (controlsLocked) Icons.Default.LockOpen else Icons.Default.Lock,
                 contentDescription = if (controlsLocked) "بازکردن کنترل‌ها" else "قفل کنترل‌ها",
-                tint = if (controlsLocked) Color(0xFFB9A5FF) else Color(0xFFF4F2FA)
+                tint = if (controlsLocked) chrome.accentOnMedia else chrome.content
             )
         }
         if (!controlsLocked) {
             IconButton(onClick = onExitFullscreen) {
-                Icon(Icons.Default.FullscreenExit, contentDescription = "خروج از تمام صفحه", tint = Color(0xFFF4F2FA))
+                Icon(Icons.Default.FullscreenExit, contentDescription = "خروج از تمام صفحه", tint = chrome.content)
             }
         }
     }

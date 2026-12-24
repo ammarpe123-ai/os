@@ -1,5 +1,8 @@
 package com.path.player.ui.studio
 
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
+
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,14 +27,12 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -396,30 +397,27 @@ internal fun VaultScreen(
     }
 
     deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("حذف از گنجینه") },
-            text = { Text("«${target.displayName}» برای همیشه حذف می‌شود. این کار برگشت‌پذیر نیست.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        val deleted = withContext(Dispatchers.IO) {
-                            runCatching { repository.delete(target.id) }.getOrDefault(false)
-                        }
-                        deleteTarget = null
-                        refresh()
-                        message = if (deleted) {
-                            "فایل حذف شد."
-                        } else {
-                            "حذف کامل نشد؛ وضعیت فهرست و پاک‌سازی دیسک را بررسی کن."
-                        }
+        Aurora3Dialog(
+            title = "حذف از گنجینه",
+            message = "«${target.displayName}» برای همیشه حذف می‌شود. این کار برگشت‌پذیر نیست.",
+            tone = OsDialogTone.DESTRUCTIVE,
+            confirmLabel = "حذف",
+            onConfirm = {
+                scope.launch {
+                    val deleted = withContext(Dispatchers.IO) {
+                        runCatching { repository.delete(target.id) }.getOrDefault(false)
                     }
-                }) { Text("حذف", color = OsPalette.error) }
+                    deleteTarget = null
+                    refresh()
+                    message = if (deleted) {
+                        "فایل حذف شد."
+                    } else {
+                        "حذف کامل نشد؛ وضعیت فهرست و پاک‌سازی دیسک را بررسی کن."
+                    }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("انصراف") }
-            },
-            containerColor = OsPalette.surfaceElevated
+            dismissLabel = "انصراف",
+            onDismiss = { deleteTarget = null }
         )
     }
 }

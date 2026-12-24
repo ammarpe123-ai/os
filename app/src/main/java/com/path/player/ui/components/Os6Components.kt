@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.path.player.designsystem.OsA11y
+import com.path.player.designsystem.OsActionId
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
@@ -90,14 +92,18 @@ private fun DrawScope.drawPrismBars(brush: Brush) {
 }
 
 /**
- * OS 6.0 top-level page header. Persian eyebrow, brand mark and a refracted hairline. It is a
- * drop-in successor to the previous Aurora header on the primary surfaces.
+ * The single AURORA 3.0 page header: Persian eyebrow, brand mark and a refracted hairline.
+ *
+ * Every surface uses this one implementation — top-level tabs, Studio sub-pages, history and
+ * playlist screens. [AuroraPageHeader] and `OsAuroraToolbar` delegate here, so the previous
+ * three competing header bodies can no longer drift apart. [eyebrow] is nullable because a
+ * compact toolbar has no room for one.
  */
 @Composable
 internal fun Os6PageHeader(
-    eyebrow: String,
     title: String,
     modifier: Modifier = Modifier,
+    eyebrow: String? = null,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
@@ -107,7 +113,7 @@ internal fun Os6PageHeader(
             if (onBack != null) {
                 OsIconAction(
                     icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "بازگشت",
+                    contentDescription = OsA11y.label(OsActionId.BACK),
                     onClick = onBack,
                     tint = OsPalette.textPrimary
                 )
@@ -116,14 +122,16 @@ internal fun Os6PageHeader(
             OsPrismMark()
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    eyebrow,
-                    color = OsPalette.auroraIce,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!eyebrow.isNullOrBlank()) {
+                    Text(
+                        eyebrow,
+                        color = OsPalette.auroraIce,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     title,
                     color = OsPalette.textPrimary,
@@ -232,12 +240,14 @@ internal fun Os6StatusPill(
     text: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    tone: Os6PillTone = Os6PillTone.NEUTRAL
+    tone: Os6PillTone = Os6PillTone.NEUTRAL,
+    compact: Boolean = true
 ) {
     val (container, content) = when (tone) {
         Os6PillTone.NEUTRAL -> OsPalette.surfaceElevated to OsPalette.textSecondary
         Os6PillTone.ACCENT -> OsPalette.accentContainer to OsPalette.textPrimary
         Os6PillTone.SUCCESS -> OsPalette.successContainer to OsPalette.success
+        Os6PillTone.WARNING -> OsPalette.warningContainer to OsPalette.warning
         // Over media the pill sits on a black scrim in both themes, so it must not read the
         // theme surface: a light-theme surface would vanish against the video.
         Os6PillTone.OVERLAY -> Color(0x66000000) to Color.White
@@ -256,11 +266,11 @@ internal fun Os6StatusPill(
         Text(
             text,
             color = content,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
+            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+            maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
 
-internal enum class Os6PillTone { NEUTRAL, ACCENT, SUCCESS, OVERLAY }
+internal enum class Os6PillTone { NEUTRAL, ACCENT, SUCCESS, WARNING, OVERLAY }

@@ -1,5 +1,8 @@
 package com.path.player.ui.studio
 
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
+
 import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
@@ -9,13 +12,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -179,36 +180,35 @@ internal fun HealthScreen(
     }
 
     if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("پاک‌کردن کش؟") },
-            text = { Text("فقط فایل‌های موقت کهنهٔ خود برنامه حذف می‌شوند. تبدیل، برش یا خروجی در حال اجرا و فایل‌های ناشناخته دست نمی‌خورند. دادهٔ دائمی استودیو حذف نمی‌شود.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClear = false
-                    busy = true
-                    scope.launch {
-                        val removed = withContext(Dispatchers.IO) {
-                            val eligible = CacheCleanupPolicy.eligibleFiles(
-                                root = context.cacheDir,
-                                activePaths = CacheLeaseRegistry.activePaths(),
-                                nowMs = System.currentTimeMillis()
-                            )
-                            eligible.count { it.delete() }
-                        }
-                        busy = false
-                        notice = if (removed > 0) {
-                            "کش پاک شد: $removed فایل موقت کهنه حذف شد."
-                        } else {
-                            "فایل موقت کهنه‌ای برای پاک‌کردن نبود؛ عملیات در حال اجرا حفظ شد."
-                        }
-                        refreshSizes()
+        Aurora3Dialog(
+            title = "پاک‌کردن کش؟",
+            message = "فقط فایل‌های موقت کهنهٔ خود برنامه حذف می‌شوند. تبدیل، برش یا خروجی در حال اجرا " +
+                "و فایل‌های ناشناخته دست نمی‌خورند. دادهٔ دائمی استودیو حذف نمی‌شود.",
+            tone = OsDialogTone.WARNING,
+            confirmLabel = "پاک کن",
+            onConfirm = {
+                confirmClear = false
+                busy = true
+                scope.launch {
+                    val removed = withContext(Dispatchers.IO) {
+                        val eligible = CacheCleanupPolicy.eligibleFiles(
+                            root = context.cacheDir,
+                            activePaths = CacheLeaseRegistry.activePaths(),
+                            nowMs = System.currentTimeMillis()
+                        )
+                        eligible.count { it.delete() }
                     }
-                }) { Text("پاک کن", color = OsPalette.error) }
+                    busy = false
+                    notice = if (removed > 0) {
+                        "کش پاک شد: $removed فایل موقت کهنه حذف شد."
+                    } else {
+                        "فایل موقت کهنه‌ای برای پاک‌کردن نبود؛ عملیات در حال اجرا حفظ شد."
+                    }
+                    refreshSizes()
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("انصراف") }
-            }
+            dismissLabel = "انصراف",
+            onDismiss = { confirmClear = false }
         )
     }
 }

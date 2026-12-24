@@ -1,5 +1,8 @@
 package com.path.player.ui.studio
 
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
+
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -446,23 +448,18 @@ internal fun BackupScreen(
     }
 
     if (confirmReplace && pendingImport != null) {
-        AlertDialog(
-            onDismissRequest = { confirmReplace = false },
-            title = { Text("جایگزینی کامل داده‌ها؟") },
-            text = {
-                Text(
-                    "تاریخچه، فهرست‌ها، فراداده، زیرنویس‌ها، مجموعه‌ها، علاقه‌مندی‌ها و تنظیمات فعلی با محتوای فایل پشتیبان جایگزین می‌شوند. این کار قابل بازگشت نیست."
-                )
+        Aurora3Dialog(
+            title = "جایگزینی کامل داده‌ها؟",
+            message = "تاریخچه، فهرست‌ها، فراداده، زیرنویس‌ها، مجموعه‌ها، علاقه‌مندی‌ها و تنظیمات فعلی " +
+                "با محتوای فایل پشتیبان جایگزین می‌شوند. این کار قابل بازگشت نیست.",
+            tone = OsDialogTone.DESTRUCTIVE,
+            confirmLabel = "جایگزین کن",
+            onConfirm = {
+                confirmReplace = false
+                pendingImport?.let { applyBackup(it, replace = true) }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReplace = false
-                    pendingImport?.let { applyBackup(it, replace = true) }
-                }) { Text("جایگزین کن", color = OsPalette.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReplace = false }) { Text("انصراف") }
-            }
+            dismissLabel = "انصراف",
+            onDismiss = { confirmReplace = false }
         )
     }
 }

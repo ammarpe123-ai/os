@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +46,8 @@ import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsProgressBar
 import com.path.player.ui.components.AuroraPageHeader
@@ -150,24 +151,18 @@ internal fun HistoryScreen(
         }
     }
     if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("پاک‌کردن همهٔ تاریخچه؟") },
-            text = {
-                Text(
-                    "همهٔ تاریخچهٔ پخش و در صورت وجود، نسخهٔ قرنطینه‌شدهٔ آن حذف می‌شود. " +
-                        "این کار برگشت‌پذیر نیست و سایر داده‌های برنامه را تغییر نمی‌دهد."
-                )
+        Aurora3Dialog(
+            title = "پاک‌کردن همهٔ تاریخچه؟",
+            message = "همهٔ تاریخچهٔ پخش و در صورت وجود، نسخهٔ قرنطینه‌شدهٔ آن حذف می‌شود. " +
+                "این کار برگشت‌پذیر نیست و سایر داده‌های برنامه را تغییر نمی‌دهد.",
+            tone = OsDialogTone.DESTRUCTIVE,
+            confirmLabel = "پاک کن",
+            onConfirm = {
+                confirmClear = false
+                onClear()
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClear = false
-                    onClear()
-                }) { Text("پاک کن", color = OsPalette.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("انصراف") }
-            }
+            dismissLabel = "انصراف",
+            onDismiss = { confirmClear = false }
         )
     }
 }

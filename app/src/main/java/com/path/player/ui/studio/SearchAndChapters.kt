@@ -1,5 +1,8 @@
 package com.path.player.ui.studio
 
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.automirrored.outlined.Segment
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,6 +51,7 @@ import com.path.player.studio.TranscriptHit
 import com.path.player.studio.TranscriptSearchIndex
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
+import com.path.player.ui.components.OsInputField
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -261,35 +264,30 @@ internal fun ChapterScreen(
     val chapters = activePlan?.chapters.orEmpty()
     val pendingRename = renameIndex
     if (activePlan != null && pendingRename != null && pendingRename in activePlan.chapters.indices) {
-        AlertDialog(
-            onDismissRequest = { renameIndex = null },
-            title = { Text("تغییر نام فصل") },
-            text = {
-                OutlinedTextField(
+        Aurora3Dialog(
+            title = "تغییر نام فصل",
+            onDismiss = { renameIndex = null },
+            confirmLabel = "ذخیره",
+            confirmEnabled = renameDraft.isNotBlank(),
+            onConfirm = {
+                when (val result = ChapterEditor.rename(activePlan, pendingRename, renameDraft)) {
+                    is ChapterEditResult.Edited -> {
+                        plan = result.plan
+                        notice = "نام فصل ثبت شد؛ زمان cueها تغییر نکرد."
+                        renameIndex = null
+                    }
+                    is ChapterEditResult.Rejected -> notice = result.issue.message
+                }
+            },
+            dismissLabel = "انصراف",
+            content = {
+                OsInputField(
                     value = renameDraft,
                     onValueChange = { renameDraft = it },
-                    singleLine = true,
-                    label = { Text("نام فصل") },
+                    label = "نام فصل",
                     isError = renameDraft.isBlank(),
-                    modifier = Modifier.fillMaxWidth()
+                    supportingText = if (renameDraft.isBlank()) "نام فصل نمی‌تواند خالی باشد." else null
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        when (val result = ChapterEditor.rename(activePlan, pendingRename, renameDraft)) {
-                            is ChapterEditResult.Edited -> {
-                                plan = result.plan
-                                notice = "نام فصل ثبت شد؛ زمان cueها تغییر نکرد."
-                                renameIndex = null
-                            }
-                            is ChapterEditResult.Rejected -> notice = result.issue.message
-                        }
-                    }
-                ) { Text("ذخیره") }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameIndex = null }) { Text("انصراف") }
             }
         )
     }

@@ -1,5 +1,8 @@
 package com.path.player.ui.studio
 
+import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.OsDialogTone
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,11 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -152,19 +153,17 @@ internal fun AnalyticsScreen(
     }
 
     if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("پاک‌کردن آمار تماشا؟") },
-            text = { Text("همهٔ رکوردهای زمان تماشا حذف می‌شوند. تاریخچه و فایل‌های رسانه دست‌نخورده می‌مانند.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmClear = false
-                    onClear()
-                }) { Text("پاک کن", color = OsPalette.error) }
+        Aurora3Dialog(
+            title = "پاک‌کردن آمار تماشا؟",
+            message = "همهٔ رکوردهای زمان تماشا حذف می‌شوند. تاریخچه و فایل‌های رسانه دست‌نخورده می‌مانند.",
+            tone = OsDialogTone.DESTRUCTIVE,
+            confirmLabel = "پاک کن",
+            onConfirm = {
+                confirmClear = false
+                onClear()
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("انصراف") }
-            }
+            dismissLabel = "انصراف",
+            onDismiss = { confirmClear = false }
         )
     }
 }

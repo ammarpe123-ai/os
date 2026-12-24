@@ -453,3 +453,49 @@ Phase 6 is **not verified**. There is no compile, test, lint or device evidence 
 capability snapshot was regenerated with a validated generator, but `CapabilityMatrixSnapshotTest`
 itself was not run. OS 6.0 is **not complete**: Phase 7 (AURORA 3.0) and the final six-round bug audit
 remain.
+
+## Phase 7 — AURORA 3.0 transformation, slice 1 (2026-12-24)
+
+Branch `development/os-6.0-media-intelligence-20261223`, base
+`b3df09ad7563bb9e60d31e35c326ca85f4add64d` (Phase 6 docs follow-up; remote `ls-remote` confirmed the
+same SHA before any edit). Report: `docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md`.
+
+### What was run
+
+**Nothing executable.** By the user's explicit standing instruction, no Gradle task, compilation, unit
+test, lint, assemble, instrumentation test, emulator or device check was run for this phase. The results
+recorded above for Phases 0–5 are the last executed evidence in this repository and do **not** cover the
+Phase 7 edits. `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin` and
+`:app:assembleDebug` remain outstanding gates for this work, and the user context records them as
+required before any completion claim.
+
+### What changed (static source inspection only)
+
+- New foundation: `designsystem/OsPlayerChrome.kt`, `designsystem/OsAccessibility.kt`,
+  `designsystem/OsKeyboardShortcut.kt`, `ui/components/Aurora3Dialog.kt`, `ui/components/Aurora3Menu.kt`.
+- Duplicates collapsed: `AuroraPageHeader`/`OsAuroraToolbar` → `Os6PageHeader`;
+  `AuroraSectionHeading` → `OsSectionHeader`; `OsEmptyState` → `AuroraEmptyState`;
+  `OsStatusPill(Boolean)` → `Os6StatusPill` (+ `WARNING` tone); `OsMessageCard` → `AuroraNotice`;
+  `OsConfirmDialog` → `Aurora3Dialog`.
+- Dialogs: 10 raw `AlertDialog` call sites migrated to `Aurora3Dialog`; zero raw dialogs remain in
+  `app/src/main/java`. Dead `AlertDialog`/`TextButton`/`OutlinedTextField` imports removed.
+- Player: `PlayerScreen.kt`, `AudioPlayerScreen.kt`, `PlaybackOverlayActions.kt` read `osPlayerChrome()`;
+  player overflow uses `Aurora3Menu`; hardware-keyboard handler (Space / F / Esc) added.
+- Settings → About isolates the version name and application id with `OsBidiText.isolateLtr`.
+- No change to package id, version code/name, permissions, dependencies, Gradle files, schemas or
+  `app/src/test/resources/os4-capability-matrix.json`.
+
+### Tests authored, not executed
+
+- `app/src/test/java/com/path/player/designsystem/OsKeyboardShortcutTest.kt` (6 tests)
+- `app/src/test/java/com/path/player/designsystem/OsAccessibilityLabelsTest.kt` (4 tests)
+- `app/src/test/java/com/path/player/designsystem/OsPlayerChromeContrastTest.kt` (6 tests)
+- `app/src/test/java/com/path/player/ui/components/OsDialogToneTest.kt` (4 tests)
+
+### Status
+
+Phase 7 is **PARTIAL** and **unverified**. Slice 1 covers the shared foundation, the dialog/menu
+vocabulary, the player chrome tokens, the accessibility label registry and the keyboard policy. Raw
+`.dp` migration, the shared sheet component, non-player menus, D-pad/TV focus, the `/` shortcut,
+icon-set unification, performance measurement and all device QA remain. OS 6.0 is **not complete**; the
+six-round independent bug audit starts only after Phase 7.

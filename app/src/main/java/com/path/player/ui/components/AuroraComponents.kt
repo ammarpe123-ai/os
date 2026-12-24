@@ -225,7 +225,10 @@ internal fun OsIconAction(
     }
 }
 
-/** AURORA toolbar with a mirrored back affordance and an optional glass container. */
+/**
+ * Compact AURORA toolbar. Delegates to [Os6PageHeader] with no eyebrow, so a back affordance,
+ * the title and the actions block are identical to the page header instead of a second style.
+ */
 @Composable
 internal fun OsAuroraToolbar(
     title: String,
@@ -234,41 +237,13 @@ internal fun OsAuroraToolbar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onBack != null) {
-            OsIconAction(
-                icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "بازگشت",
-                onClick = onBack,
-                tint = OsPalette.textPrimary
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f).padding(start = if (onBack != null) 2.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                title,
-                color = OsPalette.textPrimary,
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    color = OsPalette.textMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        actions()
-    }
+    Os6PageHeader(
+        title = title,
+        modifier = modifier,
+        subtitle = subtitle,
+        onBack = onBack,
+        actions = actions
+    )
 }
 
 /** AURORA text input with consistent focus, error and disabled states. */
@@ -593,7 +568,8 @@ internal fun OsSelectableRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier
@@ -625,6 +601,7 @@ internal fun OsSelectableRow(
         if (selected) {
             Icon(Icons.Outlined.Check, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(18.dp))
         } else {
+            trailing?.invoke()
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OsPalette.textMuted, modifier = Modifier.size(18.dp))
         }
     }

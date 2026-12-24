@@ -560,3 +560,32 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `AppLockMatrixInstrumentedTest`, `BackupRecoveryInstrumentedTest`, plus cases in
   `PlaybackAccessGateTest` and `OsPlaybackSessionGateInstrumentedTest`. Phase 5 is NOT verified and
   OS 6.0 is NOT complete (Phase 6 and the full-build verification gate remain).
+
+### OS 6.0 Phase 7 — AURORA 3.0 slice 1 (2026-12-24, authoring only)
+
+- Branch `development/os-6.0-media-intelligence-20261223`, base `b3df09a` (Phase 6 docs). Report:
+  `docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md`. **PARTIAL and NOT verified.**
+- One header body: `Os6PageHeader` is the single implementation; `AuroraPageHeader` and
+  `OsAuroraToolbar` delegate to it. `AuroraSectionHeading` renders through `OsSectionHeader`.
+  `OsEmptyState` → `AuroraEmptyState`, `OsStatusPill(Boolean)` → `Os6StatusPill` (new `WARNING` tone),
+  `OsMessageCard` → `AuroraNotice`, `OsConfirmDialog` → `Aurora3Dialog`. No caller had to change.
+- Dialogs: `ui/components/Aurora3Dialog.kt` with `OsDialogTone` (CONFIRM / WARNING / DESTRUCTIVE) and
+  pure `OsDialogTones.spec/icon`; destructive confirm is filled with `error`, never the accent. Zero raw
+  `AlertDialog` call sites remain in `app/src/main/java`.
+- Menus: `ui/components/Aurora3Menu.kt` (`Aurora3Menu`, `Aurora3MenuItem`, `Aurora3DestructiveMenuItem`);
+  the player overflow uses it.
+- Player chrome tokens: `designsystem/OsPlayerChrome.kt` (`osPlayerChrome()`, `OsPlayerChromeContrast`).
+  `PlayerScreen`, `AudioPlayerScreen` and `PlaybackOverlayActions` contain no raw colour literals; chrome
+  is light-on-dark in both themes by design and only the accent step differs.
+- Accessibility: `designsystem/OsAccessibility.kt` (`OsActionId` → Persian label, `Modifier.osIconAction`,
+  `OsA11y.MIN_TOUCH_TARGET_DP = 48`).
+- Keyboard: `designsystem/OsKeyboardShortcut.kt` (pure `intent`/`hints`). Wired to the player only:
+  Space = play/pause, F = fullscreen, Esc = close sheet/menu (never exits). The `/` search intent is
+  defined but **not wired** and not advertised.
+- Settings → About isolates the version name and app id with `OsBidiText.isolateLtr`.
+- Still open: raw `.dp` literals across screens, `StudioSubHeader` removal, non-player menus, a shared
+  sheet component, `/` shortcut, D-pad/TV focus, icon-set unification, performance measurement, and the
+  four gates (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin`,
+  `:app:assembleDebug`). Tests authored, not run: `OsKeyboardShortcutTest`,
+  `OsAccessibilityLabelsTest`, `OsPlayerChromeContrastTest`, `OsDialogToneTest`. No package/version/
+  permission/dependency/schema change; capability matrix unchanged.

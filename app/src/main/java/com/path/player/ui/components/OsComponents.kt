@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -306,6 +305,10 @@ internal fun OsFilterChip(
     }
 }
 
+/**
+ * Empty library state. Delegates to [AuroraEmptyState] so empty/loading/error surfaces share one
+ * illustration, spacing and primary action; this overload simply omits the secondary action.
+ */
 @Composable
 internal fun OsEmptyState(
     icon: ImageVector,
@@ -315,35 +318,14 @@ internal fun OsEmptyState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    OsSpatialSurface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        depth = OsDepth.ELEVATED,
-        color = OsPalette.card
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 30.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(62.dp).clip(CircleShape).background(osAccentBrush()),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(30.dp))
-            }
-            Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            Text(
-                message,
-                color = OsPalette.textSecondary,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center
-            )
-            if (actionLabel != null && onAction != null) {
-                OsPrimaryButton(text = actionLabel, onClick = onAction)
-            }
-        }
-    }
+    AuroraEmptyState(
+        icon = icon,
+        title = title,
+        message = message,
+        modifier = modifier,
+        actionLabel = actionLabel,
+        onAction = onAction
+    )
 }
 
 @Composable
@@ -394,6 +376,11 @@ internal fun OsLoadingCard(message: String, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Status pill for a measured fact. Delegates to [Os6StatusPill] so there is one pill body; the
+ * boolean overload is kept for the existing screens, `positive = false` rendering the warning
+ * tone instead of inventing a second palette.
+ */
 @Composable
 internal fun OsStatusPill(
     text: String,
@@ -401,20 +388,13 @@ internal fun OsStatusPill(
     icon: ImageVector? = null,
     positive: Boolean = true
 ) {
-    val tint = if (positive) OsPalette.success else OsPalette.warning
-    val container = if (positive) OsPalette.successContainer else OsPalette.warningContainer
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(container)
-            .border(1.dp, tint.copy(alpha = 0.28f), CircleShape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
-        Text(text, color = tint, style = MaterialTheme.typography.labelMedium)
-    }
+    Os6StatusPill(
+        text = text,
+        modifier = modifier,
+        icon = icon,
+        tone = if (positive) Os6PillTone.SUCCESS else Os6PillTone.WARNING,
+        compact = false
+    )
 }
 
 @Composable
@@ -877,6 +857,11 @@ internal fun OsSelectionBar(
     }
 }
 
+/**
+ * Confirmation dialog. Delegates to [Aurora3Dialog] so every confirmation shares one tone
+ * vocabulary: [destructive] selects the error role and a deliberate confirm press, never the
+ * ordinary accent.
+ */
 @Composable
 internal fun OsConfirmDialog(
     title: String,
@@ -886,43 +871,21 @@ internal fun OsConfirmDialog(
     onDismiss: () -> Unit,
     destructive: Boolean = false
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = MaterialTheme.shapes.large,
-        containerColor = OsPalette.surfaceElevated,
-        titleContentColor = OsPalette.textPrimary,
-        textContentColor = OsPalette.textSecondary,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-        text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
-        confirmButton = {
-            if (destructive) {
-                Surface(
-                    shape = RoundedCornerShape(OsRadius.sm),
-                    color = OsPalette.error
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clickable(onClick = onConfirm)
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            confirmLabel,
-                            color = OsPalette.onError,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-            } else {
-                OsPrimaryButton(text = confirmLabel, onClick = onConfirm)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("لغو", color = OsPalette.textSecondary) }
-        }
+    Aurora3Dialog(
+        title = title,
+        onDismiss = onDismiss,
+        tone = if (destructive) OsDialogTone.DESTRUCTIVE else OsDialogTone.CONFIRM,
+        message = message,
+        confirmLabel = confirmLabel,
+        onConfirm = onConfirm,
+        dismissLabel = "لغو"
     )
 }
 
+/**
+ * Inline message card. Delegated to [AuroraNotice] so an informational or error banner has one
+ * body, one icon policy and one optional action. The boolean form maps to the notice tone.
+ */
 @Composable
 internal fun OsMessageCard(
     title: String,
@@ -931,24 +894,12 @@ internal fun OsMessageCard(
     modifier: Modifier = Modifier,
     positive: Boolean = true
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = if (positive) OsPalette.surface else OsPalette.errorContainer,
-        border = BorderStroke(1.dp, if (positive) OsPalette.border else OsPalette.error.copy(alpha = 0.35f))
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(13.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Icon(icon, contentDescription = null, tint = if (positive) OsPalette.accent else OsPalette.error)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Text(message, color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
+    AuroraNotice(
+        title = title,
+        message = message,
+        modifier = modifier,
+        tone = if (positive) AuroraNoticeTone.INFO else AuroraNoticeTone.ERROR
+    )
 }
 
 /** Loading placeholder. Stays static when reduced motion is requested. */
