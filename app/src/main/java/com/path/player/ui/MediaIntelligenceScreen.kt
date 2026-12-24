@@ -76,6 +76,7 @@ internal fun MediaIntelligenceScreen(
     onBack: () -> Unit,
     onPlay: (LibraryVideo) -> Unit,
     onPlayAt: (String, Long) -> Unit,
+    loadingTranscripts: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val density = LocalOsDensity.current
@@ -137,7 +138,16 @@ internal fun MediaIntelligenceScreen(
         }
 
         if (!result.hasQuery) {
-            if (result.transcriptSummaries.isEmpty()) {
+            if (loadingTranscripts && result.transcriptSummaries.isEmpty()) {
+                // Never claim "no transcripts" while the first disk read is still running.
+                item {
+                    AuroraNotice(
+                        title = "در حال خواندن متن‌ها",
+                        message = "متن‌های ذخیره‌شده از حافظهٔ دستگاه خوانده می‌شوند؛ چند لحظه صبر کن.",
+                        tone = AuroraNoticeTone.INFO
+                    )
+                }
+            } else if (result.transcriptSummaries.isEmpty()) {
                 item {
                     OsEmptyState(
                         icon = Icons.Outlined.Subtitles,

@@ -156,7 +156,8 @@ internal fun OsAppShell(
     onAppLockChange: (AppLockSettings) -> Unit = {},
     onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit = {},
     showIntelligence: Boolean = false,
-    intelligenceTranscripts: Map<String, com.path.player.studio.VideoTranscript> = emptyMap()
+    intelligenceTranscripts: Map<String, com.path.player.studio.VideoTranscript> = emptyMap(),
+    intelligenceLoading: Boolean = false
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val effectiveDestination = OsNavigationModel.effectiveDestination(selectedDestination, experienceMode)
@@ -182,6 +183,7 @@ internal fun OsAppShell(
                     showHistory = showHistory,
                     showIntelligence = showIntelligence,
                     intelligenceTranscripts = intelligenceTranscripts,
+                    intelligenceLoading = intelligenceLoading,
                     selectedDestination = effectiveDestination,
                     appearance = appearance,
                     onSelectDestination = onSelectDestination,
@@ -222,6 +224,7 @@ internal fun OsAppShell(
                             showHistory = showHistory,
                             showIntelligence = showIntelligence,
                             intelligenceTranscripts = intelligenceTranscripts,
+                            intelligenceLoading = intelligenceLoading,
                             selectedDestination = effectiveDestination,
                             appearance = appearance,
                             onSelectDestination = onSelectDestination,
@@ -266,6 +269,7 @@ internal fun OsAppShell(
                             showHistory = showHistory,
                             showIntelligence = showIntelligence,
                             intelligenceTranscripts = intelligenceTranscripts,
+                            intelligenceLoading = intelligenceLoading,
                             selectedDestination = effectiveDestination,
                             appearance = appearance,
                             onSelectDestination = onSelectDestination,
@@ -312,6 +316,7 @@ private fun OsDestinationContent(
     showHistory: Boolean,
     showIntelligence: Boolean,
     intelligenceTranscripts: Map<String, com.path.player.studio.VideoTranscript>,
+    intelligenceLoading: Boolean,
     selectedDestination: OsMainDestination,
     appearance: OsAppearance,
     onSelectDestination: (OsMainDestination) -> Unit,
@@ -372,7 +377,8 @@ private fun OsDestinationContent(
             history = state.history,
             onBack = libraryActions.onCloseIntelligence,
             onPlay = libraryActions.onPlay,
-            onPlayAt = libraryActions.onPlayAt
+            onPlayAt = libraryActions.onPlayAt,
+            loadingTranscripts = intelligenceLoading
         )
 
         showHistory -> HistoryScreen(

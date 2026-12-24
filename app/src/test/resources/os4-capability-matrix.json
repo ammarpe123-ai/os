@@ -125,6 +125,17 @@
       "dependencies": []
     },
     {
+      "id": "library.series",
+      "title": "تشخیص و گروه\u200cبندی سریال",
+      "pillar": "LIBRARY",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "فصل و قسمت فقط از نام فایل و مسیر پوشه و تنها وقتی روشن باشند تشخیص داده می\u200cشوند؛ گروه\u200cبندی فصل\u200cها و تب «سریال\u200cها» از همان مدل قطعی استفاده می\u200cکند، فایل مبهم جدا می\u200cماند و هویت اصلی ویدیو حفظ می\u200cشود. این کار محلی و قطعی است و فرادادهٔ آنلاین جعل نمی\u200cکند؛ آزمون دستگاه در انتظار است.",
+      "evidence": "library/SeriesModel.kt + SeriesModelTest + SeriesModelFolderTest + ui/LibraryScreen.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
       "id": "subtitles.vosk",
       "title": "گفتار به متن آفلاین",
       "pillar": "SUBTITLES",
@@ -154,6 +165,17 @@
       "runnable": true,
       "summary": "نرمال\u200cسازی املای فارسی و سنجش WER/CER.",
       "evidence": "PersianTextNormalizer + PersianWerEvaluator",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
+      "id": "subtitles.workspace",
+      "title": "کارگاه یکپارچهٔ زیرنویس",
+      "pillar": "SUBTITLES",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "یک کارگاه با چهار بخش منبع، ترجمه، کیفیت و خروجی که همان پنل\u200cهای موجود را در خود جای می\u200cدهد و منطق را تکرار نمی\u200cکند؛ پنجرهٔ زمینهٔ ترجمه فقط تا سقف واقعی ارائه\u200cدهنده باز می\u200cشود، تعمیر امن با نسخهٔ قبلی قابل بازگشت است و زمان\u200cبندی بدون اقدام کاربر تغییر نمی\u200cکند. آزمون دستگاه در انتظار است.",
+      "evidence": "ui/studio/SubtitleWorkspaceScreen.kt + ui/os6/SubtitleWorkspaceModel.kt + SubtitleWorkspaceModelTest + TranslationContextPolicyTest + SubtitleRepairRevisionsTest",
       "blocker": null,
       "dependencies": []
     },
@@ -242,6 +264,17 @@
       "runnable": true,
       "summary": "حالت تجربه، ناوبری و تنظیمات را بدون حذف قابلیت\u200cهای فعال ساده می\u200cکند.",
       "evidence": "os4/OsExperienceMode.kt + OsAppearanceTest",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
+      "id": "ux.prism.identity",
+      "title": "هویت بصری PRISM",
+      "pillar": "UX",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "نشان برداری PRISM، خط مویی و برچسب\u200cهای فارسی مشترک در سرصفحهٔ خانه، کتابخانه، تنظیمات و استودیو؛ هیچ بیت\u200cمپ یا انیمیشن تزئینی اضافه نشده و برچسب انگلیسی در رابط راست\u200cبه\u200cچپ حذف شده است.",
+      "evidence": "designsystem/OsIdentity.kt + ui/components/Os6Components.kt + OsIdentityTest",
       "blocker": null,
       "dependencies": []
     },

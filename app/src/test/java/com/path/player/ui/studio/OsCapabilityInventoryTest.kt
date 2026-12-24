@@ -1,6 +1,7 @@
 package com.path.player.ui.studio
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,5 +61,18 @@ class OsCapabilityInventoryTest {
         OsCapabilityInventory.capabilities.forEach { capability ->
             assertTrue(capability.id, capability.title.isNotBlank())
         }
+    }
+
+    @Test
+    fun `backup has a single home in studio management`() {
+        val studioBackup = OsCapabilityInventory.capabilities.filter { it.id == "studio.backup" }
+        assertEquals(1, studioBackup.size)
+        assertEquals(CapabilityHome.STUDIO_MANAGEMENT, studioBackup.single().home)
+        assertFalse(
+            "backup must not also claim a Settings entry point",
+            OsCapabilityInventory.capabilities.any {
+                it.home == CapabilityHome.SETTINGS && it.id.contains("backup", ignoreCase = true)
+            }
+        )
     }
 }

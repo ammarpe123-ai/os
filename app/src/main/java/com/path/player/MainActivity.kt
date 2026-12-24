@@ -785,6 +785,19 @@ private fun OsPlayerApp(
     var showIntelligence by rememberSaveable { mutableStateOf(false) }
     // Transcripts are loaded only when the intelligence screen opens; keystrokes never touch disk.
     var intelligenceTranscripts by remember { mutableStateOf<Map<String, VideoTranscript>>(emptyMap()) }
+    // Transcript data is deliberately not saved into the instance state (it can be large). It is
+    // re-read from disk whenever the search surface is shown, so a rotation while search is open
+    // reloads the same data instead of leaving an empty, misleading result set.
+    var intelligenceLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(showIntelligence) {
+        if (showIntelligence) {
+            intelligenceLoading = true
+            intelligenceTranscripts = withContext(Dispatchers.IO) {
+                runCatching { studioStore.transcripts() }.getOrDefault(emptyMap())
+            }
+            intelligenceLoading = false
+        }
+    }
     val favoritesPreferences = remember {
         context.getSharedPreferences("os_library_favorites", Context.MODE_PRIVATE)
     }
@@ -2814,6 +2827,7 @@ private fun OsPlayerApp(
             showHistory = showHistory,
             showIntelligence = showIntelligence,
             intelligenceTranscripts = intelligenceTranscripts,
+            intelligenceLoading = intelligenceLoading,
             selectedDestination = selectedDestination,
             appearance = appearance,
             onAppearanceChange = ::updateAppearance,
@@ -2968,15 +2982,7 @@ private fun OsPlayerApp(
                     isFullscreen = false
                 },
                 onCloseHistory = { showHistory = false },
-                onOpenIntelligence = {
-                    showIntelligence = true
-                    coroutineScope.launch {
-                        intelligenceTranscripts = withContext(Dispatchers.IO) {
-                            runCatching { studioStore.transcripts() }
-                                .getOrDefault(emptyMap())
-                        }
-                    }
-                },
+                onOpenIntelligence = { showIntelligence = true },
                 onCloseIntelligence = { showIntelligence = false },
                 onPlayAt = { uri, positionMs ->
                     isPlayerOpen = true

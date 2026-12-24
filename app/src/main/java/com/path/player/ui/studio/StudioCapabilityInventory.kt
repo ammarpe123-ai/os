@@ -64,11 +64,11 @@ internal object OsCapabilityInventory {
         OsCapability("studio.capabilities", "ماتریس قابلیت‌ها", CapabilityHome.STUDIO_MANAGEMENT, StudioPage.CAPABILITIES),
         OsCapability("studio.cast", "اطلاعات Cast", CapabilityHome.STUDIO_MANAGEMENT, StudioPage.CAST_INFO),
 
-        // App configuration.
+        // App configuration. Backup is intentionally not listed here: it lives only in the
+        // Studio hub (studio.backup), and Settings exposes no backup control.
         OsCapability("settings.appearance", "ظاهر و تم", CapabilityHome.SETTINGS),
         OsCapability("settings.lock", "قفل برنامه", CapabilityHome.SETTINGS),
-        OsCapability("settings.behavior", "رفتار پخش", CapabilityHome.SETTINGS),
-        OsCapability("settings.backup", "پشتیبان و بازیابی", CapabilityHome.SETTINGS)
+        OsCapability("settings.behavior", "رفتار پخش", CapabilityHome.SETTINGS)
     )
 
     fun studioPages(): List<StudioPage> = capabilities.mapNotNull { it.studioPage }

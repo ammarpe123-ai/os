@@ -131,6 +131,12 @@ object OsFeatureCatalog {
             "library/DuplicateDetector.kt"
         ),
         feature(
+            "library.series", "تشخیص و گروه‌بندی سریال", OsFeaturePillar.LIBRARY,
+            OsFeatureStatus.IMPLEMENTED,
+            "فصل و قسمت فقط از نام فایل و مسیر پوشه و تنها وقتی روشن باشند تشخیص داده می‌شوند؛ گروه‌بندی فصل‌ها و تب «سریال‌ها» از همان مدل قطعی استفاده می‌کند، فایل مبهم جدا می‌ماند و هویت اصلی ویدیو حفظ می‌شود. این کار محلی و قطعی است و فرادادهٔ آنلاین جعل نمی‌کند؛ آزمون دستگاه در انتظار است.",
+            "library/SeriesModel.kt + SeriesModelTest + SeriesModelFolderTest + ui/LibraryScreen.kt"
+        ),
+        feature(
             "subtitles.vosk", "گفتار به متن آفلاین", OsFeaturePillar.SUBTITLES,
             OsFeatureStatus.PARTIAL,
             "Vosk وقتی کتابخانهٔ بومی بارگذاری شود و مدل نصب باشد واقعاً اجرا می‌شود.",
@@ -151,6 +157,12 @@ object OsFeatureCatalog {
             OsFeatureStatus.IMPLEMENTED,
             "نرمال‌سازی املای فارسی و سنجش WER/CER.",
             "PersianTextNormalizer + PersianWerEvaluator"
+        ),
+        feature(
+            "subtitles.workspace", "کارگاه یکپارچهٔ زیرنویس", OsFeaturePillar.SUBTITLES,
+            OsFeatureStatus.IMPLEMENTED,
+            "یک کارگاه با چهار بخش منبع، ترجمه، کیفیت و خروجی که همان پنل‌های موجود را در خود جای می‌دهد و منطق را تکرار نمی‌کند؛ پنجرهٔ زمینهٔ ترجمه فقط تا سقف واقعی ارائه‌دهنده باز می‌شود، تعمیر امن با نسخهٔ قبلی قابل بازگشت است و زمان‌بندی بدون اقدام کاربر تغییر نمی‌کند. آزمون دستگاه در انتظار است.",
+            "ui/studio/SubtitleWorkspaceScreen.kt + ui/os6/SubtitleWorkspaceModel.kt + SubtitleWorkspaceModelTest + TranslationContextPolicyTest + SubtitleRepairRevisionsTest"
         ),
         feature(
             "assistant.grounded", "دستیار مبتنی بر متن", OsFeaturePillar.ASSISTANT,
@@ -200,6 +212,12 @@ object OsFeatureCatalog {
             OsFeatureStatus.IMPLEMENTED,
             "حالت تجربه، ناوبری و تنظیمات را بدون حذف قابلیت‌های فعال ساده می‌کند.",
             "os4/OsExperienceMode.kt + OsAppearanceTest"
+        ),
+        feature(
+            "ux.prism.identity", "هویت بصری PRISM", OsFeaturePillar.UX,
+            OsFeatureStatus.IMPLEMENTED,
+            "نشان برداری PRISM، خط مویی و برچسب‌های فارسی مشترک در سرصفحهٔ خانه، کتابخانه، تنظیمات و استودیو؛ هیچ بیت‌مپ یا انیمیشن تزئینی اضافه نشده و برچسب انگلیسی در رابط راست‌به‌چپ حذف شده است.",
+            "designsystem/OsIdentity.kt + ui/components/Os6Components.kt + OsIdentityTest"
         ),
         feature(
             "studio.subtitles", "استودیوی زیرنویس", OsFeaturePillar.STUDIO,

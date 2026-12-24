@@ -412,3 +412,44 @@ Branch `development/os-6.0-media-intelligence-20261223`, base `9a3024b9b4636cc6b
   and the actual ML Kit download/translation path. Device QA is **not performed**.
 - ML Kit and the OS server both still report `contextWindowCues = 1`; no neural translation model
   is integrated or downloaded in this phase.
+
+## Phase 6 — Integration & Completion (2026-12-24)
+
+Branch `development/os-6.0-media-intelligence-20261223`, base `815e181a95635fa7e281e327e4580d178e418b1c`
+(Phase 5). Phase 5 descends from Phase 4 (`290a292`), which was verified by `git merge-base
+--is-ancestor` after deepening the shallow clone.
+
+### What was run
+
+**Nothing executable.** By explicit user decision, no Gradle task, compilation, unit test, lint,
+instrumentation test, emulator or device check was run for this phase. The earlier phase results in
+this document are unchanged and remain the last executed evidence in the repository; they do **not**
+cover the Phase 6 edits.
+
+### What changed (compile/logic reasoning only)
+
+- `MainActivity.kt`: intelligence transcripts reload on `showIntelligence` through a `LaunchedEffect`;
+  a `intelligenceLoading` flag was added. This removes the rotation-time loss of transcript data that
+  previously left an empty result set while the search surface was still open.
+- `ui/OsAppShell.kt`, `ui/MediaIntelligenceScreen.kt`: `intelligenceLoading` is threaded to the search
+  screen, which now shows a "reading transcripts" notice instead of a false "no dialogue" state during
+  the first disk read.
+- `os4/OsFeatureCatalog.kt`: added `library.series`, `subtitles.workspace`, `ux.prism.identity`
+  (all `IMPLEMENTED`, each citing the real module and tests).
+- `app/src/test/resources/os4-capability-matrix.json`: regenerated to 57 features. The generator used
+  here was first proven to reproduce the committed 54-feature file byte-for-byte before editing.
+- `ui/studio/StudioCapabilityInventory.kt`: removed the false `settings.backup` row; backup is
+  Studio-only (`studio.backup`).
+
+### Tests authored, not executed
+
+- `app/src/test/java/com/path/player/os4/OsFeatureCatalogIntegrationTest.kt` (new, 4 tests).
+- `app/src/test/java/com/path/player/ui/studio/OsCapabilityInventoryTest.kt` (one added test:
+  backup has a single Studio home).
+
+### Status
+
+Phase 6 is **not verified**. There is no compile, test, lint or device evidence for these edits. The
+capability snapshot was regenerated with a validated generator, but `CapabilityMatrixSnapshotTest`
+itself was not run. OS 6.0 is **not complete**: Phase 7 (AURORA 3.0) and the final six-round bug audit
+remain.
