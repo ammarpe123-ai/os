@@ -207,8 +207,10 @@ import com.path.player.library.MediaStorageLifecycleReceiver
 import com.path.player.library.MediaPreviewExtractor
 import com.path.player.library.MediaPreviewFormatter
 import com.path.player.security.lock.AppLockPolicy
+import com.path.player.security.lock.AppLockSessionState
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.lock.AppLockStore
+import com.path.player.security.lock.DeviceCredentialGate
 import com.path.player.feature.player.PlaybackResumePolicy
 import com.path.player.feature.player.SubtitleOffsetApplyPolicy
 import com.path.player.feature.player.SubtitleAttachTargetPolicy
@@ -255,10 +257,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
-/**
- * Survives configuration changes but not process death. The saved lock state carries this
- * id, so a restored process starts locked instead of trusting a stale "unlocked" flag.
- */
 private data class ScanObservation(
     val plan: MediaStoreSyncPlan,
     val videos: List<LibraryVideo>?,
@@ -267,15 +265,13 @@ private data class ScanObservation(
     val generation: Long
 )
 
-private object ProcessSession {
-    val id: String = java.util.UUID.randomUUID().toString()
-}
-
+/**
+ * Survives configuration changes but not process death: the saved value carries the process
+ * id, so a restored process starts locked instead of trusting a stale "unlocked" flag.
+ */
 private val AppLockedStateSaver = listSaver<Boolean, Any>(
-    save = { listOf(it, ProcessSession.id) },
-    restore = { saved ->
-        if (saved.getOrNull(1) == ProcessSession.id) saved[0] as? Boolean else null
-    }
+    save = { AppLockSessionState.save(it) },
+    restore = { AppLockSessionState.restore(it) }
 )
 
 /**
@@ -298,10 +294,8 @@ private val SleepTimerStateSaver = listSaver<SleepTimerState, Any>(
  * re-authenticate before a vault item can be reopened or resumed.
  */
 private val VaultLockedStateSaver = listSaver<Boolean, Any>(
-    save = { listOf(it, ProcessSession.id) },
-    restore = { saved ->
-        if (saved.getOrNull(1) == ProcessSession.id) saved[0] as? Boolean else null
-    }
+    save = { AppLockSessionState.save(it) },
+    restore = { AppLockSessionState.restore(it) }
 )
 
 private object PipController {
@@ -552,6 +546,7 @@ private fun OsPlayerApp(
     var playbackUiState by remember { mutableStateOf(PlaybackUiState()) }
     val studioStore = remember { StudioStore(context) }
     val appLockStore = remember { AppLockStore.create(context) }
+    val credentialGate = remember(context) { DeviceCredentialGate(context) }
     var appLock by remember { mutableStateOf(appLockStore.load()) }
     var appLocked by rememberSaveable(stateSaver = AppLockedStateSaver) {
         mutableStateOf(AppLockPolicy.requiresAppGate(appLock))
@@ -571,8 +566,25 @@ private fun OsPlayerApp(
     }
     var appBackgroundedAtMs by remember { mutableLongStateOf(0L) }
     var lockScreenShownAtStop by remember { mutableStateOf(false) }
+    // Publish the live gate state to the playback service. The service applies it to every
+    // controller, so a notification or Bluetooth command cannot resume gated media after
+    // this Activity is stopped or destroyed. Called synchronously on every transition that
+    // changes authorization, so a backgrounded session never waits for a recomposition.
+    fun publishPlaybackGate() {
+        PlaybackAccessGate.update(
+            PlaybackAccessState(
+                vaultGateEnabled = appLock.gatesVault,
+                wholeAppGateEnabled = appLock.gatesEntireApp,
+                vaultAuthorized = !appLock.gatesVault ||
+                    (!vaultPlaybackLocked && !vaultPlaybackSuspended),
+                wholeAppAuthorized = !appLock.gatesEntireApp || !appLocked
+            )
+        )
+    }
     fun updateAppLock(next: AppLockSettings) {
-        val safe = next.normalized()
+        // Never persist an enabled lock the platform cannot verify: a device without a secure
+        // lock screen would otherwise hold an unenforceable promise across restarts.
+        val safe = AppLockPolicy.enforceDeviceSecure(next, credentialGate.isDeviceSecure())
         val previous = appLock
         appLock = safe
         appLockStore.save(safe)
@@ -588,6 +600,7 @@ private fun OsPlayerApp(
                 vaultPlaybackLocked = safe.gatesVault
             }
         }
+        publishPlaybackGate()
     }
     var smartTimeline by remember { mutableStateOf(SmartTimelineBuilder.empty()) }
     var dialogueCues by remember { mutableStateOf(emptyList<SubtitleCue>()) }
@@ -647,6 +660,9 @@ private fun OsPlayerApp(
                             // unlike the whole-app timeout, this gate re-arms immediately.
                             vaultPlaybackSuspended = true
                             vaultPlaybackLocked = true
+                            // Publish before returning from ON_STOP: a media notification can
+                            // arrive before the next recomposition would run the effect.
+                            publishPlaybackGate()
                         }
                     }
                     Lifecycle.Event.ON_START -> {
@@ -665,6 +681,7 @@ private fun OsPlayerApp(
                             }
                         }
                         appBackgroundedAtMs = 0L
+                        publishPlaybackGate()
                     }
                     else -> Unit
                 }
@@ -1120,20 +1137,6 @@ private fun OsPlayerApp(
                 player.removeListener(guard)
             }
         }
-    }
-    // Publish the live gate state to the playback service. The service applies it to every
-    // controller, so a notification or Bluetooth command cannot resume gated media after
-    // this Activity is stopped or destroyed.
-    fun publishPlaybackGate() {
-        PlaybackAccessGate.update(
-            PlaybackAccessState(
-                vaultGateEnabled = appLock.gatesVault,
-                wholeAppGateEnabled = appLock.gatesEntireApp,
-                vaultAuthorized = !appLock.gatesVault ||
-                    (!vaultPlaybackLocked && !vaultPlaybackSuspended),
-                wholeAppAuthorized = !appLock.gatesEntireApp || !appLocked
-            )
-        )
     }
     LaunchedEffect(appLock, appLocked, vaultPlaybackLocked, vaultPlaybackSuspended) {
         publishPlaybackGate()
@@ -2790,6 +2793,7 @@ private fun OsPlayerApp(
                     // The keyguard prompt is a separate Activity; returning from it must
                     // not count as backgrounding and immediately re-lock.
                     appBackgroundedAtMs = 0L
+                    publishPlaybackGate()
                 },
                 onDisableLock = {
                     // Device security was removed, so OS lock cannot be enforced. Disable it
@@ -2798,6 +2802,7 @@ private fun OsPlayerApp(
                     appLocked = false
                     vaultPlaybackLocked = false
                     appBackgroundedAtMs = 0L
+                    publishPlaybackGate()
                 }
             )
         } else {

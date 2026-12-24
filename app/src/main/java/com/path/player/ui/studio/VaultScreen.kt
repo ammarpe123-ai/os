@@ -58,10 +58,11 @@ import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.security.lock.AppLockScope
 import com.path.player.security.lock.AppLockSettings
-import com.path.player.security.vault.VaultItem
+import com.path.player.security.vault.VaultExportOutcome
 import com.path.player.security.vault.VaultExportStaging
-import java.io.File
+import com.path.player.security.vault.VaultItem
 import com.path.player.security.vault.VaultRepository
+import java.io.File
 import com.path.player.ui.AppLockScreen
 import com.path.player.ui.components.OsPrimaryButton
 import java.time.Instant
@@ -199,24 +200,37 @@ internal fun VaultScreen(
                     val staged = File.createTempFile("vault-export-", ".bin", context.cacheDir)
                     CacheLeaseRegistry.acquire(staged)
                     try {
-                        val complete = staged.outputStream().use { output ->
-                            repository.export(item.id, output)
+                        // Every chunk authenticates before the first plaintext byte, so a
+                        // corrupt container cannot reach the destination document.
+                        val outcome = staged.outputStream().use { output ->
+                            repository.exportChecked(item.id, output)
                         }
-                        if (!complete) return@withContext false
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                        if (outcome != VaultExportOutcome.EXPORTED) {
+                            return@withContext outcome
+                        }
+                        val written = context.contentResolver.openOutputStream(uri)?.use { output ->
                             staged.inputStream().use { input -> input.copyTo(output) }
+                            true
                         } ?: false
+                        if (written) VaultExportOutcome.EXPORTED else VaultExportOutcome.IO_FAILED
                     } finally {
                         CacheLeaseRegistry.release(staged)
                         staged.delete()
                     }
                 }
             }
-            val exported = result.getOrNull() == true
-            message = if (exported) {
-                "«${item.displayName}» رمزگشایی و ذخیره شد."
-            } else {
-                "خروجی گرفتن ناموفق بود. یکپارچگی فایل را بررسی کن."
+            message = when (result.getOrElse { VaultExportOutcome.IO_FAILED }) {
+                VaultExportOutcome.EXPORTED ->
+                    "«${item.displayName}» رمزگشایی و ذخیره شد."
+                VaultExportOutcome.NOT_FOUND ->
+                    "این فایل در گنجینه پیدا نشد یا دادهٔ رمزنگاری‌شدهٔ آن حذف شده است."
+                VaultExportOutcome.UNAVAILABLE ->
+                    "کلید Keystore روی این دستگاه در دسترس نیست؛ خروجی گرفتن ممکن نیست."
+                VaultExportOutcome.INTEGRITY_FAILED ->
+                    "دادهٔ رمزنگاری‌شده یکپارچه نیست (آسیب یا دست‌کاری). به‌دلیل امنیت، " +
+                        "هیچ بایتی از خروجی نوشته نشد."
+                VaultExportOutcome.IO_FAILED ->
+                    "خروجی گرفتن نیمه‌کاره ماند؛ فایل مقصد کامل نیست. دوباره تلاش کن."
             }
         }
     }

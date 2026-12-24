@@ -533,3 +533,30 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - **No tests, lint, Gradle build, instrumentation or device QA were run** (explicit user decision to
   defer until the complete OS 6.0 build). Test sources authored: `CueFullTextIndexTest`,
   `ChapterEditingTest`, `SummaryGroundingTest`. No schema change.
+
+### OS 6.0 Phase 5 — privacy and recovery hardening (2026-12-24)
+
+- Branch `development/os-6.0-media-intelligence-20261223`, base `290a292` (Phase 4). Report:
+  `docs/OS6.0-PHASE5-PRIVACY-RECOVERY-REPORT.md`.
+- Vault export: `VaultRepository.exportChecked(id, output)` returns `VaultExportOutcome`
+  (`EXPORTED/NOT_FOUND/UNAVAILABLE/INTEGRITY_FAILED/IO_FAILED`) and authenticates every chunk before
+  the first plaintext byte, so a corrupt/tampered container never yields a partial export; an invalid
+  header/length reports `INTEGRITY_FAILED`, not "missing". `export` keeps its streaming contract.
+  `ui/studio/VaultScreen.kt` exports through app-private staging and distinguishes the outcomes.
+- App lock: `AppLockPolicy.enforceDeviceSecure` + `MainActivity.updateAppLock` never persist an
+  enabled lock on a device without a secure lock screen. `security/lock/AppLockSessionState.kt` is the
+  saved-state codec (per-process id): rotation keeps an unlocked session, process death discards it.
+  `PlaybackAccessGate` is now published synchronously on `ON_STOP`/`ON_START`/unlock/disable/settings
+  change, so a media notification cannot resume gated media in the recomposition gap.
+- Backup: `BackupCodec.decodeReporting` → `BackupDecodeReport` skips malformed records with a
+  `BackupSkipReason` code (never record text/URIs) and keeps valid ones; checksum, schema version and
+  section limits still reject the whole file; a transcript is skipped whole. Strict `decode` (restore
+  journal) unchanged. `BackupScreen` shows the Persian per-section skip breakdown.
+- Catalog: `security.vault.export`, `security.playback.gate`, `ecosystem.backup.recovery` = PARTIAL;
+  snapshot regenerated. Semantic search remains UNAVAILABLE. No schema/permission/dependency change.
+- **No tests, lint, Gradle build, instrumentation or device QA were run** (explicit user decision).
+  Test sources authored: `VaultExportIntegrityTest`, `BackupCodecReportingTest`,
+  `AppLockDevicePolicyTest`, `VaultCorruptChunkExportInstrumentedTest`,
+  `AppLockMatrixInstrumentedTest`, `BackupRecoveryInstrumentedTest`, plus cases in
+  `PlaybackAccessGateTest` and `OsPlaybackSessionGateInstrumentedTest`. Phase 5 is NOT verified and
+  OS 6.0 is NOT complete (Phase 6 and the full-build verification gate remain).

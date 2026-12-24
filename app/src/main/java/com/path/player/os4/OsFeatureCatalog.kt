@@ -233,6 +233,20 @@ object OsFeatureCatalog {
             blocker = "صفحهٔ تأیید واقعی فقط روی دستگاه با قفل صفحهٔ تنظیم‌شده قابل آزمون است؛ بدون آن، OS قفل را اجرا نمی‌کند و همان را نشان می‌دهد."
         ),
         feature(
+            "security.vault.export", "خروجی و بازگردانی گنجینه", OsFeaturePillar.SECURITY,
+            OsFeatureStatus.PARTIAL,
+            "خروجی رمزگشایی‌شده پیش از نوشتن نخستین بایت، یکپارچگی همهٔ تکه‌ها را تأیید می‌کند؛ کانتینر آسیب‌دیده یا دست‌کاری‌شده رد می‌شود و خروجی جزئی ساخته نمی‌شود. بازگردانی به گنجینه یعنی رمزگذاری دوبارهٔ فایل مقصد؛ کانتینر خراب بازیابی نمی‌شود.",
+            "security/vault/VaultRepository.kt + VaultExportIntegrityTest + VaultCorruptChunkExportInstrumentedTest",
+            blocker = "خروجی و بازگردانی گنجینه در این محیط روی دستگاه آزمون نشد."
+        ),
+        feature(
+            "security.playback.gate", "دروازهٔ پخش در سرویس", OsFeaturePillar.SECURITY,
+            OsFeatureStatus.PARTIAL,
+            "قفل برنامه و گنجینه در خود سرویس پخش اعمال می‌شوند: فرمان‌های تغییردهنده از کنترلرهای مورداعتماد رد می‌شوند، پخش گیت‌شده فوراً متوقف می‌شود و وضعیت دروازه هنگام رفتن به پس‌زمینه هم‌زمان منتشر می‌شود.",
+            "engine/playback/PlaybackAccessGate.kt + OsPlaybackService.kt + OsPlaybackSessionGateInstrumentedTest",
+            blocker = "اثبات انتها به انتها به دستگاه با MediaSession، قفل صفحه و اعلان رسانه نیاز دارد؛ اجرا نشد."
+        ),
+        feature(
             "performance.lifecycle", "محافظت چرخهٔ عمر", OsFeaturePillar.PERFORMANCE,
             OsFeatureStatus.IMPLEMENTED,
             "دیسپچر محدود و لغو هم‌روتین.",
@@ -243,6 +257,13 @@ object OsFeatureCatalog {
             OsFeatureStatus.IMPLEMENTED,
             "خروجی و بازیابی فراداده و متن.",
             "ui/studio/BackupScreen.kt + studio/BackupModels.kt"
+        ),
+        feature(
+            "ecosystem.backup.recovery", "بازیابی مقاوم پشتیبان", OsFeaturePillar.ECOSYSTEM,
+            OsFeatureStatus.PARTIAL,
+            "بازیابی پشتیبان رکورد خراب را نادیده می‌گیرد، بخش و دلیل آن را گزارش می‌کند و رکوردهای سالم را نگه می‌دارد؛ چک‌سام، نسخهٔ schema و سقف‌ها همچنان کل فایل را رد می‌کنند. ژورنال بازگردانی همه‌یا‌هیچ است.",
+            "studio/BackupModels.kt + studio/BackupRestoreJournal.kt + BackupCodecReportingTest",
+            blocker = "بازگردانی و ژورنال روی دستگاه آزمون نشد."
         ),
         feature(
             "ecosystem.cast", "ارسال به تلویزیون", OsFeaturePillar.ECOSYSTEM,

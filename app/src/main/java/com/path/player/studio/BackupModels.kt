@@ -110,6 +110,44 @@ data class OsBackup(
     }
 }
 
+/** Which part of a backup a skipped record belongs to. */
+enum class BackupSection(val label: String) {
+    HISTORY("تاریخچه"),
+    PLAYLISTS("فهرست"),
+    METADATA("فراداده"),
+    TRANSCRIPTS("زیرنویس"),
+    COLLECTIONS("مجموعه")
+}
+
+/** Why one record was skipped. Codes only: never record text, URIs or file names. */
+enum class BackupSkipReason {
+    MISSING_URI,
+    MISSING_ID,
+    MISSING_NAME,
+    UNKNOWN_RULE,
+    TOO_MANY_CUES,
+    INVALID_RECORD
+}
+
+data class BackupSkippedRecord(
+    val section: BackupSection,
+    val index: Int,
+    val reason: BackupSkipReason
+)
+
+/**
+ * Result of a tolerant decode. [backup] holds only records that parsed and validated;
+ * [skipped] lists what was left out, so the UI reports the loss instead of hiding it.
+ */
+data class BackupDecodeReport(
+    val backup: OsBackup,
+    val skipped: List<BackupSkippedRecord> = emptyList()
+) {
+    val hasSkipped: Boolean get() = skipped.isNotEmpty()
+
+    fun skippedIn(section: BackupSection): Int = skipped.count { it.section == section }
+}
+
 object BackupCodec {
     const val MAX_SERIALIZED_CHARACTERS = 25 * 1024 * 1024
     private const val MAX_HISTORY = 1_000
@@ -118,6 +156,7 @@ object BackupCodec {
     private const val MAX_METADATA = 10_000
     private const val MAX_TRANSCRIPTS = 5_000
     private const val MAX_TRANSCRIPT_CUES = 100_000
+    private const val MAX_COLLECTIONS = 100
     private const val MAX_SETTINGS = 500
 
     fun encode(backup: OsBackup): String {
@@ -213,7 +252,33 @@ object BackupCodec {
         return root.toString()
     }
 
-    fun decode(serialized: String): OsBackup {
+    /** Rejects one record with a reason the UI can report, without discarding the file. */
+    private class BackupRecordException(
+        val reason: BackupSkipReason,
+        message: String
+    ) : IllegalArgumentException(message)
+
+    /**
+     * Strict decode: one malformed record rejects the whole file. Used where a partial apply
+     * would be worse than none, such as the restore journal rollback.
+     */
+    fun decode(serialized: String): OsBackup = decodeInternal(serialized, skipped = null)
+
+    /**
+     * Tolerant decode for a user-selected backup file. The checksum, the schema version and the
+     * per-section count limits stay strict, but a malformed record is skipped and reported
+     * instead of discarding every valid record around it. A transcript is skipped whole when it
+     * is invalid, because restoring a partial cue list would silently change subtitle timing.
+     */
+    fun decodeReporting(serialized: String): BackupDecodeReport {
+        val skipped = mutableListOf<BackupSkippedRecord>()
+        return BackupDecodeReport(decodeInternal(serialized, skipped), skipped.toList())
+    }
+
+    private fun decodeInternal(
+        serialized: String,
+        skipped: MutableList<BackupSkippedRecord>?
+    ): OsBackup {
         require(serialized.isNotBlank()) { "فایل پشتیبان خالی است." }
         require(serialized.length <= MAX_SERIALIZED_CHARACTERS) { "فایل پشتیبان بیش از حد بزرگ است." }
         val root = JSONObject(serialized)
@@ -229,79 +294,16 @@ object BackupCodec {
         require(schemaVersion in 1..OsBackup.CURRENT_SCHEMA_VERSION) {
             "نسخهٔ فایل پشتیبان با این نسخهٔ OS سازگار نیست."
         }
-        val history = root.optJSONArray("history").toObjectList(MAX_HISTORY) { item ->
-            BackupHistoryEntry(
-                uri = item.requireString("uri"),
-                displayName = item.optString("displayName", "Video").ifBlank { "Video" },
-                positionMs = item.optLong("positionMs", 0L).coerceAtLeast(0L),
-                durationMs = item.optLong("durationMs", 0L).coerceAtLeast(0L),
-                lastPlayedAt = item.optLong("lastPlayedAt", 0L).coerceAtLeast(0L)
-            )
-        }
-        val playlists = root.optJSONArray("playlists").toObjectList(MAX_PLAYLISTS) { item ->
-            val uris = item.optJSONArray("videoUris").toStringList(MAX_PLAYLIST_ITEMS)
-            BackupPlaylist(
-                id = item.requireString("id"),
-                name = item.requireString("name"),
-                videoUris = uris,
-                createdAtMs = item.optLong("createdAtMs", 0L).coerceAtLeast(0L),
-                updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
-            )
-        }
-        val metadata = root.optJSONArray("metadata").toObjectList(MAX_METADATA) { item ->
-            LocalMediaMetadata(
-                mediaUri = item.requireString("mediaUri"),
-                userTitle = item.optStringOrNull("userTitle"),
-                kind = item.optStringOrNull("kind")?.let {
-                    runCatching { LocalMediaKind.valueOf(it) }.getOrNull()
-                },
-                year = item.optIntOrNull("year"),
-                genre = item.optStringOrNull("genre"),
-                cast = item.optStringOrNull("cast"),
-                season = item.optIntOrNull("season"),
-                episode = item.optIntOrNull("episode"),
-                collection = item.optStringOrNull("collection"),
-                notes = item.optStringOrNull("notes"),
-                updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
-            )
-        }
-        val transcripts = root.optJSONArray("transcripts").toObjectList(MAX_TRANSCRIPTS) { item ->
-            val cues = item.optJSONArray("cues").toObjectList(MAX_TRANSCRIPT_CUES) { cue ->
-                TranscriptCue(
-                    startMs = cue.optLong("startMs", -1L),
-                    endMs = cue.optLong("endMs", -1L),
-                    text = cue.optString("text"),
-                    rawText = cue.optStringOrNull("rawText"),
-                    confidence = if (cue.has("confidence") && !cue.isNull("confidence")) {
-                        cue.optDouble("confidence").toFloat().coerceIn(0f, 1f)
-                    } else {
-                        null
-                    },
-                    sourceText = cue.optStringOrNull("sourceText")
-                )
-            }
-            BackupTranscript(
-                mediaUri = item.requireString("mediaUri"),
-                languageTag = item.optString("languageTag", "und").take(24),
-                source = runCatching { TranscriptSource.valueOf(item.optString("source")) }
-                    .getOrDefault(TranscriptSource.IMPORTED),
-                updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
-                cues = cues,
-                providerId = item.optStringOrNull("providerId"),
-                modelId = item.optStringOrNull("modelId"),
-                translatedFrom = item.optStringOrNull("translatedFrom"),
-                translationProviderId = item.optStringOrNull("translationProviderId"),
-                sourceLanguageTag = item.optStringOrNull("sourceLanguageTag"),
-                detectionEvidence = item.optStringOrNull("detectionEvidence")
-            )
-        }
-        val collections = root.optJSONArray("collections").toObjectList(100) { item ->
-            SmartCollection(
-                id = item.requireString("id"),
-                name = item.requireString("name"),
-                rule = SmartCollectionRule.valueOf(item.requireString("rule"))
-            )
-        }
+        val history = root.optJSONArray("history")
+            .toObjectList(MAX_HISTORY, skipped, BackupSection.HISTORY, ::parseHistory)
+        val playlists = root.optJSONArray("playlists")
+            .toObjectList(MAX_PLAYLISTS, skipped, BackupSection.PLAYLISTS, ::parsePlaylist)
+        val metadata = root.optJSONArray("metadata")
+            .toObjectList(MAX_METADATA, skipped, BackupSection.METADATA, ::parseMetadata)
+        val transcripts = root.optJSONArray("transcripts")
+            .toObjectList(MAX_TRANSCRIPTS, skipped, BackupSection.TRANSCRIPTS, ::parseTranscript)
+        val collections = root.optJSONArray("collections")
+            .toObjectList(MAX_COLLECTIONS, skipped, BackupSection.COLLECTIONS, ::parseCollection)
         val settingsJson = root.optJSONObject("settings") ?: JSONObject()
         require(settingsJson.length() <= MAX_SETTINGS) { "تعداد تنظیمات فایل پشتیبان بیش از حد مجاز است." }
         val settings = buildMap {
@@ -322,6 +324,97 @@ object BackupCodec {
         )
     }
 
+    private fun parseHistory(item: JSONObject) = BackupHistoryEntry(
+        uri = item.requireString("uri", BackupSkipReason.MISSING_URI),
+        displayName = item.optString("displayName", "Video").ifBlank { "Video" },
+        positionMs = item.optLong("positionMs", 0L).coerceAtLeast(0L),
+        durationMs = item.optLong("durationMs", 0L).coerceAtLeast(0L),
+        lastPlayedAt = item.optLong("lastPlayedAt", 0L).coerceAtLeast(0L)
+    )
+
+    private fun parsePlaylist(item: JSONObject) = BackupPlaylist(
+        id = item.requireString("id", BackupSkipReason.MISSING_ID),
+        name = item.requireString("name", BackupSkipReason.MISSING_NAME),
+        videoUris = item.optJSONArray("videoUris").toStringList(MAX_PLAYLIST_ITEMS),
+        createdAtMs = item.optLong("createdAtMs", 0L).coerceAtLeast(0L),
+        updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+    )
+
+    private fun parseMetadata(item: JSONObject) = LocalMediaMetadata(
+        mediaUri = item.requireString("mediaUri", BackupSkipReason.MISSING_URI),
+        userTitle = item.optStringOrNull("userTitle"),
+        kind = item.optStringOrNull("kind")?.let {
+            runCatching { LocalMediaKind.valueOf(it) }.getOrNull()
+        },
+        year = item.optIntOrNull("year"),
+        genre = item.optStringOrNull("genre"),
+        cast = item.optStringOrNull("cast"),
+        season = item.optIntOrNull("season"),
+        episode = item.optIntOrNull("episode"),
+        collection = item.optStringOrNull("collection"),
+        notes = item.optStringOrNull("notes"),
+        updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L)
+    )
+
+    private fun parseTranscript(item: JSONObject): BackupTranscript {
+        val mediaUri = item.requireString("mediaUri", BackupSkipReason.MISSING_URI)
+        val cueArray = item.optJSONArray("cues")
+        if (cueArray != null && cueArray.length() > MAX_TRANSCRIPT_CUES) {
+            throw BackupRecordException(
+                BackupSkipReason.TOO_MANY_CUES,
+                "تعداد دیالوگ‌های یک زیرنویس بیش از حد مجاز است."
+            )
+        }
+        val cues = cueArray.toObjectList(
+            MAX_TRANSCRIPT_CUES,
+            skipped = null,
+            section = BackupSection.TRANSCRIPTS,
+            transform = ::parseCue
+        )
+        return BackupTranscript(
+            mediaUri = mediaUri,
+            languageTag = item.optString("languageTag", "und").take(24),
+            source = runCatching { TranscriptSource.valueOf(item.optString("source")) }
+                .getOrDefault(TranscriptSource.IMPORTED),
+            updatedAtMs = item.optLong("updatedAtMs", 0L).coerceAtLeast(0L),
+            cues = cues,
+            providerId = item.optStringOrNull("providerId"),
+            modelId = item.optStringOrNull("modelId"),
+            translatedFrom = item.optStringOrNull("translatedFrom"),
+            translationProviderId = item.optStringOrNull("translationProviderId"),
+            sourceLanguageTag = item.optStringOrNull("sourceLanguageTag"),
+            detectionEvidence = item.optStringOrNull("detectionEvidence")
+        )
+    }
+
+    private fun parseCue(cue: JSONObject) = TranscriptCue(
+        startMs = cue.optLong("startMs", -1L),
+        endMs = cue.optLong("endMs", -1L),
+        text = cue.optString("text"),
+        rawText = cue.optStringOrNull("rawText"),
+        confidence = if (cue.has("confidence") && !cue.isNull("confidence")) {
+            cue.optDouble("confidence").toFloat().coerceIn(0f, 1f)
+        } else {
+            null
+        },
+        sourceText = cue.optStringOrNull("sourceText")
+    )
+
+    private fun parseCollection(item: JSONObject): SmartCollection {
+        val id = item.requireString("id", BackupSkipReason.MISSING_ID)
+        val name = item.requireString("name", BackupSkipReason.MISSING_NAME)
+        val ruleName = item.requireString("rule", BackupSkipReason.UNKNOWN_RULE)
+        val rule = try {
+            SmartCollectionRule.valueOf(ruleName)
+        } catch (error: IllegalArgumentException) {
+            throw BackupRecordException(
+                BackupSkipReason.UNKNOWN_RULE,
+                "قاعدهٔ مجموعه در فایل پشتیبان ناشناخته است."
+            )
+        }
+        return SmartCollection(id, name, rule)
+    }
+
     /**
      * Rejects oversized payloads before any large JSON tree is allocated. The final
      * [MAX_SERIALIZED_CHARACTERS] check after canonicalization stays as the authoritative
@@ -332,7 +425,7 @@ object BackupCodec {
         require(backup.playlists.size <= MAX_PLAYLISTS) { "تعداد فهرست‌های فایل پشتیبان بیش از حد مجاز است." }
         require(backup.metadata.size <= MAX_METADATA) { "تعداد فرادادهٔ فایل پشتیبان بیش از حد مجاز است." }
         require(backup.transcripts.size <= MAX_TRANSCRIPTS) { "تعداد زیرنویس‌های فایل پشتیبان بیش از حد مجاز است." }
-        require(backup.collections.size <= 100) { "تعداد مجموعه‌های فایل پشتیبان بیش از حد مجاز است." }
+        require(backup.collections.size <= MAX_COLLECTIONS) { "تعداد مجموعه‌های فایل پشتیبان بیش از حد مجاز است." }
         require(backup.settings.size <= MAX_SETTINGS) { "تعداد تنظیمات فایل پشتیبان بیش از حد مجاز است." }
         var estimate = 512L
         estimate += backup.history.sumOf { escapedLength(it.uri) + escapedLength(it.displayName) + 64L }
@@ -375,12 +468,35 @@ object BackupCodec {
         return length
     }
 
-    private fun <T> JSONArray?.toObjectList(max: Int, transform: (JSONObject) -> T): List<T> {
+    private fun <T> JSONArray?.toObjectList(
+        max: Int,
+        skipped: MutableList<BackupSkippedRecord>?,
+        section: BackupSection,
+        transform: (JSONObject) -> T
+    ): List<T> {
         if (this == null) return emptyList()
         require(length() <= max) { "تعداد رکوردهای فایل پشتیبان بیش از حد مجاز است." }
-        return (0 until length()).map { index ->
-            transform(optJSONObject(index) ?: throw IllegalArgumentException("رکورد نامعتبر در فایل پشتیبان."))
+        val records = ArrayList<T>(length())
+        for (index in 0 until length()) {
+            val item = optJSONObject(index)
+            if (item == null) {
+                if (skipped == null) throw IllegalArgumentException("رکورد نامعتبر در فایل پشتیبان.")
+                skipped += BackupSkippedRecord(section, index, BackupSkipReason.INVALID_RECORD)
+                continue
+            }
+            if (skipped == null) {
+                records += transform(item)
+            } else {
+                try {
+                    records += transform(item)
+                } catch (error: BackupRecordException) {
+                    skipped += BackupSkippedRecord(section, index, error.reason)
+                } catch (error: IllegalArgumentException) {
+                    skipped += BackupSkippedRecord(section, index, BackupSkipReason.INVALID_RECORD)
+                }
+            }
         }
+        return records
     }
 
     private fun JSONArray?.toStringList(max: Int): List<String> {
@@ -389,9 +505,9 @@ object BackupCodec {
         return (0 until length()).mapNotNull { index -> optString(index).takeIf { it.isNotBlank() } }
     }
 
-    private fun JSONObject.requireString(key: String): String =
+    private fun JSONObject.requireString(key: String, reason: BackupSkipReason): String =
         optString(key).takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException("فیلد «$key» در فایل پشتیبان معتبر نیست.")
+            ?: throw BackupRecordException(reason, "فیلد «$key» در فایل پشتیبان معتبر نیست.")
 
     private fun JSONObject.optStringOrNull(key: String): String? =
         if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null

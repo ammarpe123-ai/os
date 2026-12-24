@@ -41,6 +41,7 @@ import com.path.player.studio.BackupHistoryEntry
 import com.path.player.studio.BackupMerger
 import com.path.player.studio.BackupPlaylist
 import com.path.player.studio.BackupRestoreJournal
+import com.path.player.studio.BackupSkippedRecord
 import com.path.player.studio.BackupTranscript
 import com.path.player.studio.LocalMediaMetadata
 import com.path.player.studio.OsBackup
@@ -54,6 +55,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+
+/**
+ * Persian breakdown of skipped records, grouped by section. Counts use Persian digits and the
+ * section labels are short, so the line stays readable inside RTL text.
+ */
+internal fun describeSkippedRecords(skipped: List<BackupSkippedRecord>): String =
+    skipped.groupingBy { it.section }.eachCount()
+        .entries.sortedBy { it.key.ordinal }
+        .joinToString("، ") { (section, count) -> "${section.label} ${OsNumbers.count(count)}" }
 
 @Composable
 internal fun BackupScreen(
@@ -75,6 +85,7 @@ internal fun BackupScreen(
     }
     var pendingExport by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<OsBackup?>(null) }
+    var pendingSkipped by remember { mutableStateOf<List<BackupSkippedRecord>>(emptyList()) }
     var confirmReplace by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -103,7 +114,11 @@ internal fun BackupScreen(
         scope.launch {
             try {
                 val text = withContext(Dispatchers.IO) { readBoundedText(context, uri, 25 * 1024 * 1024) }
-                pendingImport = withContext(Dispatchers.Default) { BackupCodec.decode(text) }
+                // A malformed record is skipped and reported; the checksum, schema version
+                // and section limits still reject the whole file.
+                val report = withContext(Dispatchers.Default) { BackupCodec.decodeReporting(text) }
+                pendingSkipped = report.skipped
+                pendingImport = report.backup
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -248,7 +263,12 @@ internal fun BackupScreen(
                     check(BackupRestoreJournal.clear(context)) {
                         "نشانگر بازیابی روی حافظه پاک نشد."
                     }
-                    summary = "بازیابی انجام شد: ${OsNumbers.count(history.size)} تاریخچه، ${OsNumbers.count(playlists.size)} فهرست، ${OsNumbers.count(mergedMetadata.size)} فراداده، ${OsNumbers.count(mergedTranscripts.size)} زیرنویس."
+                    summary = "بازیابی انجام شد: ${OsNumbers.count(history.size)} تاریخچه، ${OsNumbers.count(playlists.size)} فهرست، ${OsNumbers.count(mergedMetadata.size)} فراداده، ${OsNumbers.count(mergedTranscripts.size)} زیرنویس." +
+                        if (pendingSkipped.isEmpty()) {
+                            ""
+                        } else {
+                            " ${OsNumbers.count(pendingSkipped.size)} رکورد نامعتبر نادیده گرفته شد."
+                        }
                 }.onFailure { failure ->
                     // Only report a rollback problem when the rollback itself threw.
                     val rollbackError = runCatching { rollback?.invoke() }.exceptionOrNull()
@@ -264,6 +284,7 @@ internal fun BackupScreen(
             if (completed != null) {
                 notice = completed
                 pendingImport = null
+                pendingSkipped = emptyList()
                 onChanged()
                 onRestored()
             } else {
@@ -384,6 +405,14 @@ internal fun BackupScreen(
                         color = OsPalette.textSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (pendingSkipped.isNotEmpty()) {
+                        Text(
+                            "رکوردهای ناخوانا نادیده گرفته می‌شوند: ${describeSkippedRecords(pendingSkipped)}. " +
+                                "بقیهٔ رکوردهای سالم بازیابی می‌شوند.",
+                            color = OsPalette.warning,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { applyBackup(backup, replace = false) },
@@ -397,7 +426,7 @@ internal fun BackupScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text("جایگزینی", color = OsPalette.error) }
                     }
-                    TextButton(onClick = { pendingImport = null }) { Text("انصراف") }
+                    TextButton(onClick = { pendingImport = null; pendingSkipped = emptyList() }) { Text("انصراف") }
                 }
             }
         }

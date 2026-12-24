@@ -92,6 +92,58 @@ class OsPlaybackSessionGateInstrumentedTest {
     }
 
     @Test
+    fun wholeAppGateRejectsOrdinaryMediaFromAController() {
+        buildSession("content://media/external/video/7")
+        PlaybackAccessGate.update(
+            PlaybackAccessState(wholeAppGateEnabled = true, wholeAppAuthorized = false)
+        )
+        val connected = connectController()
+
+        val failure = runCatching { connected.play() }.exceptionOrNull()
+        assertTrue("play() must fail while the app gate is armed", failure != null)
+        assertEquals(false, testPlayer!!.wantsToPlay)
+    }
+
+    @Test
+    fun gateLifecycleAppliesToTheSameConnectedController() {
+        buildSession("osvault://item-1")
+        PlaybackAccessGate.update(
+            PlaybackAccessState(vaultGateEnabled = true, vaultAuthorized = true)
+        )
+        val connected = connectController()
+        connected.play()
+        assertEquals(true, testPlayer!!.wantsToPlay)
+        connected.pause()
+
+        // Re-arming the gate (background, timeout) must block the already connected controller.
+        PlaybackAccessGate.update(
+            PlaybackAccessState(vaultGateEnabled = true, vaultAuthorized = false)
+        )
+        assertTrue(runCatching { connected.play() }.exceptionOrNull() != null)
+        assertEquals(false, testPlayer!!.wantsToPlay)
+
+        // A successful unlock publishes an authorized state again.
+        PlaybackAccessGate.update(
+            PlaybackAccessState(vaultGateEnabled = true, vaultAuthorized = true)
+        )
+        connected.play()
+        assertEquals(true, testPlayer!!.wantsToPlay)
+    }
+
+    @Test
+    fun readOnlyCommandsStayAvailableWhileGated() {
+        buildSession("osvault://item-1")
+        PlaybackAccessGate.update(
+            PlaybackAccessState(vaultGateEnabled = true, vaultAuthorized = false)
+        )
+        val connected = connectController()
+
+        assertTrue(runCatching { connected.currentMediaItem }.isSuccess)
+        assertTrue(runCatching { connected.currentPosition }.isSuccess)
+        assertTrue(runCatching { connected.getTimeline() }.isSuccess)
+    }
+
+    @Test
     fun stoppingGatedMediaStaysAllowed() {
         buildSession("osvault://item-1")
         PlaybackAccessGate.update(

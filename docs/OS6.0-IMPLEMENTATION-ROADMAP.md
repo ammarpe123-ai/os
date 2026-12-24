@@ -247,6 +247,41 @@ Work:
 4. Backup limits and corrupt-entry reporting tests.
 5. Acceptance: device evidence attached to the ledger; no claim without a run.
 
+### Phase 5 implementation (2026-12-24)
+
+Implemented on `development/os-6.0-media-intelligence-20261223` **without** running any Gradle task,
+test, lint, instrumentation or device check, by explicit user decision to defer all verification
+until the complete OS 6.0 build. Detail:
+`docs/OS6.0-PHASE5-PRIVACY-RECOVERY-REPORT.md`.
+
+- `VaultRepository.exportChecked(id, output)` returns a `VaultExportOutcome` and authenticates every
+  chunk **before** the first plaintext byte, so a corrupt or tampered container never produces a
+  partial export. A container whose header/length fails validation is reported as
+  `INTEGRITY_FAILED`, not as a missing item. `export` keeps its streaming contract. `VaultScreen`
+  uses the checked variant through app-private staging and reports each outcome separately, with no
+  id, path or plaintext in the message.
+- App lock: `AppLockPolicy.enforceDeviceSecure` makes it impossible to persist an enabled lock on a
+  device without a secure lock screen; `MainActivity.updateAppLock` applies it. The saved-state
+  codec moved to `security/lock/AppLockSessionState.kt`, so rotation (same process id keeps the
+  unlocked flag) and process death (new id discards it) are testable. The playback gate is published
+  synchronously on `ON_STOP`, `ON_START`, unlock, disable and settings change instead of waiting for
+  a recomposition, closing the window where a media notification could resume gated media.
+- Backup: `BackupCodec.decodeReporting` returns `BackupDecodeReport` and skips individual malformed
+  records with a `BackupSkipReason` code, while the checksum, schema version and section limits still
+  reject the whole file. A transcript is skipped whole, never partially restored. `BackupScreen`
+  shows a Persian per-section count before confirming and repeats it in the success notice. Strict
+  `decode` (used by the restore journal) is unchanged.
+- Catalog: `security.vault.export`, `security.playback.gate` and `ecosystem.backup.recovery` added as
+  `PARTIAL`; `os4-capability-matrix.json` regenerated with a generator that reproduces the committed
+  file byte-for-byte.
+- Tests authored but not executed: `VaultExportIntegrityTest`, `BackupCodecReportingTest`,
+  `AppLockDevicePolicyTest`, `VaultCorruptChunkExportInstrumentedTest`,
+  `AppLockMatrixInstrumentedTest`, `BackupRecoveryInstrumentedTest`, plus new cases in
+  `PlaybackAccessGateTest` and `OsPlaybackSessionGateInstrumentedTest`.
+
+Acceptance for this phase is **not** met: no run happened, so there is no device evidence. This is
+**not** a verified phase and **not** OS 6.0 completion.
+
 ---
 
 ## Phase 6 — Large screens and TV

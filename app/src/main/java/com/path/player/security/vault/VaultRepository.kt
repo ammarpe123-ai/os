@@ -31,6 +31,22 @@ data class VaultItem(
 }
 
 /**
+ * Result of an integrity-checked vault export. It carries no plaintext, file name or path,
+ * so it is safe to show to the user and to keep in UI state.
+ */
+enum class VaultExportOutcome {
+    EXPORTED,
+    /** No such item, or its ciphertext is gone. */
+    NOT_FOUND,
+    /** The Keystore-wrapped data key cannot be read on this device. */
+    UNAVAILABLE,
+    /** A chunk failed authentication. No plaintext byte reached the output stream. */
+    INTEGRITY_FAILED,
+    /** The container authenticated but bytes could not be produced or consumed. */
+    IO_FAILED
+}
+
+/**
  * Encrypted media storage. Metadata is a small JSON index; the media itself is one
  * authenticated `.osv` container per item. Nothing here writes plaintext to disk.
  */
@@ -95,18 +111,55 @@ class VaultRepository(
 
     fun export(id: String, output: OutputStream): Boolean {
         val reader = openReader(id) ?: return false
-        return reader.use {
-            val buffer = ByteArray(64 * 1024)
-            var position = 0L
-            while (position < it.plaintextLength) {
-                val wanted = minOf(buffer.size.toLong(), it.plaintextLength - position).toInt()
-                val read = it.read(position, buffer, 0, wanted)
-                if (read <= 0) throw IOException("Vault item is truncated.")
-                output.write(buffer, 0, read)
-                position += read
+        return reader.use { copyPlaintext(it, output) }
+    }
+
+    /**
+     * Exports only after every chunk has authenticated.
+     *
+     * [export] streams chunk by chunk, so a container whose *later* chunk is corrupt emits the
+     * earlier plaintext before it fails. That is safe only when the caller stages the output
+     * (as the vault screen does). This variant verifies the whole container first, so a corrupt
+     * or tampered item can never produce a partial plaintext copy for any caller. The cost is
+     * one extra read pass; integrity is checked before the first byte is written.
+     */
+    fun exportChecked(id: String, output: OutputStream): VaultExportOutcome {
+        if (!VaultItem.ID_PATTERN.matches(id)) return VaultExportOutcome.NOT_FOUND
+        if (!isAvailable()) return VaultExportOutcome.UNAVAILABLE
+        val file = fileFor(id)
+        if (!file.isFile) return VaultExportOutcome.NOT_FOUND
+        // A container whose header or length fails validation is corrupt, not missing; report
+        // it as such instead of letting the caller think the item was deleted.
+        val reader = runCatching { VaultRandomAccessReader(file, keyProvider.contentKey()) }
+            .getOrNull() ?: return VaultExportOutcome.INTEGRITY_FAILED
+        return reader.use { source ->
+            if (!source.verifyIntegrity()) {
+                VaultExportOutcome.INTEGRITY_FAILED
+            } else {
+                try {
+                    if (copyPlaintext(source, output)) {
+                        VaultExportOutcome.EXPORTED
+                    } else {
+                        VaultExportOutcome.IO_FAILED
+                    }
+                } catch (error: IOException) {
+                    VaultExportOutcome.IO_FAILED
+                }
             }
-            true
         }
+    }
+
+    private fun copyPlaintext(reader: VaultRandomAccessReader, output: OutputStream): Boolean {
+        val buffer = ByteArray(64 * 1024)
+        var position = 0L
+        while (position < reader.plaintextLength) {
+            val wanted = minOf(buffer.size.toLong(), reader.plaintextLength - position).toInt()
+            val read = reader.read(position, buffer, 0, wanted)
+            if (read <= 0) throw IOException("Vault item is truncated.")
+            output.write(buffer, 0, read)
+            position += read
+        }
+        return true
     }
 
     fun verify(id: String): Boolean {

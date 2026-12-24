@@ -116,6 +116,34 @@ class PlaybackAccessGateTest {
     }
 
     @Test
+    fun `a notification resume cannot mutate lock-gated media but can stop it`() {
+        PlaybackAccessGate.update(
+            PlaybackAccessState(wholeAppGateEnabled = true, wholeAppAuthorized = false)
+        )
+        assertTrue(PlaybackAccessGate.isCommandBlocked(Player.COMMAND_PLAY_PAUSE, plainMedia))
+        assertTrue(PlaybackAccessGate.isCommandBlocked(Player.COMMAND_PREPARE, plainMedia))
+        assertTrue(PlaybackAccessGate.isCommandBlocked(Player.COMMAND_SET_MEDIA_ITEM, plainMedia))
+        assertFalse(PlaybackAccessGate.isCommandBlocked(Player.COMMAND_STOP, plainMedia))
+        assertFalse(PlaybackAccessGate.isCommandBlocked(Player.COMMAND_GET_TIMELINE, plainMedia))
+    }
+
+    @Test
+    fun `an armed gate notifies the service so a playing item can be paused`() {
+        var armed: PlaybackAccessState? = null
+        val listener: (PlaybackAccessState) -> Unit = { armed = it }
+        PlaybackAccessGate.addListener(listener)
+        try {
+            PlaybackAccessGate.update(
+                PlaybackAccessState(vaultGateEnabled = true, vaultAuthorized = false)
+            )
+            val state = armed
+            assertTrue(state != null && PlaybackAccessPolicy.isMediaBlocked(vaultMedia, state))
+        } finally {
+            PlaybackAccessGate.removeListener(listener)
+        }
+    }
+
+    @Test
     fun `malformed vault uris are still gated`() {
         val state = PlaybackAccessState(vaultGateEnabled = true, vaultAuthorized = false)
         assertTrue(PlaybackAccessPolicy.isMediaBlocked("osvault://", state))

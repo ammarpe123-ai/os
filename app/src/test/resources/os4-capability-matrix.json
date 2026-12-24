@@ -301,6 +301,28 @@
       "dependencies": []
     },
     {
+      "id": "security.vault.export",
+      "title": "خروجی و بازگردانی گنجینه",
+      "pillar": "SECURITY",
+      "status": "PARTIAL",
+      "runnable": true,
+      "summary": "خروجی رمزگشایی\u200cشده پیش از نوشتن نخستین بایت، یکپارچگی همهٔ تکه\u200cها را تأیید می\u200cکند؛ کانتینر آسیب\u200cدیده یا دست\u200cکاری\u200cشده رد می\u200cشود و خروجی جزئی ساخته نمی\u200cشود. بازگردانی به گنجینه یعنی رمزگذاری دوبارهٔ فایل مقصد؛ کانتینر خراب بازیابی نمی\u200cشود.",
+      "evidence": "security/vault/VaultRepository.kt + VaultExportIntegrityTest + VaultCorruptChunkExportInstrumentedTest",
+      "blocker": "خروجی و بازگردانی گنجینه در این محیط روی دستگاه آزمون نشد.",
+      "dependencies": []
+    },
+    {
+      "id": "security.playback.gate",
+      "title": "دروازهٔ پخش در سرویس",
+      "pillar": "SECURITY",
+      "status": "PARTIAL",
+      "runnable": true,
+      "summary": "قفل برنامه و گنجینه در خود سرویس پخش اعمال می\u200cشوند: فرمان\u200cهای تغییردهنده از کنترلرهای مورداعتماد رد می\u200cشوند، پخش گیت\u200cشده فوراً متوقف می\u200cشود و وضعیت دروازه هنگام رفتن به پس\u200cزمینه هم\u200cزمان منتشر می\u200cشود.",
+      "evidence": "engine/playback/PlaybackAccessGate.kt + OsPlaybackService.kt + OsPlaybackSessionGateInstrumentedTest",
+      "blocker": "اثبات انتها به انتها به دستگاه با MediaSession، قفل صفحه و اعلان رسانه نیاز دارد؛ اجرا نشد.",
+      "dependencies": []
+    },
+    {
       "id": "performance.lifecycle",
       "title": "محافظت چرخهٔ عمر",
       "pillar": "PERFORMANCE",
@@ -320,6 +342,17 @@
       "summary": "خروجی و بازیابی فراداده و متن.",
       "evidence": "ui/studio/BackupScreen.kt + studio/BackupModels.kt",
       "blocker": null,
+      "dependencies": []
+    },
+    {
+      "id": "ecosystem.backup.recovery",
+      "title": "بازیابی مقاوم پشتیبان",
+      "pillar": "ECOSYSTEM",
+      "status": "PARTIAL",
+      "runnable": true,
+      "summary": "بازیابی پشتیبان رکورد خراب را نادیده می\u200cگیرد، بخش و دلیل آن را گزارش می\u200cکند و رکوردهای سالم را نگه می\u200cدارد؛ چک\u200cسام، نسخهٔ schema و سقف\u200cها همچنان کل فایل را رد می\u200cکنند. ژورنال بازگردانی همه\u200cیا\u200cهیچ است.",
+      "evidence": "studio/BackupModels.kt + studio/BackupRestoreJournal.kt + BackupCodecReportingTest",
+      "blocker": "بازگردانی و ژورنال روی دستگاه آزمون نشد.",
       "dependencies": []
     },
     {

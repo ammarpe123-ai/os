@@ -86,6 +86,14 @@ object AppLockPolicy {
     fun isUsable(settings: AppLockSettings, deviceSecure: Boolean): Boolean =
         !settings.isEnabled || deviceSecure
 
+    /**
+     * Defense in depth for settings writes: an enabled lock on a device without a secure lock
+     * screen is stored as OFF instead of a promise the platform cannot keep. It never unlocks
+     * the running session by itself; the caller still applies the returned settings normally.
+     */
+    fun enforceDeviceSecure(settings: AppLockSettings, deviceSecure: Boolean): AppLockSettings =
+        if (isUsable(settings, deviceSecure)) settings.normalized() else AppLockSettings.DEFAULT
+
     /** Human-readable state for the settings screen. */
     fun statusLabel(settings: AppLockSettings, deviceSecure: Boolean): String = when {
         !settings.isEnabled -> "قفل خاموش است."
