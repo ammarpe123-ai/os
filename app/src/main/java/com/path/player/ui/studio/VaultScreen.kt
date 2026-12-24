@@ -1,13 +1,19 @@
 package com.path.player.ui.studio
 
+import androidx.compose.foundation.background
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.path.player.designsystem.OsIdentity
 import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsDialogTone
 
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,8 +33,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Verified
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,11 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -247,7 +249,8 @@ internal fun VaultScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            StudioSubHeader(
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_STUDIO,
                 title = "گنجینهٔ خصوصی",
                 subtitle = "رمزنگاری واقعی AES-256-GCM با کلید Android Keystore",
                 onBack = onBack

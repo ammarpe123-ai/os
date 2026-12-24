@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
@@ -45,6 +46,7 @@ import com.path.player.studio.MediaIntegrityChecker
 import com.path.player.studio.MediaIntegrityResult
 import com.path.player.studio.MediaIntegrityStatus
 import com.path.player.studio.StorageAnalyzer
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +79,7 @@ internal fun StorageScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("ابزار حافظه", "فقط خواندن؛ هیچ فایلی حذف یا جابه‌جا نمی‌شود", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "ابزار حافظه", subtitle = "فقط خواندن؛ هیچ فایلی حذف یا جابه‌جا نمی‌شود", onBack = onBack) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OsStatusPill("${overview.totalVideos} ویدیو")

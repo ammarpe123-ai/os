@@ -50,7 +50,7 @@ import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.OsDialogTone
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsProgressBar
-import com.path.player.ui.components.AuroraPageHeader
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsThumbnail
 import com.path.player.ui.components.progressFraction
 import java.util.Calendar
@@ -106,7 +106,7 @@ internal fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            AuroraPageHeader(
+            Os6PageHeader(
                 eyebrow = "تاریخچهٔ تماشا",
                 title = "تاریخچهٔ تماشا",
                 subtitle = if (history.isEmpty()) "هنوز چیزی تماشا نکرده‌ای" else "${OsNumbers.count(history.size)} ویدیوی اخیر",

@@ -26,12 +26,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.os4.AndroidMediaCapabilityProbe
 import com.path.player.os4.MediaCapabilityReport
 import com.path.player.os4.OsFeatureCatalog
 import com.path.player.os4.OsFeaturePillar
 import com.path.player.os4.OsFeatureStatus
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +65,8 @@ internal fun CapabilityMatrixScreen(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            StudioSubHeader(
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_STUDIO,
                 title = "قابلیت‌های OS 4.0",
                 subtitle = "وضعیت واقعی هر قابلیت و توان رمزگشای همین دستگاه",
                 onBack = onBack

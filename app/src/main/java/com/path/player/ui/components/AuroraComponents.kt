@@ -12,17 +12,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,10 +51,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -225,27 +225,6 @@ internal fun OsIconAction(
             modifier = Modifier.size(22.dp)
         )
     }
-}
-
-/**
- * Compact AURORA toolbar. Delegates to [Os6PageHeader] with no eyebrow, so a back affordance,
- * the title and the actions block are identical to the page header instead of a second style.
- */
-@Composable
-internal fun OsAuroraToolbar(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    onBack: (() -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    Os6PageHeader(
-        title = title,
-        modifier = modifier,
-        subtitle = subtitle,
-        onBack = onBack,
-        actions = actions
-    )
 }
 
 /** AURORA text input with consistent focus, error and disabled states. */
@@ -489,30 +468,6 @@ internal fun OsDialogSurface(
             )
         }
     }
-}
-
-/**
- * Compatibility alias for the single AURORA 3.0 sheet body. Kept so any earlier caller keeps a
- * working symbol, but the chrome now comes from [Aurora3Sheet]: there is exactly one sheet
- * implementation in the app. It is not currently referenced by a live host.
- */
-@Composable
-internal fun OsBottomSheet(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    title: String,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Aurora3Sheet(
-        visible = visible,
-        onDismiss = onDismiss,
-        title = title,
-        modifier = modifier.padding(OsSpacing.md),
-        showDragHandle = false,
-        scrollable = false,
-        content = content
-    )
 }
 
 /** Single-select list row used by settings and pickers. */

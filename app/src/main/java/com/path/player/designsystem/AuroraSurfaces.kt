@@ -286,12 +286,13 @@ fun OsGlassPill(
 
 /**
  * Centers app content and caps its measure on expanded windows. Phones are unaffected
- * because the cap is wider than any phone in portrait or landscape.
+ * because the cap is wider than any phone in portrait or landscape. The inner column also
+ * fills the available width up to the cap, so a page does not shrink-wrap its widest child.
  */
 @Composable
 fun OsContentFrame(
     modifier: Modifier = Modifier,
-    maxWidth: androidx.compose.ui.unit.Dp = 1240.dp,
+    maxWidth: androidx.compose.ui.unit.Dp = OsLayoutMetrics.CONTENT_MAX_WIDTH_DP.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -301,6 +302,7 @@ fun OsContentFrame(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
+                .fillMaxWidth()
                 .widthIn(max = maxWidth),
             content = content
         )

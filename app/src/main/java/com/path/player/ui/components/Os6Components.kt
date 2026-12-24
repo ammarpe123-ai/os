@@ -96,9 +96,10 @@ private fun DrawScope.drawPrismBars(brush: Brush) {
  * The single AURORA 3.0 page header: Persian eyebrow, brand mark and a refracted hairline.
  *
  * Every surface uses this one implementation — top-level tabs, Studio sub-pages, history and
- * playlist screens. [AuroraPageHeader] and `OsAuroraToolbar` delegate here, so the previous
- * three competing header bodies can no longer drift apart. [eyebrow] is nullable because a
- * compact toolbar has no room for one.
+ * playlist screens — and it is the only header composable left in the app: the earlier
+ * `OsTopBar`, `OsScreenHeader`, `OsAuroraToolbar`, `AuroraPageHeader` and `StudioSubHeader`
+ * wrappers were folded into it. [eyebrow] is nullable because a compact toolbar has no room
+ * for one.
  */
 @Composable
 internal fun Os6PageHeader(

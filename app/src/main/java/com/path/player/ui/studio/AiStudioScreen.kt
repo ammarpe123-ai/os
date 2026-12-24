@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
@@ -79,6 +80,7 @@ import com.path.player.studio.asr.VoskRuntime
 import com.path.player.subtitles.SubtitleFormat
 import com.path.player.ui.components.Aurora3Menu
 import com.path.player.ui.components.Aurora3MenuItem
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsProgressBar
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.CancellationException
@@ -368,7 +370,7 @@ internal fun AiStudioScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("مرکز مدل هوش مصنوعی", "مدل‌های گفتار به متن، نصب یک‌ضربه‌ای و رونویسی آفلاین", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "مرکز مدل هوش مصنوعی", subtitle = "مدل‌های گفتار به متن، نصب یک‌ضربه‌ای و رونویسی آفلاین", onBack = onBack) }
         item {
             StudioCard {
                 Text("انتخاب ویدیوی کاری", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)

@@ -22,11 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.LearningMode
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
 
@@ -59,7 +61,8 @@ internal fun LearningScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            StudioSubHeader(
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_STUDIO,
                 title = "حالت یادگیری",
                 subtitle = "کارت مرور و پرسش، فقط از متن زیرنویس موجود",
                 onBack = onBack

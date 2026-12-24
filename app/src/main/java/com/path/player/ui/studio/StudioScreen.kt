@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.outlined.Movie
@@ -41,7 +42,6 @@ import androidx.compose.material.icons.outlined.SdStorage
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.automirrored.outlined.Segment
 import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -87,7 +87,6 @@ import com.path.player.ui.LibraryUiState
 import com.path.player.ui.PlayerUiState
 import com.path.player.ui.components.Aurora3Menu
 import com.path.player.ui.components.Aurora3MenuItem
-import com.path.player.ui.components.OsScreenHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
 
@@ -330,7 +329,7 @@ private fun StudioHub(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            com.path.player.ui.components.AuroraPageHeader(
+            com.path.player.ui.components.Os6PageHeader(
                 eyebrow = com.path.player.designsystem.OsIdentity.EYEBROW_STUDIO,
                 title = "مدیریت OS ۴٫۱",
                 subtitle = "مدل، کتابخانه و امنیت؛ ابزارهای پخش از دکمهٔ شناور درون پخش‌کننده در دسترس‌اند."
@@ -626,24 +625,6 @@ internal fun StudioCard(
 }
 
 @Composable
-internal fun StudioSubHeader(
-    title: String,
-    subtitle: String,
-    onBack: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    // Studio pages are one body: they call the shared header directly instead of routing through
-    // the Aurora alias. The wrapper stays because ~20 call sites pass an optional trailing action,
-    // and inlining those by hand without a compiler would add churn without reducing duplication.
-    com.path.player.ui.components.Os6PageHeader(
-        eyebrow = com.path.player.designsystem.OsIdentity.EYEBROW_STUDIO,
-        title = title,
-        subtitle = subtitle,
-        onBack = onBack,
-        actions = { trailing?.invoke() }
-    )
-}
-
 @Composable
 internal fun VideoSelector(
     videos: List<LibraryVideo>,
@@ -702,7 +683,14 @@ internal fun DeferredFeatureScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader(title, "در این نسخه فعال نیست", onBack) }
+        item {
+            com.path.player.ui.components.Os6PageHeader(
+                eyebrow = com.path.player.designsystem.OsIdentity.EYEBROW_STUDIO,
+                title = title,
+                subtitle = "در این نسخه فعال نیست",
+                onBack = onBack
+            )
+        }
         item {
             StudioCard {
                 OsStatusPill("به تعویق افتاد", positive = false)

@@ -12,12 +12,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -98,39 +98,6 @@ import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaPreview
 import com.path.player.library.MediaPreviewExtractor
 import com.path.player.library.MediaPreviewFormatter
-
-@Composable
-internal fun OsTopBar(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    onBack: (() -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    OsAuroraToolbar(
-        title = title,
-        modifier = modifier,
-        subtitle = subtitle,
-        onBack = onBack,
-        actions = actions
-    )
-}
-
-@Composable
-internal fun OsScreenHeader(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
-            Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineMedium)
-            Text(subtitle, color = OsPalette.textSecondary, style = MaterialTheme.typography.bodyMedium)
-        }
-        trailing?.invoke()
-    }
-}
 
 @Composable
 internal fun OsSectionHeader(
@@ -865,51 +832,6 @@ internal fun OsSelectionBar(
             actions()
         }
     }
-}
-
-/**
- * Confirmation dialog. Delegates to [Aurora3Dialog] so every confirmation shares one tone
- * vocabulary: [destructive] selects the error role and a deliberate confirm press, never the
- * ordinary accent.
- */
-@Composable
-internal fun OsConfirmDialog(
-    title: String,
-    message: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    destructive: Boolean = false
-) {
-    Aurora3Dialog(
-        title = title,
-        onDismiss = onDismiss,
-        tone = if (destructive) OsDialogTone.DESTRUCTIVE else OsDialogTone.CONFIRM,
-        message = message,
-        confirmLabel = confirmLabel,
-        onConfirm = onConfirm,
-        dismissLabel = "لغو"
-    )
-}
-
-/**
- * Inline message card. Delegated to [AuroraNotice] so an informational or error banner has one
- * body, one icon policy and one optional action. The boolean form maps to the notice tone.
- */
-@Composable
-internal fun OsMessageCard(
-    title: String,
-    message: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    positive: Boolean = true
-) {
-    AuroraNotice(
-        title = title,
-        message = message,
-        modifier = modifier,
-        tone = if (positive) AuroraNoticeTone.INFO else AuroraNoticeTone.ERROR
-    )
 }
 
 /** Loading placeholder. Stays static when reduced motion is requested. */

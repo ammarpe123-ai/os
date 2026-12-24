@@ -4,17 +4,14 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -35,7 +31,6 @@ import com.path.player.AudioStudioSettings
 import com.path.player.SubtitleAppearance
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.OsAppearance
-import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsAmbientBackground
 import com.path.player.designsystem.OsContentFrame
 import com.path.player.designsystem.OsPalette
@@ -516,24 +511,6 @@ private fun OsDestinationContent(
                 experienceMode = experienceMode
             )
             }
-        }
-    }
-}
-
-/** Centres destination content on wide screens so it does not stretch like a web page. */
-@Composable
-private fun OsContentFrame(content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .widthIn(max = OsLayoutMetrics.CONTENT_MAX_WIDTH_DP.dp)
-                .fillMaxWidth()
-        ) {
-            content()
         }
     }
 }

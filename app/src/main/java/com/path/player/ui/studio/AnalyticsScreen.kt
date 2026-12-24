@@ -1,6 +1,13 @@
 package com.path.player.ui.studio
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import com.path.player.designsystem.OsIdentity
+import com.path.player.studio.WatchSummary
 import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsDialogTone
 
 import androidx.compose.foundation.background
@@ -9,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,13 +27,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
@@ -38,7 +41,6 @@ import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.WatchAnalytics
 import com.path.player.studio.WatchEvent
-import com.path.player.studio.WatchSummary
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -64,7 +66,7 @@ internal fun AnalyticsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("آمار تماشا", "محاسبهٔ محلی زمان واقعی تماشا، بدون ارسال داده", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "آمار تماشا", subtitle = "محاسبهٔ محلی زمان واقعی تماشا، بدون ارسال داده", onBack = onBack) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WatchStatCard("امروز", summary.todayMs, Modifier.weight(1f))

@@ -78,7 +78,7 @@ import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsLoadingCard
 import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsMediaListRow
-import com.path.player.ui.components.AuroraPageHeader
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsSelectionBar
 import com.path.player.ui.components.OsStatusPill
@@ -493,7 +493,7 @@ private fun FolderDetail(
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                AuroraPageHeader(
+                Os6PageHeader(
                     eyebrow = "پوشه",
                     title = folder.name,
                     subtitle = buildString {

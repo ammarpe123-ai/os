@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.services.OsSubtitleTranslationPanel
@@ -39,6 +40,7 @@ import com.path.player.subtitles.SubtitleAttachmentStore
 import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleFormat
 import com.path.player.subtitles.toUri
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsFilterChip
 import com.path.player.ui.components.OsStatusPill
 import com.path.player.ui.os6.SubtitleWorkspaceSnapshot
@@ -107,11 +109,12 @@ internal fun SubtitleWorkspaceScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        StudioSubHeader(
+        Os6PageHeader(
+            eyebrow = OsIdentity.EYEBROW_STUDIO,
             title = "کارگاه زیرنویس",
             subtitle = "منبع، ترجمه، کیفیت و خروجی در یک جریان؛ زمان‌بندی فقط با انتخاب تو تغییر می‌کند.",
             onBack = onBack,
-            trailing = {
+            actions = {
                 OsStatusPill(
                     text = snapshot.statusText,
                     positive = snapshot.hasSource

@@ -1,7 +1,10 @@
 package com.path.player.ui.studio
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.path.player.designsystem.OsIdentity
 import com.path.player.ui.components.Aurora3Dialog
-import com.path.player.ui.components.OsDialogTone
+import com.path.player.ui.components.Os6PageHeader
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,11 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +52,7 @@ import com.path.player.studio.TranscriptHit
 import com.path.player.studio.TranscriptSearchIndex
 import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
+import com.path.player.ui.components.OsDialogTone
 import com.path.player.ui.components.OsInputField
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.Dispatchers
@@ -122,7 +124,7 @@ internal fun TranscriptSearchScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("جست‌وجو در ویدیو", "جست‌وجوی واقعی در متن زیرنویس و پرش به زمان", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "جست‌وجو در ویدیو", subtitle = "جست‌وجوی واقعی در متن زیرنویس و پرش به زمان", onBack = onBack) }
         if (transcripts.isEmpty()) {
             item {
                 StudioEmpty(
@@ -302,7 +304,7 @@ internal fun ChapterScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("فصل‌بندی پایه", "بازه‌های مبتنی بر فاصلهٔ زمانی زیرنویس، نه درک معنایی", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "فصل‌بندی پایه", subtitle = "بازه‌های مبتنی بر فاصلهٔ زمانی زیرنویس، نه درک معنایی", onBack = onBack) }
         if (transcripts.isEmpty()) {
             item { StudioEmpty("برای فصل‌بندی، ابتدا یک زیرنویس زمان‌بندی‌شده وارد کن.") }
         } else {

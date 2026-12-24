@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
 import com.path.player.studio.LocalModelCatalog
@@ -33,6 +34,7 @@ import com.path.player.studio.asr.TranscriptionPhase
 import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsProgressBar
 import com.path.player.ui.components.OsStatusPill
 import com.path.player.ui.components.formatFileSize
@@ -63,7 +65,7 @@ internal fun ProcessingQueueScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("صف پردازش", "وضعیت زندهٔ رونویسی آفلاین و مدل‌های نصب‌شده", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "صف پردازش", subtitle = "وضعیت زندهٔ رونویسی آفلاین و مدل‌های نصب‌شده", onBack = onBack) }
         item {
             StudioCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {

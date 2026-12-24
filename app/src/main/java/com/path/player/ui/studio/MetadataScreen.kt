@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
 import com.path.player.studio.LocalMediaKind
@@ -34,6 +35,7 @@ import com.path.player.studio.LocalMediaMetadata
 import com.path.player.studio.LocalMetadataRules
 import com.path.player.studio.StudioStore
 import com.path.player.studio.TitleSource
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsStatusPill
 
 @Composable
@@ -71,7 +73,7 @@ internal fun MetadataScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("فرادادهٔ محلی", "فقط اطلاعاتی که خودت وارد می‌کنی؛ بدون منبع آنلاین", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "فرادادهٔ محلی", subtitle = "فقط اطلاعاتی که خودت وارد می‌کنی؛ بدون منبع آنلاین", onBack = onBack) }
         item {
             StudioCard {
                 VideoSelector(videos, selectedVideo, onSelectVideo)

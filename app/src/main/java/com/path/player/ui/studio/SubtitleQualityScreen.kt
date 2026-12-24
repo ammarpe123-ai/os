@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
@@ -53,6 +54,7 @@ import com.path.player.subtitles.SubtitleQuality
 import com.path.player.subtitles.SubtitleQualityFixer
 import com.path.player.subtitles.SubtitleQualityReport
 import com.path.player.subtitles.SubtitleRepairRevisions
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
 import com.path.player.ui.os6.SubtitleRepairKind
@@ -233,11 +235,12 @@ internal fun SubtitleQualityScreen(
     ) {
         if (!embedded) {
             item {
-                StudioSubHeader(
-                    title = "کیفیت زیرنویس و واژه‌نامه",
-                    subtitle = "سنجش خوانایی، واژه‌های پرتکرار و نوبت گفتار از متن موجود",
-                    onBack = onBack
-                )
+                Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_STUDIO,
+                title = "کیفیت زیرنویس و واژه‌نامه",
+                subtitle = "سنجش خوانایی، واژه‌های پرتکرار و نوبت گفتار از متن موجود",
+                onBack = onBack
+            )
             }
         }
         if (transcripts.isEmpty()) {

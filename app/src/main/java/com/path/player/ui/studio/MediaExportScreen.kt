@@ -31,6 +31,7 @@ import androidx.core.net.toUri
 import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.library.LibraryVideo
@@ -41,6 +42,7 @@ import com.path.player.studio.MediaExportMode
 import com.path.player.studio.MediaExportPlanner
 import com.path.player.studio.MediaExportRequest
 import com.path.player.studio.formatTimestamp
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.CancellationException
@@ -143,7 +145,8 @@ internal fun MediaExportScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            StudioSubHeader(
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_STUDIO,
                 title = "برش و خروجی رسانه",
                 subtitle = "برش بدون کدگذاری مجدد و استخراج صدا با موتور واقعی دستگاه",
                 onBack = onBack

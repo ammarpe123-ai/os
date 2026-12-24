@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
@@ -76,6 +77,7 @@ import com.path.player.studio.parseTimestampInput
 import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleAttachmentStore
 import com.path.player.subtitles.SubtitleFormat
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsStatusPill
 import com.path.player.ui.components.formatFileSize
 import kotlinx.coroutines.CancellationException
@@ -254,7 +256,7 @@ internal fun SubtitleStudioScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!embedded) {
-            item { StudioSubHeader("استودیوی زیرنویس", "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack) }
+            item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "استودیوی زیرنویس", subtitle = "ویرایشگر محلی زیرنویس با حفظ زمان‌بندی", onBack = onBack) }
         }
         currentTranscript?.let { transcript ->
             if (transcript.providerId != null || transcript.hasRawText || transcript.lowConfidenceCueCount > 0) {

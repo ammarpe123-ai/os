@@ -69,30 +69,6 @@ import com.path.player.ui.aurora2.AuroraHero
 import com.path.player.ui.aurora2.AuroraHomeStat
 import com.path.player.ui.aurora2.AuroraHomeStatKind
 
-/**
- * AURORA 2.0 header entry point. It now delegates to [Os6PageHeader] so there is exactly one
- * header body in the app; the parameter list is kept so existing screens (and Studio's shared
- * sub-header) did not need a mechanical rewrite.
- */
-@Composable
-internal fun AuroraPageHeader(
-    eyebrow: String,
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    onBack: (() -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    Os6PageHeader(
-        title = title,
-        modifier = modifier,
-        eyebrow = eyebrow,
-        subtitle = subtitle,
-        onBack = onBack,
-        actions = actions
-    )
-}
-
 /** Four compact, real measurements. Never rendered with invented values. */
 @Composable
 internal fun AuroraStatStrip(stats: List<AuroraHomeStat>, modifier: Modifier = Modifier) {

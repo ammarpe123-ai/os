@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
 import com.path.player.library.LibraryVideo
@@ -46,6 +47,7 @@ import com.path.player.studio.SmartCollections
 import com.path.player.studio.StudioStore
 import com.path.player.studio.formatTimestamp
 import com.path.player.ui.LibraryUiState
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsStatusPill
 
 @Composable
@@ -86,7 +88,7 @@ internal fun CollectionsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { StudioSubHeader("مجموعه‌های هوشمند", "قواعد محلی روی کتابخانه، بدون هوش مصنوعی یا سرور", onBack) }
+        item { Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, title = "مجموعه‌های هوشمند", subtitle = "قواعد محلی روی کتابخانه، بدون هوش مصنوعی یا سرور", onBack = onBack) }
         if (state.videos.isEmpty()) {
             item { StudioEmpty("کتابخانه خالی است؛ ابتدا ویدیوها را اسکن کن.") }
         } else {
