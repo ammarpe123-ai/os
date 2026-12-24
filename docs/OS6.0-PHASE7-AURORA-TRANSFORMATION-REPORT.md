@@ -425,7 +425,9 @@ manifest and the capability matrix are untouched.
 | `4c46314` | Shell `/` + `Esc` wiring and player D-pad policy (slice 5) |
 | `5ecb569` | `OsIconography` vocabulary + real progress semantics (slice 6) |
 | `d02b5e6` | Tone-aware inline content states + value-preserving spacing sweep (slice 7) |
-| this commit | Documentation: this report, roadmap, verification ledger, AGENTS.md (slice 8) |
+| `5c3674a` | Documentation: this report, roadmap, verification ledger, AGENTS.md, performance protocol (slice 8) |
+| `b34dbad` | Static-audit repairs: missing `OsSizing` import in `OsComponents`, header indentation |
+| `1eb49af` | `OsTouchTargetAuditTest` — the 48 dp floor is now pinned across every control scale |
 
 ## 12. Slice 3 — token layer (commit `74a24b6`)
 
@@ -584,6 +586,7 @@ this pass. Authored source only; executed count = **0**.
 | `designsystem/OsKeyboardShortcutTest` | `/` scope, `Esc` surfaces, text-field precedence, filled hints | authored (extended: 3 new cases) |
 | `designsystem/OsIconographyTest` | one glyph per concept, state pairs, filled/outlined rule, nav map | authored (new) |
 | `feature/player/PlayerDpadPolicyTest` | overlay/lock/sheet/media rules, transport keys | authored (new) |
+| `designsystem/OsTouchTargetAuditTest` | 48 dp floor is single-sourced; player scales cannot shrink it; glyphs fit inside it | authored (new) |
 
 Existing suites that will exercise this work once a build is authorised: `OsPaletteTest`,
 `OsPlayerChromeContrastTest`, `OsAccessibilityLabelsTest`, `LibraryBrowseIndexTest`,
@@ -601,8 +604,11 @@ Existing suites that will exercise this work once a build is authorised: `OsPale
 
 What *was* checked, statically: `git status` cleanliness, brace/paren balance of every changed
 file, no import of a deleted symbol, `OsSpacing`/`OsIconography` imports present wherever referenced,
-per-icon imports resolved for every `Icons.*` use, and grep counts for the coverage table. None of
-that is a compile.
+per-icon imports resolved for every `Icons.*` use, and grep counts for the coverage table. A
+**design-system member audit** resolves every `OsX.member` reference against the declaration of
+`OsX`; it caught two real defects that a compiler would have caught first — a non-existent
+`OsSizing.iconSm` and a missing `OsSizing` import — both fixed in `b34dbad`. None of this is a
+compile.
 
 ## 22. Status
 

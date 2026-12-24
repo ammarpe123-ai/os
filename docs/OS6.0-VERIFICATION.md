@@ -591,6 +591,13 @@ belong to the **pre-Phase-7 base** and do not cover any Phase 7 slice.
   hints)
 - `app/src/test/java/com/path/player/designsystem/OsIconographyTest.kt` (new)
 - `app/src/test/java/com/path/player/feature/player/PlayerDpadPolicyTest.kt` (new)
+- `app/src/test/java/com/path/player/designsystem/OsTouchTargetAuditTest.kt` (new: 48 dp floor)
+
+### Static audit finds (fixed before hand-off)
+
+- `OsSizing.iconSm` did not exist and `OsComponents` used `OsSizing.iconSmall` without importing
+  `OsSizing`; both would have failed compilation. Fixed in `b34dbad` after a member-by-member audit of
+  every `OsX.member` reference against its declaration.
 
 ### Status
 
