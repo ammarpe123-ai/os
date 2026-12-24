@@ -42,8 +42,6 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +71,8 @@ import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.library.LibraryVideo
+import com.path.player.ui.components.Aurora3Menu
+import com.path.player.ui.components.Aurora3MenuItem
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsLoadingCard
@@ -319,10 +319,11 @@ internal fun FoldersScreen(
                     TextButton(onClick = { sortMenuOpen = true }) {
                         Text(sort.label, color = OsPalette.textSecondary)
                     }
-                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                    Aurora3Menu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                         FolderSort.entries.forEach { entry ->
-                            DropdownMenuItem(
-                                text = { Text(entry.label) },
+                            Aurora3MenuItem(
+                                text = entry.label,
+                                selected = entry == sort,
                                 onClick = { sort = entry; sortMenuOpen = false }
                             )
                         }

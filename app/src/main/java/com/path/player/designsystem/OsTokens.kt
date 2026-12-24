@@ -33,6 +33,12 @@ object OsRadius {
     val lg = 26.dp
     val xl = 32.dp
     val pill = 999.dp
+
+    /**
+     * Top corners of a bottom sheet. Pinned as a token so the single shared sheet chrome keeps
+     * the exact 28 dp corner the player sheet already shipped with.
+     */
+    val sheet = 28.dp
 }
 
 /**

@@ -10,8 +10,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.path.player.designsystem.LocalOsColors
+import com.path.player.designsystem.OsColors
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
 
@@ -46,6 +51,40 @@ internal fun Aurora3Menu(
     }
 }
 
+/**
+ * The single visual state of a menu row. Precedence is deliberate: a disabled row never looks
+ * like a live action, and a destructive row never borrows the ordinary accent.
+ */
+internal enum class Aurora3MenuEmphasis { DISABLED, DESTRUCTIVE, SELECTED, NORMAL }
+
+internal fun aurora3MenuEmphasis(
+    enabled: Boolean,
+    destructive: Boolean,
+    selected: Boolean
+): Aurora3MenuEmphasis = when {
+    !enabled -> Aurora3MenuEmphasis.DISABLED
+    destructive -> Aurora3MenuEmphasis.DESTRUCTIVE
+    selected -> Aurora3MenuEmphasis.SELECTED
+    else -> Aurora3MenuEmphasis.NORMAL
+}
+
+internal fun aurora3MenuFontWeight(emphasis: Aurora3MenuEmphasis): FontWeight = when (emphasis) {
+    Aurora3MenuEmphasis.SELECTED -> FontWeight.SemiBold
+    Aurora3MenuEmphasis.NORMAL -> FontWeight.Normal
+    Aurora3MenuEmphasis.DESTRUCTIVE -> FontWeight.Normal
+    Aurora3MenuEmphasis.DISABLED -> FontWeight.Normal
+}
+
+/** Pure colour mapping so the menu vocabulary is testable without a Compose host. */
+internal object Aurora3MenuTones {
+    fun contentColor(emphasis: Aurora3MenuEmphasis, colors: OsColors): Color = when (emphasis) {
+        Aurora3MenuEmphasis.DISABLED -> colors.textMuted.copy(alpha = 0.55f)
+        Aurora3MenuEmphasis.DESTRUCTIVE -> colors.error
+        Aurora3MenuEmphasis.SELECTED -> colors.accent
+        Aurora3MenuEmphasis.NORMAL -> colors.textPrimary
+    }
+}
+
 @Composable
 internal fun Aurora3MenuItem(
     text: String,
@@ -54,20 +93,22 @@ internal fun Aurora3MenuItem(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     destructive: Boolean = false,
-    trailingText: String? = null
+    selected: Boolean = false,
+    trailingText: String? = null,
+    textMaxLines: Int = 2,
+    textOverflow: TextOverflow = TextOverflow.Ellipsis
 ) {
-    val contentColor = when {
-        !enabled -> OsPalette.textMuted.copy(alpha = 0.55f)
-        destructive -> OsPalette.error
-        else -> OsPalette.textPrimary
-    }
+    val emphasis = aurora3MenuEmphasis(enabled = enabled, destructive = destructive, selected = selected)
+    val contentColor = Aurora3MenuTones.contentColor(emphasis, LocalOsColors.current)
     DropdownMenuItem(
         text = {
             Text(
                 text,
                 color = contentColor,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2
+                fontWeight = aurora3MenuFontWeight(emphasis),
+                maxLines = textMaxLines,
+                overflow = textOverflow
             )
         },
         onClick = onClick,

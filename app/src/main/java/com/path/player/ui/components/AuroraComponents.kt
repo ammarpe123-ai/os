@@ -490,8 +490,9 @@ internal fun OsDialogSurface(
 }
 
 /**
- * Bottom sheet built from stable primitives (scrim + glass panel + slide), so the
- * behaviour is identical on every supported API level and honors reduced motion.
+ * Compatibility alias for the single AURORA 3.0 sheet body. Kept so any earlier caller keeps a
+ * working symbol, but the chrome now comes from [Aurora3Sheet]: there is exactly one sheet
+ * implementation in the app. It is not currently referenced by a live host.
  */
 @Composable
 internal fun OsBottomSheet(
@@ -501,63 +502,15 @@ internal fun OsBottomSheet(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val motion = LocalOsMotion.current
-    AnimatedVisibility(
+    Aurora3Sheet(
         visible = visible,
-        enter = if (motion.animated) fadeIn() else fadeIn(androidx.compose.animation.core.tween(0)),
-        exit = if (motion.animated) fadeOut() else fadeOut(androidx.compose.animation.core.tween(0))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(OsPalette.scrim)
-                .clickable(onClick = onDismiss)
-        ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = if (motion.animated) {
-                    slideInVertically(initialOffsetY = { it }) + fadeIn()
-                } else {
-                    fadeIn(androidx.compose.animation.core.tween(0))
-                },
-                exit = if (motion.animated) {
-                    slideOutVertically(targetOffsetY = { it }) + fadeOut()
-                } else {
-                    fadeOut(androidx.compose.animation.core.tween(0))
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                OsGlassPanel(
-                    modifier = modifier
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                        .pointerInput(Unit) { detectTapGestures { } },
-                    shape = RoundedCornerShape(OsRadius.lg)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                title,
-                                color = OsPalette.textPrimary,
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OsIconAction(
-                                icon = Icons.Outlined.Close,
-                                contentDescription = "بستن",
-                                onClick = onDismiss,
-                                tint = OsPalette.textMuted
-                            )
-                        }
-                        content()
-                    }
-                }
-            }
-        }
-    }
+        onDismiss = onDismiss,
+        title = title,
+        modifier = modifier.padding(12.dp),
+        showDragHandle = false,
+        scrollable = false,
+        content = content
+    )
 }
 
 /** Single-select list row used by settings and pickers. */

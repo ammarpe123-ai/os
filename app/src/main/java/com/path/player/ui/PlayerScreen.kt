@@ -114,6 +114,7 @@ import com.path.player.designsystem.OsActionId
 import com.path.player.designsystem.osPlayerChrome
 import com.path.player.ui.components.Aurora3Menu
 import com.path.player.ui.components.Aurora3MenuItem
+import com.path.player.ui.components.Aurora3Sheet
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsGlassPanel
@@ -1378,58 +1379,12 @@ private fun PlayerSheet(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val motion = LocalOsMotion.current
-    Box(
-        modifier = Modifier.fillMaxSize().background(OsPalette.scrim).clickable(onClick = onDismiss)
-    ) {
-        androidx.compose.animation.AnimatedVisibility(
-            visible = true,
-            enter = if (motion.animated) slideInVertically(initialOffsetY = { it }) + fadeIn() else fadeIn(),
-            exit = if (motion.animated) slideOutVertically(targetOffsetY = { it }) + fadeOut() else fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
-            OsGlassPanel(
-                modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 560.dp)
-                        .verticalScroll(rememberScrollState())
-                        .navigationBarsPadding()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .width(38.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(OsPalette.glassBorder)
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            title,
-                            color = OsPalette.textPrimary,
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("بستن", color = OsPalette.accent, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    content()
-                }
-            }
-        }
-    }
+    Aurora3Sheet(
+        visible = true,
+        onDismiss = onDismiss,
+        title = title,
+        content = content
+    )
 }
 
 @Composable

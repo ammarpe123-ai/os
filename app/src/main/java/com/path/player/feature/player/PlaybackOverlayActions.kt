@@ -10,8 +10,6 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -23,12 +21,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.path.player.designsystem.osPlayerChrome
+import com.path.player.ui.components.Aurora3Menu
+import com.path.player.ui.components.Aurora3MenuItem
 
 @Composable
 internal fun PlaybackOverlayActions(
@@ -77,18 +76,15 @@ internal fun PlaybackOverlayActions(
                     tint = chrome.accentOnMedia
                 )
             }
-            DropdownMenu(
+            Aurora3Menu(
                 expanded = orientationMenuExpanded,
                 onDismissRequest = { orientationMenuExpanded = false }
             ) {
                 PlayerOrientationMode.entries.forEach { mode ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (mode == orientationMode) "✓  ${mode.label}" else mode.label,
-                                fontWeight = if (mode == orientationMode) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
+                    val isCurrent = mode == orientationMode
+                    Aurora3MenuItem(
+                        text = if (isCurrent) "✓  ${mode.label}" else mode.label,
+                        selected = isCurrent,
                         onClick = {
                             orientationMenuExpanded = false
                             onOrientationModeChange(mode)

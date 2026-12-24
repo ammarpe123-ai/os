@@ -1,7 +1,8 @@
 # OS 6.0 — Phase 7: AURORA 3.0 Interface Transformation
 
-**status: PARTIAL — slice 1 delivered (shared foundation, dialogs/menus, player chrome, accessibility,
-keyboard). The transformation is not complete and is not verified.**
+**status: PARTIAL — slice 1 and slice 2 delivered (shared foundation, dialogs/menus, player chrome,
+accessibility, keyboard, and — slice 2 — full menu unification, one shared sheet body, per-item
+menu descriptions). The transformation is not complete and is not verified.**
 
 Date: 2026-12-24
 Branch: `development/os-6.0-media-intelligence-20261223`
@@ -249,3 +250,139 @@ chrome token layer, the accessibility label registry and the keyboard policy are
 at the call sites listed above. The application-wide transformation described in
 `docs/OS6.0-IMPLEMENTATION-ROADMAP.md` §Phase 7 is **not** complete, **not** verified, and **not**
 device-checked. OS 6.0 remains incomplete.
+
+---
+
+## 9. Slice 2 (2026-12-24)
+
+### 9.1 Starting state and reconnaissance (verified, not assumed)
+
+| Item | Value |
+| --- | --- |
+| Repository | `/workspace/project/os` (`https://github.com/ammarpe123-ai/os.git`) |
+| Branch | `development/os-6.0-media-intelligence-20261223` |
+| Starting HEAD | `11fe13bcb490b2930777dfa719940bc00b0eff3c` (slice-1 docs follow-up) |
+| Remote HEAD before work | `11fe13bcb490b2930777dfa719940bc00b0eff3c` — verified with `git ls-remote`, not only the local tracking ref |
+| Slice-1 implementation commit | `ce3dcd0d0cc43600f934e9e1183598f25d6b6170` — proven an ancestor of HEAD after `git fetch --deepen=100` |
+| Worktree before work | clean, no untracked files |
+| Local vs remote before work | 0 ahead / 0 behind |
+
+Reconnaissance corrected two claims in the slice-1 report and found the real remaining gaps:
+
+- **There is no `ModalBottomSheet` anywhere.** The slice-1 report referred to "ModalBottomSheet hosts"
+  that do not exist. Sheets are a custom `OsBottomSheet` in `AuroraComponents.kt` **and** a private
+  `PlayerSheet` in `PlayerScreen.kt` — two hand-built bodies. Worse, `OsBottomSheet` had **zero call
+  sites** (dead code), so the "shared" sheet was never used; the player was the only live host.
+- **`OsSpacing` had zero references** in `app/src/main/java`; the spacing token scale exists but was
+  never adopted. `OsDimens` is used (66 refs). 781 raw `.dp` literals remain.
+- **Seven raw `DropdownMenu` sites remained** despite the slice-1 claim that the menu vocabulary was
+  done: `OsComponents.kt` (two media "more" menus), `LibraryScreen` (sort), `FoldersScreen` (sort),
+  `AiStudioScreen` (model picker), `StudioScreen` (`VideoSelector`), and `PlaybackOverlayActions`
+  (player orientation menu — still a player surface, still raw).
+- **`StudioSubHeader`** is a thin delegate to `AuroraPageHeader` (which delegates to `Os6PageHeader`).
+  The single header *body* already exists; the wrapper is only indirection, used by ~20 studio pages
+  with an optional trailing action.
+- **Keyboard/TV.** The only key handling is the player's `onPreviewKeyEvent` (Space/F/Esc). There is no
+  `focusRequester`, `focusProperties`, or `tv-material`/leanback dependency; `NavigationBar`/
+  `NavigationRail` items are Material focusable, but there is no explicit D-pad map. The manifest still
+  declares optional leanback + `LEANBACK_LAUNCHER`, so TV runs the same Compose UI with default focus.
+
+### 9.2 What slice 2 implemented
+
+1. **Every menu in the app now uses `Aurora3Menu`.** The seven raw `DropdownMenu` sites were migrated;
+   `grep` confirms **zero** raw `DropdownMenu`/`DropdownMenuItem` remain outside `Aurora3Menu.kt`.
+   The migrated surfaces are: library sort, folder sort, AI model picker, studio `VideoSelector`,
+   the two media "more" menus (grid + list), and the player orientation menu. Behaviour is unchanged:
+   same items, same order, same `onClick`/`onDismiss` calls; only the container/row style is shared.
+   The orientation menu keeps its "✓" marker and now also marks the current row via `selected`.
+2. **`Aurora3MenuItem` gained a pure, tested visual-state vocabulary.** `Aurora3MenuEmphasis`
+   (`DISABLED`/`DESTRUCTIVE`/`SELECTED`/`NORMAL`) with deliberate precedence, `aurora3MenuFontWeight`,
+   and `Aurora3MenuTones.contentColor`. New, backward-compatible parameters `selected`, `textMaxLines`
+   and `textOverflow` (default `Ellipsis`) preserve the previous `VideoSelector` single-line ellipsis.
+   A destructive row still uses `error`, never the accent.
+3. **One shared sheet body: `Aurora3Sheet`.** New `ui/components/Aurora3Sheet.kt` consolidates the
+   scrim + glass + reduced-motion slide + drag handle + labelled close + optional scroll/height.
+   - `PlayerSheet` (the only live host) now **delegates** to it with identical geometry: 28 dp top
+     corners (new token `OsRadius.sheet = 28.dp`), 16 dp padding (`OsSpacing.lg`), 10 dp row spacing,
+     560 dp scroll ceiling, `navigationBarsPadding`, 48 dp close target.
+   - The dead `OsBottomSheet` now **delegates** to `Aurora3Sheet` too, so there is exactly one sheet
+     implementation in the app (the old duplicate body was removed).
+4. **Accessibility for menus.** The media grid/list "more" triggers now announce the item:
+   «گزینههای بیشتر برای <name>» instead of an identical generic label on every card, so TalkBack can
+   distinguish rows. Menu rows keep their Material button semantics and the 48 dp floor.
+5. **Header indirection reduced.** `StudioSubHeader` now calls the single header body
+   (`Os6PageHeader`) directly instead of routing through the `AuroraPageHeader` alias. The thin wrapper
+   is intentionally kept (see 9.5) because ~20 call sites pass an optional trailing action and inlining
+   them by hand without a compiler would add churn and risk without removing real duplication.
+6. **Token adoption in new shared code.** `Aurora3Sheet` reads `OsSpacing.lg` and `OsRadius.sheet`;
+   `Aurora3Menu` already read `OsRadius.md`. Broad literal migration is deliberately deferred (9.5).
+
+### 9.3 Files touched in slice 2
+
+Modified:
+- `app/src/main/java/com/path/player/designsystem/OsTokens.kt` (`OsRadius.sheet`)
+- `app/src/main/java/com/path/player/ui/components/Aurora3Menu.kt` (emphasis/tone spec, params)
+- `app/src/main/java/com/path/player/ui/components/AuroraComponents.kt` (`OsBottomSheet` delegates)
+- `app/src/main/java/com/path/player/ui/components/OsComponents.kt` (two media menus + descriptions)
+- `app/src/main/java/com/path/player/ui/LibraryScreen.kt` (sort menu)
+- `app/src/main/java/com/path/player/ui/FoldersScreen.kt` (sort menu)
+- `app/src/main/java/com/path/player/ui/studio/AiStudioScreen.kt` (model picker menu)
+- `app/src/main/java/com/path/player/ui/studio/StudioScreen.kt` (`VideoSelector`, `StudioSubHeader`)
+- `app/src/main/java/com/path/player/ui/PlayerScreen.kt` (`PlayerSheet` delegates)
+- `app/src/main/java/com/path/player/feature/player/PlaybackOverlayActions.kt` (orientation menu)
+
+Added:
+- `app/src/main/java/com/path/player/ui/components/Aurora3Sheet.kt`
+
+### 9.4 Tests authored — NOT RUN
+
+Authored as source only. Per the user's explicit instruction, **no Gradle task, unit test,
+instrumentation test, compile, lint, assemble, emulator or device QA was run.**
+
+| Test | What it pins |
+| --- | --- |
+| `ui/components/Aurora3MenuEmphasisTest` | emphasis precedence (disabled > destructive > selected > normal), every state reachable, only selected is emphasised, destructive uses `error` not `accent` in both themes, selected uses `accent`, disabled is faded |
+| `ui/components/Aurora3SheetGeometryTest` | `OsRadius.sheet == 28 dp` and `OsSpacing.lg == 16 dp`, so the shared sheet cannot silently change the previous player-sheet geometry |
+
+These are pure JVM tests with no Compose test rule and no device dependency.
+
+### 9.5 Remaining gaps (why Phase 7 is still PARTIAL)
+
+1. **Raw `.dp` literals** (~781) and **`OsSpacing` is still unadopted outside the new sheet.** A blanket
+   rewrite is explicitly avoided (visual-regression risk with no compiler); it needs a screen-by-screen
+   pass with build feedback.
+2. **`StudioSubHeader` wrapper remains** (thin delegate). Inlining 20 call sites by hand without a
+   compiler is deferred; the header *body* is already single.
+3. **`/` search shortcut is still unwired**, and there is still no shell-level `Esc`. A shell-wide
+   preview handler cannot reliably know whether a text field holds focus before the key is consumed, so
+   wiring it now could steal `/` from Settings search. It stays defined and unit-tested but unadvertised.
+4. **D-pad / TV focus maps are not implemented.** Exact blocker: no `androidx.tv`/`tv-material`/
+   leanback library is on the classpath, there is no `focusRequester`/`focusProperties` anywhere, and
+   the player surface is a Media3 `PlayerView` (`AndroidView`, `useController = false`) whose D-pad
+   handling is not wired. Basic traversal relies only on Compose default focusability of `clickable`
+   surfaces; a partial map without device QA would risk trapping focus. Documented, not guessed.
+5. **Sheet migration is complete for the live host, but no screen besides the player uses a sheet**;
+   there is nothing else to migrate. This is now a closed item, not a gap.
+6. **Icon-set unification, performance measurement and all device/emulator QA remain**, as in slice 1.
+7. **Nothing is verified.** No compile evidence exists for these edits; the four gates
+   (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin`,
+   `:app:assembleDebug`) and the six-round independent bug audit remain outstanding.
+
+### 9.6 Known risks introduced by slice 2 (to check at the first build)
+
+- `Aurora3Sheet` nests two `AnimatedVisibility` nodes keyed on `visible`, mirroring the previous
+  `PlayerSheet`; this is a static reading, not a compile. `OsBottomSheet` now fades instead of using a
+  `tween(0)` under reduced motion — acceptable because it has no live caller.
+- `Aurora3MenuItem` added parameters with defaults; every existing call site uses named arguments, so
+  the additions are source-compatible. Verified by grep, not by the compiler.
+- `StudioScreen.VideoSelector` now marks the current row with `selected = video == selected`; if
+  `LibraryVideo` is not value-equal this only affects the bold state, never selection behaviour.
+- Unused imports may remain in files whose inline bodies were removed (`PlayerScreen`,
+  `AuroraComponents`, and the migrated menu files). Kotlin does not fail on unused imports; lint was
+  not run to confirm.
+
+### 9.7 Status
+
+Phase 7 remains **PARTIAL**. Slice 2 closes the menu-unification and shared-sheet gaps and advances
+menu accessibility, but raw-`.dp` adoption, the `/` shortcut, D-pad/TV focus, icon unification,
+performance measurement, the four build gates and all device QA remain. OS 6.0 is **not complete**.

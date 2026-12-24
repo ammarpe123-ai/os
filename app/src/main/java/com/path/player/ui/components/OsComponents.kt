@@ -48,8 +48,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -620,32 +618,32 @@ internal fun OsMediaGridCard(
                             ) {
                                 Icon(
                                     Icons.Outlined.MoreVert,
-                                    contentDescription = "گزینه‌های بیشتر",
+                                    contentDescription = "گزینه‌های بیشتر برای ${video.displayName}",
                                     tint = Color.White,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("پخش") },
-                                    leadingIcon = { Icon(Icons.Outlined.PlayArrow, contentDescription = null) },
+                            Aurora3Menu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                Aurora3MenuItem(
+                                    text = "پخش",
+                                    icon = Icons.Outlined.PlayArrow,
                                     onClick = {
                                         menuOpen = false
                                         onClick()
                                     }
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("افزودن به فهرست پخش") },
-                                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                                Aurora3MenuItem(
+                                    text = "افزودن به فهرست پخش",
+                                    icon = Icons.Outlined.Add,
                                     onClick = {
                                         menuOpen = false
                                         onAddToPlaylist()
                                     }
                                 )
                                 if (onToggleSelection != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("انتخاب") },
-                                        leadingIcon = { Icon(Icons.Outlined.Check, contentDescription = null) },
+                                    Aurora3MenuItem(
+                                        text = "انتخاب",
+                                        icon = Icons.Outlined.Check,
                                         onClick = {
                                             menuOpen = false
                                             onToggleSelection()
@@ -751,21 +749,25 @@ internal fun OsMediaListRow(
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "گزینه‌های بیشتر", tint = OsPalette.textMuted)
+                            Icon(
+                                Icons.Outlined.MoreVert,
+                                contentDescription = "گزینه‌های بیشتر برای ${video.displayName}",
+                                tint = OsPalette.textMuted
+                            )
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("افزودن به فهرست پخش") },
-                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                        Aurora3Menu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            Aurora3MenuItem(
+                                text = "افزودن به فهرست پخش",
+                                icon = Icons.Outlined.Add,
                                 onClick = {
                                     menuOpen = false
                                     onAddToPlaylist()
                                 }
                             )
                             if (onToggleSelection != null) {
-                                DropdownMenuItem(
-                                    text = { Text("انتخاب") },
-                                    leadingIcon = { Icon(Icons.Outlined.Check, contentDescription = null) },
+                                Aurora3MenuItem(
+                                    text = "انتخاب",
+                                    icon = Icons.Outlined.Check,
                                     onClick = {
                                         menuOpen = false
                                         onToggleSelection()

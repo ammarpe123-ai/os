@@ -413,6 +413,36 @@ deletion, non-player menus, a shared sheet component, the `/` shortcut, D-pad/TV
 pass, performance measurement, the four Gradle gates and device/emulator QA. Nothing in slice 1 is
 verified by compilation, tests, lint or a device.
 
+### Phase 7 delivery status — slice 2 (2026-12-24)
+
+Delivered on the same branch (start `11fe13bcb490b2930777dfa719940bc00b0eff3c`, slice-1 impl
+`ce3dcd0d0cc43600f934e9e1183598f25d6b6170` proven an ancestor). Ledger:
+`docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md` §9.
+
+Delivered in slice 2:
+
+- **Menu unification complete.** All seven remaining raw `DropdownMenu` sites migrated to
+  `Aurora3Menu`/`Aurora3MenuItem` (library sort, folder sort, AI model picker, studio `VideoSelector`,
+  two media "more" menus, player orientation menu). Zero raw `DropdownMenu` remain outside
+  `Aurora3Menu.kt`. `Aurora3MenuItem` gained a pure `Aurora3MenuEmphasis`/`Aurora3MenuTones` vocabulary
+  plus `selected`/`textMaxLines`/`textOverflow` parameters (destructive still uses `error`).
+- **One shared sheet body.** New `ui/components/Aurora3Sheet.kt`; the live `PlayerSheet` and the dead
+  `OsBottomSheet` both delegate to it with the previous geometry preserved (`OsRadius.sheet = 28.dp`,
+  `OsSpacing.lg` padding, 560 dp scroll ceiling, 48 dp close target, reduced-motion fade/slide).
+- **Menu accessibility.** Media "more" triggers announce the item name; rows keep Material button
+  semantics and the 48 dp floor.
+- **Header indirection reduced.** `StudioSubHeader` calls `Os6PageHeader` directly (the thin wrapper is
+  retained because ~20 call sites pass trailing actions; inlining without a compiler is deferred).
+- **Recon correction.** The slice-1 report's "ModalBottomSheet hosts" do not exist; sheets are custom,
+  and `OsBottomSheet` had no callers. `OsSpacing` had zero references before this slice.
+
+Still open after slice 2: raw `.dp`/`OsSpacing` adoption across screens, the `StudioSubHeader` wrapper
+inlining, the `/` shell shortcut and a shell-level `Esc`, D-pad/TV focus maps (blocker: no
+`tv-material`/leanback dependency, no `focusRequester`/`focusProperties`, Media3 `PlayerView` D-pad not
+wired), icon-set unification, performance measurement, the four Gradle gates and device/emulator QA.
+Nothing in slice 2 is verified by compilation, tests, lint or a device. Phase 7 remains **PARTIAL**;
+OS 6.0 remains incomplete.
+
 
 ---
 

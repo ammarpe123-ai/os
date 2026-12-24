@@ -499,3 +499,49 @@ vocabulary, the player chrome tokens, the accessibility label registry and the k
 `.dp` migration, the shared sheet component, non-player menus, D-pad/TV focus, the `/` shortcut,
 icon-set unification, performance measurement and all device QA remain. OS 6.0 is **not complete**; the
 six-round independent bug audit starts only after Phase 7.
+
+---
+
+## Phase 7 — slice 2 (2026-12-24)
+
+Branch `development/os-6.0-media-intelligence-20261223`. Start HEAD
+`11fe13bcb490b2930777dfa719940bc00b0eff3c`; slice-1 implementation `ce3dcd0d0cc43600f934e9e1183598f25d6b6170`
+proven an ancestor after `git fetch --deepen=100`. Worktree clean; 0 ahead / 0 behind the remote before
+work.
+
+### What was run
+
+**Nothing executable.** By the user's explicit standing instruction, no Gradle task, compilation, unit
+test, lint, assemble, instrumentation test, emulator or device check was run for slice 2. The four gates
+(`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug`)
+remain outstanding, and the six-round audit is deferred until Phase 7 and all OS 6.0 work are complete.
+
+### What changed (static source inspection only)
+
+- Menus: all seven remaining raw `DropdownMenu` sites migrated to `Aurora3Menu`/`Aurora3MenuItem`
+  (`LibraryScreen` sort, `FoldersScreen` sort, `AiStudioScreen` model picker, `StudioScreen`
+  `VideoSelector`, `OsComponents` grid + list "more" menus, `PlaybackOverlayActions` orientation menu).
+  `grep` shows zero raw `DropdownMenu`/`DropdownMenuItem` outside `Aurora3Menu.kt`.
+- `Aurora3MenuItem`: new pure `Aurora3MenuEmphasis`, `aurora3MenuFontWeight`, `Aurora3MenuTones`, plus
+  `selected`/`textMaxLines`/`textOverflow` parameters (defaults keep existing call sites source
+  compatible).
+- Sheet: new `ui/components/Aurora3Sheet.kt`; `PlayerSheet` (live) and `OsBottomSheet` (previously dead)
+  both delegate to it. New token `OsRadius.sheet = 28.dp` preserves the player-sheet corner; padding uses
+  `OsSpacing.lg`.
+- Accessibility: media "more" triggers announce the item name (per-row, not a generic label).
+- `StudioSubHeader` now calls `Os6PageHeader` directly (thin wrapper retained; 20-call-site inlining
+  deferred without a compiler).
+- No change to package id, version code/name, permissions, dependencies, Gradle files, schemas or
+  `app/src/test/resources/os4-capability-matrix.json`.
+
+### Tests authored, not executed
+
+- `app/src/test/java/com/path/player/ui/components/Aurora3MenuEmphasisTest.kt` (8 tests)
+- `app/src/test/java/com/path/player/ui/components/Aurora3SheetGeometryTest.kt` (2 tests)
+
+### Status
+
+Phase 7 is **PARTIAL** and **unverified**. Slice 2 closes the menu-unification and shared-sheet gaps and
+advances menu accessibility. Raw `.dp`/`OsSpacing` adoption, the `StudioSubHeader` inlining, the `/`
+shell shortcut and shell-level `Esc`, D-pad/TV focus maps, icon-set unification, performance measurement,
+the four Gradle gates and all device QA remain. OS 6.0 is **not complete**.

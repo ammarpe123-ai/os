@@ -46,8 +46,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +85,8 @@ import com.path.player.studio.LocalModelPackageStore
 import com.path.player.studio.StudioStore
 import com.path.player.ui.LibraryUiState
 import com.path.player.ui.PlayerUiState
+import com.path.player.ui.components.Aurora3Menu
+import com.path.player.ui.components.Aurora3MenuItem
 import com.path.player.ui.components.OsScreenHeader
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
@@ -632,7 +632,10 @@ internal fun StudioSubHeader(
     onBack: () -> Unit,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    com.path.player.ui.components.AuroraPageHeader(
+    // Studio pages are one body: they call the shared header directly instead of routing through
+    // the Aurora alias. The wrapper stays because ~20 call sites pass an optional trailing action,
+    // and inlining those by hand without a compiler would add churn without reducing duplication.
+    com.path.player.ui.components.Os6PageHeader(
         eyebrow = com.path.player.designsystem.OsIdentity.EYEBROW_STUDIO,
         title = title,
         subtitle = subtitle,
@@ -666,16 +669,12 @@ internal fun VideoSelector(
             )
             Text(OsNumbers.count(videos.size), color = OsPalette.textMuted, style = MaterialTheme.typography.labelMedium)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        Aurora3Menu(expanded = expanded, onDismissRequest = { expanded = false }) {
             videos.take(200).forEach { video ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            video.displayName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
+                Aurora3MenuItem(
+                    text = video.displayName,
+                    selected = video == selected,
+                    textMaxLines = 1,
                     onClick = {
                         expanded = false
                         onSelect(video)

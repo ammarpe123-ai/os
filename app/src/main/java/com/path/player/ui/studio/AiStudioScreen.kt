@@ -29,8 +29,6 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -79,6 +77,8 @@ import com.path.player.studio.asr.TranscriptionService
 import com.path.player.studio.asr.TranscriptionUiState
 import com.path.player.studio.asr.VoskRuntime
 import com.path.player.subtitles.SubtitleFormat
+import com.path.player.ui.components.Aurora3Menu
+import com.path.player.ui.components.Aurora3MenuItem
 import com.path.player.ui.components.OsProgressBar
 import com.path.player.ui.components.OsStatusPill
 import kotlinx.coroutines.CancellationException
@@ -419,15 +419,14 @@ internal fun AiStudioScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        DropdownMenu(
+                        Aurora3Menu(
                             expanded = modelMenuExpanded,
                             onDismissRequest = { modelMenuExpanded = false }
                         ) {
                             voskModels.forEach { model ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text("${model.displayName} • ${model.languageTag.orEmpty()}")
-                                    },
+                                Aurora3MenuItem(
+                                    text = "${model.displayName} • ${model.languageTag.orEmpty()}",
+                                    selected = model.id == selectedModelId,
                                     onClick = {
                                         modelMenuExpanded = false
                                         selectedModelId = model.id

@@ -38,8 +38,6 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +80,8 @@ import com.path.player.library.NextEpisodeSuggestion
 import com.path.player.library.SeriesModel
 import com.path.player.library.SeriesProgressResolver
 import com.path.player.library.SeriesSeasonGroup
+import com.path.player.ui.components.Aurora3Menu
+import com.path.player.ui.components.Aurora3MenuItem
 import com.path.player.ui.components.OsEmptyState
 import com.path.player.ui.components.OsErrorCard
 import com.path.player.ui.components.OsFilterChip
@@ -337,10 +337,11 @@ internal fun LibraryScreen(
                                     Spacer(Modifier.width(5.dp))
                                     Text(presentation.sortLabel, color = OsPalette.textSecondary)
                                 }
-                                DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                                Aurora3Menu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                                     LibrarySort.entries.forEach { entry ->
-                                        DropdownMenuItem(
-                                            text = { Text(entry.label) },
+                                        Aurora3MenuItem(
+                                            text = entry.label,
+                                            selected = entry == sort,
                                             onClick = {
                                                 sort = entry
                                                 sortMenuOpen = false
