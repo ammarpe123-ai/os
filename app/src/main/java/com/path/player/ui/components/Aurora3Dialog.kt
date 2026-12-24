@@ -38,6 +38,7 @@ import com.path.player.designsystem.OsColors
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.auroraPressScale
 
 /**
@@ -220,7 +221,7 @@ private fun Aurora3DialogButton(
                 onClick = onClick
             )
             .semantics { if (!enabled) disabled() }
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = OsSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {

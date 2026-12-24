@@ -88,8 +88,11 @@ import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.OsStroke
 import com.path.player.designsystem.auroraPressScale
+import com.path.player.designsystem.osFocusRing
 import com.path.player.designsystem.osAccentBrush
 import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaPreview
@@ -121,7 +124,7 @@ internal fun OsScreenHeader(
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
             Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.headlineMedium)
             Text(subtitle, color = OsPalette.textSecondary, style = MaterialTheme.typography.bodyMedium)
         }
@@ -168,7 +171,7 @@ internal fun OsSectionCard(
                     }
                     Spacer(Modifier.width(10.dp))
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                     Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleMedium)
                     if (subtitle != null) {
                         Text(subtitle, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
@@ -193,6 +196,7 @@ internal fun OsSettingRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.osFocusRing(MaterialTheme.shapes.small) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
             .padding(vertical = 6.dp),
@@ -205,7 +209,7 @@ internal fun OsSettingRow(
         ) {
             Icon(icon, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(19.dp))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
             Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
             Text(subtitle, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
         }
@@ -230,7 +234,7 @@ internal fun <T> OsSegmentedControl(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(OsPalette.surfaceSunken)
-            .border(1.dp, OsPalette.divider, MaterialTheme.shapes.small)
+            .border(OsStroke.hairline, OsPalette.divider, MaterialTheme.shapes.small)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -241,6 +245,7 @@ internal fun <T> OsSegmentedControl(
                     .weight(1f)
                     .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                     .clip(MaterialTheme.shapes.small)
+                    .osFocusRing(MaterialTheme.shapes.small)
                     .selectable(
                         selected = isSelected,
                         onClick = { onSelect(option) },
@@ -279,6 +284,7 @@ internal fun OsFilterChip(
         modifier = modifier
             .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
             .clip(CircleShape)
+            .osFocusRing(CircleShape)
             .selectable(
                 selected = selected,
                 onClick = onClick,
@@ -345,7 +351,7 @@ internal fun OsErrorCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = OsPalette.error)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 Text(message, color = OsPalette.error, style = MaterialTheme.typography.bodyMedium)
                 if (actionLabel != null && onAction != null) {
                     TextButton(onClick = onAction) { Text(actionLabel, color = OsPalette.accent) }
@@ -366,7 +372,7 @@ internal fun OsLoadingCard(message: String, modifier: Modifier = Modifier) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = OsPalette.accent)
             Text(message, color = OsPalette.textSecondary, style = MaterialTheme.typography.bodyMedium)
@@ -404,7 +410,7 @@ internal fun OsStatTile(value: String, label: String, modifier: Modifier = Modif
         color = OsPalette.surface
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = OsSpacing.md, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
@@ -478,7 +484,7 @@ internal fun OsThumbnail(
                         .padding(5.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(OsPalette.scrim)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = OsSpacing.xxs),
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium
                 )
@@ -559,6 +565,7 @@ internal fun OsMediaGridCard(
         modifier = modifier
             .animateContentSize()
             .clip(shape)
+            .osFocusRing(shape)
             .clickable { if (selectionMode) onToggleSelection?.invoke() else onClick() }
             .semantics {
                 role = Role.Button
@@ -584,19 +591,19 @@ internal fun OsMediaGridCard(
                             .padding(6.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(OsPalette.scrim)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .padding(horizontal = 6.dp, vertical = OsSpacing.xxs),
                         color = Color.White,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
                 if (selectionMode && onToggleSelection != null) {
-                    Box(modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                    Box(modifier = Modifier.align(Alignment.TopEnd).padding(OsSpacing.xs)) {
                         OsSelectionCheck(selected = isSelected, onClick = onToggleSelection)
                     }
                 } else {
                     Row(
-                        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier.align(Alignment.TopEnd).padding(OsSpacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(OsSpacing.xxs)
                     ) {
                         IconButton(
                             onClick = onToggleFavorite,
@@ -700,6 +707,7 @@ internal fun OsMediaListRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
+            .osFocusRing(MaterialTheme.shapes.medium)
             .clickable { if (selectionMode) onToggleSelection?.invoke() else onClick() }
             .semantics {
                 role = Role.Button
@@ -712,12 +720,12 @@ internal fun OsMediaListRow(
         borderColor = if (isSelected) OsPalette.accent else OsPalette.border
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(OsSpacing.sm),
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OsThumbnail(video = video, modifier = Modifier.width(116.dp).height(66.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
                 Text(
                     video.displayName,
                     color = OsPalette.textPrimary,
@@ -801,7 +809,7 @@ internal fun OsHistoryRow(
         color = OsPalette.card
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(OsSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
@@ -811,7 +819,7 @@ internal fun OsHistoryRow(
             ) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = OsPalette.accent)
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
                 Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 if (progressFraction > 0f) OsProgressBar(progressFraction)
@@ -838,7 +846,7 @@ internal fun OsSelectionBar(
         borderColor = OsPalette.accent.copy(alpha = 0.55f)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = OsSpacing.md, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             OsIconAction(
@@ -851,7 +859,7 @@ internal fun OsSelectionBar(
                 "${OsNumbers.count(count)} انتخاب‌شده",
                 color = OsPalette.textPrimary,
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier.padding(horizontal = OsSpacing.xs)
             )
             Spacer(Modifier.weight(1f))
             actions()

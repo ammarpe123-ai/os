@@ -20,6 +20,22 @@ object OsSpacing {
     /** Compact inner padding for dense rows and chips. */
     val rowHorizontal = 12.dp
     val rowVertical = 8.dp
+
+    /** Gap between a glyph and its label inside a pill, chip or row. */
+    val iconGap = 5.dp
+
+    /** Inset of a floating chrome panel from the screen edge. */
+    val overlayInset = 12.dp
+}
+
+/**
+ * Stroke widths. A hairline is a seam, not a border: it stays 1 dp in every density so the
+ * layered surfaces keep reading as material rather than as outlined boxes.
+ */
+object OsStroke {
+    val hairline = 1.dp
+    val rail = 2.dp
+    val focus = 2.dp
 }
 
 /**
@@ -91,9 +107,12 @@ object OsSizing {
     val heroMinHeight = 132.dp
     val compactTileHeight = 72.dp
     val controlButton = 48.dp
+    val iconXSmall = 14.dp
+    val iconCompact = 16.dp
     val iconSmall = 18.dp
     val iconMedium = 20.dp
     val iconLarge = 24.dp
+    val iconHero = 28.dp
     val avatar = 50.dp
     val statusDot = 8.dp
 }

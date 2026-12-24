@@ -112,7 +112,7 @@ internal fun Aurora3MenuItem(
             )
         },
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.osFocusRing(MaterialTheme.shapes.small),
         enabled = enabled,
         leadingIcon = if (icon != null) {
             {

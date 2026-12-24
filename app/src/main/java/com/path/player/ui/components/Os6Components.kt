@@ -31,7 +31,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -48,7 +47,9 @@ import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.osPlayerChrome
 import com.path.player.designsystem.osPrismBrush
 import com.path.player.designsystem.osPrismEdgeBrush
 
@@ -117,7 +118,7 @@ internal fun Os6PageHeader(
                     onClick = onBack,
                     tint = OsPalette.textPrimary
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(OsSpacing.xs))
             }
             OsPrismMark()
             Spacer(Modifier.width(11.dp))
@@ -188,9 +189,9 @@ internal fun Os6CommandBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = OsSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             Box(
                 modifier = Modifier
@@ -243,6 +244,7 @@ internal fun Os6StatusPill(
     tone: Os6PillTone = Os6PillTone.NEUTRAL,
     compact: Boolean = true
 ) {
+    val overlay = osPlayerChrome()
     val (container, content) = when (tone) {
         Os6PillTone.NEUTRAL -> OsPalette.surfaceElevated to OsPalette.textSecondary
         Os6PillTone.ACCENT -> OsPalette.accentContainer to OsPalette.textPrimary
@@ -250,7 +252,7 @@ internal fun Os6StatusPill(
         Os6PillTone.WARNING -> OsPalette.warningContainer to OsPalette.warning
         // Over media the pill sits on a black scrim in both themes, so it must not read the
         // theme surface: a light-theme surface would vanish against the video.
-        Os6PillTone.OVERLAY -> Color(0x66000000) to Color.White
+        Os6PillTone.OVERLAY -> overlay.overlayPillContainer to overlay.overlayPillContent
     }
     Row(
         modifier = modifier

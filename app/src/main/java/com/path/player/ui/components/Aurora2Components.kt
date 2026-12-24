@@ -57,7 +57,9 @@ import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.OsStroke
 import com.path.player.designsystem.auroraHeroBrush
 import com.path.player.designsystem.auroraIceVioletBrush
 import com.path.player.designsystem.auroraMediaScrimBrush
@@ -97,7 +99,7 @@ internal fun AuroraStatStrip(stats: List<AuroraHomeStat>, modifier: Modifier = M
     if (stats.isEmpty()) return
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
     ) {
         stats.forEach { stat ->
             OsSpatialSurface(
@@ -109,7 +111,7 @@ internal fun AuroraStatStrip(stats: List<AuroraHomeStat>, modifier: Modifier = M
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)
                 ) {
                     Icon(
                         iconForStat(stat.kind),
@@ -224,7 +226,7 @@ internal fun AuroraHeroCard(
                     if (hero.progress > 0f) {
                         AuroraProgressLine(hero.progress, trackColor = Color.White.copy(alpha = 0.22f))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         AuroraPrimaryPill(text = hero.primaryLabel, onClick = onPrimary)
                         if (secondaryLabel != null && onSecondary != null) {
                             AuroraSecondaryPill(text = secondaryLabel, onClick = onSecondary)
@@ -262,9 +264,9 @@ private fun AuroraSecondaryPill(text: String, onClick: () -> Unit) {
             .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
             .clip(CircleShape)
             .background(if (darkSurface) Color.White.copy(alpha = 0.14f) else OsPalette.surfaceRaised)
-            .border(1.dp, if (darkSurface) Color.White.copy(alpha = 0.24f) else OsPalette.border, CircleShape)
+            .border(OsStroke.hairline, if (darkSurface) Color.White.copy(alpha = 0.24f) else OsPalette.border, CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = OsSpacing.lg, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -332,7 +334,7 @@ internal fun AuroraActionTile(
             Box(
                 modifier = Modifier
                     .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(OsRadius.xs))
                     .background(OsPalette.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -457,7 +459,7 @@ internal fun AuroraNotice(
                 tint = tint,
                 modifier = Modifier.size(19.dp)
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
                 Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                 Text(message, color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
                 if (actionLabel != null && onAction != null) {
@@ -468,7 +470,7 @@ internal fun AuroraNotice(
                         modifier = Modifier
                             .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                             .clickable(role = Role.Button, onClick = onAction)
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = OsSpacing.sm),
                         textAlign = TextAlign.Start
                     )
                 }
@@ -485,8 +487,8 @@ internal fun AuroraCountBadge(count: Int, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(CircleShape)
             .background(OsPalette.surfaceRaised)
-            .border(1.dp, OsPalette.border, CircleShape)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .border(OsStroke.hairline, OsPalette.border, CircleShape)
+            .padding(horizontal = OsSpacing.sm, vertical = OsSpacing.xxs),
         color = OsPalette.textSecondary,
         style = MaterialTheme.typography.labelSmall,
         maxLines = 1
@@ -514,7 +516,7 @@ internal fun AuroraEmptyState(
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             Box(
                 modifier = Modifier.size(66.dp).clip(CircleShape).background(osAccentBrush()),
@@ -545,7 +547,7 @@ internal fun AuroraEmptyState(
                     modifier = Modifier
                         .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                         .clickable(role = Role.Button, onClick = onSecondary)
-                        .padding(vertical = 8.dp)
+                        .padding(vertical = OsSpacing.sm)
                 )
             }
         }
@@ -580,7 +582,7 @@ internal fun AuroraSectionHeading(
                         modifier = Modifier
                             .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                             .clickable(role = Role.Button, onClick = onAction)
-                            .padding(horizontal = 8.dp, vertical = 10.dp)
+                            .padding(horizontal = OsSpacing.sm, vertical = 10.dp)
                     )
                 }
             }

@@ -72,6 +72,8 @@ import com.path.player.designsystem.OsGlassPanel
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpacing
+import com.path.player.designsystem.osFocusRing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.auroraPressScale
 import com.path.player.designsystem.osAccentBrush
@@ -111,12 +113,12 @@ internal fun OsPrimaryButton(
             .semantics {
                 if (!enabled) disabled()
             }
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 18.dp, vertical = OsSpacing.md),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
         ) {
             if (icon != null) {
                 Icon(
@@ -164,9 +166,9 @@ internal fun OsSecondaryButton(
                 onClick = onClick
             )
             .semantics { if (!enabled) disabled() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = OsSpacing.lg, vertical = OsSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)
     ) {
         if (icon != null) {
             Icon(
@@ -346,7 +348,7 @@ internal fun OsSwitchRow(
                 modifier = Modifier.size(19.dp)
             )
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
             Text(
                 title,
                 color = if (enabled) OsPalette.textPrimary else OsPalette.disabledContent,
@@ -403,9 +405,9 @@ internal fun OsBadge(
         modifier = modifier
             .clip(CircleShape)
             .background(container)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 9.dp, vertical = OsSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.xs)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
@@ -425,7 +427,7 @@ internal fun OsKeyValueRow(
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         Text(
             label,
@@ -459,11 +461,11 @@ internal fun OsDialogSurface(
         border = BorderStroke(1.dp, OsPalette.border)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth().padding(OsSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(OsSpacing.md)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
                     Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleLarge)
                     if (subtitle != null) {
                         Text(subtitle, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
@@ -506,7 +508,7 @@ internal fun OsBottomSheet(
         visible = visible,
         onDismiss = onDismiss,
         title = title,
-        modifier = modifier.padding(12.dp),
+        modifier = modifier.padding(OsSpacing.md),
         showDragHandle = false,
         scrollable = false,
         content = content
@@ -529,6 +531,7 @@ internal fun OsSelectableRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(OsRadius.sm))
             .background(if (selected) OsPalette.accentContainer else Color.Transparent)
+            .osFocusRing(RoundedCornerShape(OsRadius.sm))
             .clickable(role = Role.RadioButton, onClick = onClick)
             .semantics {
                 role = Role.RadioButton
@@ -536,12 +539,12 @@ internal fun OsSelectableRow(
                 stateDescription = if (selected) "انتخاب‌شده" else "انتخاب‌نشده"
             }
             .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = OsSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (leading != null) leading()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
             Text(
                 title,
                 color = OsPalette.textPrimary,
@@ -577,7 +580,7 @@ internal fun OsAuroraSectionHeader(
                 .background(osAccentBrush())
         )
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {
             if (eyebrow != null) {
                 Text(eyebrow, color = OsPalette.accent, style = MaterialTheme.typography.labelSmall)
             }
@@ -601,7 +604,7 @@ internal fun OsInfoTile(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 Icon(
                     icon,
                     contentDescription = null,

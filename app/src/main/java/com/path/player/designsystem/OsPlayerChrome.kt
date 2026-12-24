@@ -37,7 +37,11 @@ data class OsPlayerChrome(
     val stageGlowPrimary: Color,
     val stageGlowSecondary: Color,
     /** Hairline that separates the stage from the transport row. */
-    val stageHairline: Color
+    val stageHairline: Color,
+    /** Translucent pill behind a status label drawn over video or a dark stage. */
+    val overlayPillContainer: Color,
+    /** Content colour on [overlayPillContainer]; light in both themes for the same reason. */
+    val overlayPillContent: Color
 )
 
 /**
@@ -59,7 +63,9 @@ fun osPlayerChromeFor(isDark: Boolean): OsPlayerChrome {
         backdrop = Color(0xFF000000),
         stageGlowPrimary = Color(0x3D3E7BFF),
         stageGlowSecondary = Color(0x1A12C8B8),
-        stageHairline = Color(0x1FFFFFFF)
+        stageHairline = Color(0x1FFFFFFF),
+        overlayPillContainer = Color(0x66000000),
+        overlayPillContent = content
     )
 }
 

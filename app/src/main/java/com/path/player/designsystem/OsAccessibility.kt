@@ -1,6 +1,14 @@
 package com.path.player.designsystem
 
+import androidx.compose.foundation.border
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -104,3 +112,21 @@ fun Modifier.osActionSemantics(description: String): Modifier = this
         role = Role.Button
         contentDescription = description
     }
+
+/**
+ * Visible keyboard/D-pad focus ring for a shared interactive surface.
+ *
+ * Compose already moves focus, but on a TV remote or a hardware keyboard an unfocused control
+ * and a focused one look identical when the only feedback is a touch ripple. The ring uses the
+ * [OsPalette.focus] role, so it is distinct from the accent (selection) and the error colour
+ * (destructive) and never relies on colour alone: it is a 2 dp outline plus the platform's own
+ * focus semantics state.
+ */
+@Composable
+fun Modifier.osFocusRing(shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.small): Modifier {
+    val ringColor = OsPalette.focus
+    var focused by remember { mutableStateOf(false) }
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .then(if (focused) Modifier.border(OsStroke.focus, ringColor, shape) else Modifier)
+}

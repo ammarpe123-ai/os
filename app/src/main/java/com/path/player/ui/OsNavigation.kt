@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSpacing
 import com.path.player.os4.OsExperienceMode
 import com.path.player.ui.aurora2.AuroraNavigationModel
 import com.path.player.designsystem.auroraIceVioletBrush
@@ -132,10 +134,10 @@ internal fun OsBottomNavigationBar(
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT
 ) {
-    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Box(modifier = modifier.fillMaxWidth().padding(horizontal = OsSpacing.md, vertical = OsSpacing.sm)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(OsRadius.lg),
             color = OsPalette.surfaceElevated.copy(alpha = 0.98f),
             border = BorderStroke(1.dp, OsPalette.glassBorder),
             shadowElevation = 14.dp
@@ -301,13 +303,13 @@ internal fun OsMoreSheet(
                 com.path.player.designsystem.OsGlassPanel(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp)
+                        .padding(OsSpacing.md)
                         .pointerInput(Unit) { detectTapGestures { } },
                     shape = MaterialTheme.shapes.extraLarge
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -320,7 +322,7 @@ internal fun OsMoreSheet(
                                 Icon(Icons.Outlined.Close, contentDescription = "بستن", tint = OsPalette.textMuted)
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(OsSpacing.xs))
                         AuroraNavigationModel.overflowRows(experienceMode, historyAvailable).forEach { row ->
                             OsMoreRow(
                                 icon = row.destination?.icon ?: Icons.Outlined.History,
@@ -344,12 +346,12 @@ private fun OsMoreRow(icon: ImageVector, label: String, hint: String, onClick: (
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(OsRadius.sm))
             .clickable(onClick = onClick)
             .defaultMinSize(minHeight = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = OsSpacing.sm, vertical = OsSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)
     ) {
         Box(
             modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(auroraIceVioletBrush()),
