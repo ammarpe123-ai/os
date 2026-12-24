@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -107,7 +108,7 @@ internal fun AdvancedEnginesScreen(
             }
         }
         item { Text("ویدیوی کاری", color = OsPalette.textPrimary) }
-        items(videos.take(40)) { video ->
+        itemsIndexed(videos.take(40), key = { index, video -> video.uri.toString() + "#" + index }) { _, video ->
             OutlinedButton(
                 onClick = { selected = video; onSelectVideo(video) },
                 modifier = Modifier.fillMaxWidth()

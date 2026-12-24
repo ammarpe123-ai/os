@@ -546,3 +546,53 @@ Phase 7 is **PARTIAL** and **unverified**. Slice 2 closes the menu-unification a
 advances menu accessibility. Raw `.dp`/`OsSpacing` adoption, the `StudioSubHeader` inlining, the `/`
 shell shortcut and shell-level `Esc`, D-pad/TV focus maps, icon-set unification, performance measurement,
 the four Gradle gates and all device QA remain. OS 6.0 is **not complete**.
+
+---
+
+## Phase 7 slices 3–8 — verification status (2026-12-24)
+
+Branch `development/os-6.0-media-intelligence-20261223`, start `04148bea38e911007c8ae4dbc2218f15675fa798`,
+commits `74a24b6` (tokens), `89ab61a` (wrapper collapse), `4c46314` (keyboard/D-pad), `5ecb569`
+(iconography/progress semantics), `d02b5e6` (content states/spacing), plus the documentation commit.
+Ledger: `docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md` §10–§22.
+
+### Gates — every one NOT RUN
+
+| Gate | Result | Reason |
+| --- | --- | --- |
+| `:app:testDebugUnitTest` | **NOT RUN** | Phase 7 policy: verification deferred until implementation is finished and gates are authorised |
+| `:app:lintDebug` | **NOT RUN** | same |
+| `:app:compileDebugAndroidTestKotlin` | **NOT RUN** | same |
+| `:app:assembleDebug` | **NOT RUN** | same |
+| Instrumentation (`connectedAndroidTest`) | **NOT RUN** | no emulator (`/dev/kvm` absent), no device |
+| Emulator / physical-device QA | **NOT RUN** | same |
+| Performance measurement | **NOT RUN** | protocol written in `docs/OS6.0-PERFORMANCE-PROTOCOL.md`; nothing measured |
+
+The earlier gate results recorded at the top of this file (185 classes / 1323 tests, lint, assemble)
+belong to the **pre-Phase-7 base** and do not cover any Phase 7 slice.
+
+### Static checks actually performed (not a substitute for a compile)
+
+- `git status --porcelain` clean after every commit; each push was fast-forward and re-verified with
+  `git ls-remote` (remote HEAD equals the local HEAD).
+- Brace/paren balance of every changed `.kt` file.
+- No import or call of a deleted symbol (`OsTopBar`, `OsScreenHeader`, `OsAuroraToolbar`,
+  `AuroraPageHeader`, `OsMessageCard`, `OsConfirmDialog`, `OsBottomSheet`, `StudioSubHeader`) — verified
+  by `grep`; the only remaining mention is documentation prose.
+- Every `Icons.*` reference resolves to an imported icon symbol; `OsSpacing`/`OsIconography` imports
+  present in every file that references them.
+- Grep counts for the coverage matrix (dp literals 793 → 621, `OsSpacing` refs 59 → 231, 27
+  `Os6PageHeader(` call sites, 0 raw `AlertDialog` outside `Aurora3Dialog.kt`).
+
+### Tests authored in this pass — 0 executed
+
+- `app/src/test/java/com/path/player/designsystem/OsFoundationTokensTest.kt` (tokens)
+- `app/src/test/java/com/path/player/designsystem/OsKeyboardShortcutTest.kt` (extended: `/`, `Esc`,
+  hints)
+- `app/src/test/java/com/path/player/designsystem/OsIconographyTest.kt` (new)
+- `app/src/test/java/com/path/player/feature/player/PlayerDpadPolicyTest.kt` (new)
+
+### Status
+
+Phase 7: **implementation scope complete — verification pending**. OS 6.0: **not complete**. The six-round
+independent bug audit has **not** been started.

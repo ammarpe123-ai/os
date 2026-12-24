@@ -590,3 +590,29 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `:app:assembleDebug`). Tests authored, not run: `OsKeyboardShortcutTest`,
   `OsAccessibilityLabelsTest`, `OsPlayerChromeContrastTest`, `OsDialogToneTest`. No package/version/
   permission/dependency/schema change; capability matrix unchanged.
+
+### OS 6.0 Phase 7 — AURORA 3.0 design foundation (2026-12-24, implementation only)
+
+- Branch `development/os-6.0-media-intelligence-20261223`; commits `74a24b6` (tokens), `89ab61a`
+  (wrapper collapse), `4c46314` (shell keys + D-pad), `5ecb569` (iconography), `d02b5e6` (content
+  states/spacing). Ledger: `docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md` §10–§22.
+- **Status: implementation scope complete — verification pending. No build, lint, test,
+  instrumentation, emulator or device run was executed. OS 6.0 is NOT complete.**
+- One body per concept: `Os6PageHeader` is the only header (all other header wrappers are deleted and
+  `StudioSubHeader` is gone — call `Os6PageHeader(eyebrow = OsIdentity.EYEBROW_STUDIO, …)`);
+  `Aurora3Dialog`, `Aurora3Menu`, `Aurora3Sheet` are the only dialog/menu/sheet;
+  `designsystem.OsContentFrame` is the only content frame.
+- Tokens: `OsSpacing` (2/4/8/12/16/20/24/32/40 dp), `OsRadius`, `OsStroke`, `OsDepth`, `OsSizing`.
+  Convert only literals that exactly equal a step — do not round a value to make it fit a token.
+- Icons: always `designsystem.OsIconography`. Rule: transport over media is filled, everything else
+  outlined; RTL-sensitive glyphs use AutoMirrored. `chevronForward` is not a back affordance.
+- Content states: `OsInlineTone`/`OsInlineState` (NEUTRAL/LOADING/ERROR) and page-level
+  `AuroraEmptyState`; an empty list, a read in progress and a failure must never look alike.
+- Keyboard: `designsystem/OsKeyboardShortcut.kt` is pure. The shell listens in the **bubble** phase so
+  a focused text field always wins; the player listens in the preview phase. `/` opens media
+  intelligence search only from a clean browsing surface; `Esc` never exits the player.
+- D-pad: `feature/player/PlayerDpad.kt` (`PlayerDpadPolicy`) is the only TV/remote policy — player
+  only. There is no app-wide focus graph and no `tv-material`/leanback dependency; do not add one
+  without explicit authorisation and TV QA.
+- Performance: `docs/OS6.0-PERFORMANCE-PROTOCOL.md` defines how to measure. Nothing has been
+  measured; never write frame times that did not come from that protocol on a real device.

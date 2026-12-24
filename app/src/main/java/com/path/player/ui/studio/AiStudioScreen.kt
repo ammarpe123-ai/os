@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -647,8 +648,8 @@ internal fun AiStudioScreen(
         if (models.isEmpty()) {
             item { StudioEmpty("هنوز هیچ بستهٔ مدلی وارد نشده است. مدل‌ها در APK همراه نیستند.") }
         } else {
-            items(models.size) { index ->
-                val model = models[index]
+            // Stable identity keeps recomposition scoped to the package that changed.
+            itemsIndexed(models, key = { index, model -> model.fileName + "#" + index }) { _, model ->
                 StudioCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xxs)) {

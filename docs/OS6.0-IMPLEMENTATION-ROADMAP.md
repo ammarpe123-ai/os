@@ -318,7 +318,7 @@ audit are done.
 
 ---
 
-## Phase 7 — AURORA OS — ULTIMATE INTERFACE TRANSFORMATION 3.0 (IN PROGRESS — slice 1 of N delivered)
+## Phase 7 — AURORA OS — ULTIMATE INTERFACE TRANSFORMATION 3.0 (IMPLEMENTATION SCOPE COMPLETE — VERIFICATION PENDING)
 
 This is the complete, application-wide UI/UX redesign of OS.
 the direction and acceptance criteria are recorded here so it cannot be lost or reduced, but no
@@ -442,6 +442,36 @@ inlining, the `/` shell shortcut and a shell-level `Esc`, D-pad/TV focus maps (b
 wired), icon-set unification, performance measurement, the four Gradle gates and device/emulator QA.
 Nothing in slice 2 is verified by compilation, tests, lint or a device. Phase 7 remains **PARTIAL**;
 OS 6.0 remains incomplete.
+
+### Phase 7 delivery status — slices 3–8 (2026-12-24)
+
+Delivered on the same branch, start `04148bea38e911007c8ae4dbc2218f15675fa798`. Ledger:
+`docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md` §10–§22. Commits: `74a24b6`, `89ab61a`,
+`4c46314`, `5ecb569`, `d02b5e6`, plus the documentation commit.
+
+- **Design tokens (slice 3).** `OsSpacing.iconGap`/`overlayInset`, new `OsStroke` scale, ordered
+  `OsSizing` icon sizes; `OsPlayerChrome` carries no raw colour; 63 literal→token swaps in the shared
+  component layer; `Modifier.osActionSemantics`.
+- **One wrapper per concept (slice 4).** `OsTopBar`, `OsScreenHeader`, `OsAuroraToolbar`,
+  `AuroraPageHeader`, `OsMessageCard`, `OsConfirmDialog` and the caller-less `OsBottomSheet` deleted;
+  `StudioSubHeader` inlined at 18 call sites; the shell's private `OsContentFrame` removed and the
+  design-system frame widened to `OsLayoutMetrics.CONTENT_MAX_WIDTH_DP`.
+- **Keyboard + D-pad (slice 5).** Shell `/` and `Esc` wired with bubble-phase dispatch (text fields win
+  by dispatch order); new pure `PlayerDpadPolicy` — no `tv-material`/leanback dependency added.
+- **Iconography + a11y (slice 6).** `designsystem/OsIconography` is the single vocabulary (filled
+  transport, outlined everything else, AutoMirrored for RTL); 60+ call sites migrated; `OsProgressBar`
+  and `SmartTimelineBar` expose real progress semantics (the timeline is TalkBack-scrubbable).
+- **Content states + spacing (slice 7).** `OsInlineTone`/`OsInlineState` separate empty, loading and
+  error; `StudioEmpty` delegates and five real loading/error sites say so. Value-preserving spacing
+  sweep across 32 files: `OsSpacing` references 59 → 231, raw `.dp` literals 793 → 621.
+- **Performance (source level).** Two keyless lazy lists given stable keys. Measurement protocol:
+  `docs/OS6.0-PERFORMANCE-PROTOCOL.md` — **protocol only, nothing measured**.
+
+Still open: app-wide D-pad focus graph (needs `androidx.tv.material3` + TV QA), composition-time IO in
+`SubtitleWorkspaceScreen`, hand-rolled layouts that still carry literals, `derivedStateOf` refinement,
+real-device visual audit, the four Gradle gates and all device QA. Nothing in slices 3–8 is verified by
+compilation, tests, lint or a device. Phase 7 is **implementation scope complete — verification
+pending**; OS 6.0 remains incomplete.
 
 
 ---

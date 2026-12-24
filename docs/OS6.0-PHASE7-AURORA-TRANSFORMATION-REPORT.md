@@ -1,8 +1,11 @@
 # OS 6.0 — Phase 7: AURORA 3.0 Interface Transformation
 
-**status: PARTIAL — slice 1 and slice 2 delivered (shared foundation, dialogs/menus, player chrome,
-accessibility, keyboard, and — slice 2 — full menu unification, one shared sheet body, per-item
-menu descriptions). The transformation is not complete and is not verified.**
+**status: IMPLEMENTATION SCOPE COMPLETE — VERIFICATION PENDING. Slices 1–8 are delivered:
+shared foundation, dialogs/menus/sheet, player chrome, accessibility, keyboard, then the
+design-foundation pass (tokens, one header/sheet/content frame, shell `/` + `Esc`, player D-pad
+policy, one icon vocabulary, tone-aware empty/loading/error states, value-preserving spacing
+adoption). NO build, lint, test, instrumentation or device run exists for any slice; the
+transformation is not verified and OS 6.0 remains incomplete. See sections 18–22.**
 
 Date: 2026-12-24
 Branch: `development/os-6.0-media-intelligence-20261223`
@@ -387,3 +390,226 @@ These are pure JVM tests with no Compose test rule and no device dependency.
 Phase 7 remains **PARTIAL**. Slice 2 closes the menu-unification and shared-sheet gaps and advances
 menu accessibility, but raw-`.dp` adoption, the `/` shortcut, D-pad/TV focus, icon unification,
 performance measurement, the four build gates and all device QA remain. OS 6.0 is **not complete**.
+
+---
+
+# Slice 3–8 — design foundation completion pass
+
+Date: 2026-12-24 (continued run)
+Branch: `development/os-6.0-media-intelligence-20261223`
+Authorised by the user's instruction «مرحله ۷ رو کامل انجام بده و توسعه بده @OpenHands».
+
+## 10. State at the start of this pass
+
+| Item | Value |
+| --- | --- |
+| Repository | `/workspace/project/os` |
+| Branch | `development/os-6.0-media-intelligence-20261223` (verified with `git rev-parse --abbrev-ref HEAD`) |
+| Starting HEAD | `04148bea38e911007c8ae4dbc2218f15675fa798` |
+| Starting worktree | clean, no untracked files (`git status --porcelain` empty) |
+| Remote HEAD before work | `04148bea38e911007c8ae4dbc2218f15675fa798` (`git ls-remote`, not the tracking ref) |
+| Ahead/behind before work | 0 / 0 |
+| Commits pushed in this pass | `74a24b6`, `89ab61a`, `4c46314`, `5ecb569`, `d02b5e6` (each fast-forward, re-verified with `git ls-remote`) |
+
+No stash, reset, clean, rebase, amend, force push or history rewrite. `main`, the shared OS 4.1
+branch, the OS 5.1 integration branch, the OS 5.2 feature branch, PR #11, release branches, tags,
+signing, `applicationId`, `versionCode`, `versionName`, permissions, dependencies, Gradle files,
+manifest and the capability matrix are untouched.
+
+## 11. Commit ledger
+
+| Commit | Scope |
+| --- | --- |
+| `74a24b6` | Design tokens adopted in the shared component layer: `OsSpacing` gains `iconGap`/`overlayInset`, new `OsStroke` scale, ordered `OsSizing` icon sizes; 63 literal→token swaps across `OsComponents`, `AuroraComponents`, `Aurora2Components`, `Aurora3Dialog`, `Aurora3Menu`, `OsNavigation`; player chrome gains `overlayPillContainer`/`overlayPillContent` (no raw colour left in the overlay pill); `Modifier.osActionSemantics` added; `OsFoundationTokensTest` authored |
+| `89ab61a` | Duplicate wrapper collapse (slice 4) |
+| `4c46314` | Shell `/` + `Esc` wiring and player D-pad policy (slice 5) |
+| `5ecb569` | `OsIconography` vocabulary + real progress semantics (slice 6) |
+| `d02b5e6` | Tone-aware inline content states + value-preserving spacing sweep (slice 7) |
+| this commit | Documentation: this report, roadmap, verification ledger, AGENTS.md (slice 8) |
+
+## 12. Slice 3 — token layer (commit `74a24b6`)
+
+Delivered:
+
+- `OsSpacing` extended (`iconGap = 5.dp`, `overlayInset = 12.dp`); `OsStroke` (`hairline`/`rail`/
+  `focus`); `OsSizing` icon steps (`iconXSmall 14`, `iconCompact 16`, `iconSmall 18`,
+  `iconMedium 20`, `iconLarge 24`, `iconHero 28`).
+- `OsPlayerChrome` is fully tokenised: the overlay pill and stage hairline no longer read raw
+  colours, so light/dark parity is decided in one place.
+- `Modifier.osActionSemantics(description)` in `designsystem/OsAccessibility.kt` gives an
+  icon-only control a role + label in one call.
+- 63 raw literals replaced with spacing/radius/stroke tokens in the shared component files.
+- `OsFoundationTokensTest` pins the spacing ordering, radius scale, stroke scale and icon sizes.
+
+## 13. Slice 4 — one header, one sheet, one content frame (commit `89ab61a`)
+
+The app had five header entry points and two content frames. Now:
+
+- Deleted (no live caller remained): `OsTopBar`, `OsScreenHeader`, `OsAuroraToolbar`,
+  `AuroraPageHeader`, `OsMessageCard`, `OsConfirmDialog`, and the caller-less `OsBottomSheet`.
+- `StudioSubHeader` removed; its **18** call sites now call `Os6PageHeader` directly with
+  `eyebrow = OsIdentity.EYEBROW_STUDIO`, the same title/subtitle strings and the same `onBack`
+  callback. The single trailing-pill call site uses the `actions` slot.
+- `OsAppShell`'s private duplicate `OsContentFrame` deleted. `designsystem.OsContentFrame` is now
+  the only implementation and fills width up to `OsLayoutMetrics.CONTENT_MAX_WIDTH_DP` (it
+  previously shrink-wrapped content, so the shell's private copy existed to work around it).
+
+Evidence: `grep -rn "OsTopBar|OsScreenHeader|OsAuroraToolbar|AuroraPageHeader|StudioSubHeader" app/src/main`
+returns only one documentation mention. 27 `Os6PageHeader(` call sites remain, all from the single
+implementation.
+
+## 14. Slice 5 — keyboard, shell Esc and D-pad (commit `4c46314`)
+
+- `OsShortcutContext` gained `historyOpen` and `moreSheetOpen`. `/` opens media-intelligence search
+  **only** from a clean browsing surface; `Esc` closes search, history, the more sheet or the player
+  sheet. `hints()` advertises `/` only where `intent()` actually returns `OPEN_SEARCH`.
+- `OsAppShell` installs a **bubble-phase** `onKeyEvent`. Text-field precedence is guaranteed by
+  dispatch order, not by guessing focus state: a focused text field consumes the character first, so
+  `/` typed into Settings search cannot navigate. The player keeps its preview-phase handler, which
+  the shell never sees.
+- New pure `feature/player/PlayerDpad.kt` (`OsDpadKey`, `OsDpadIntent`, `OsDpadContext`,
+  `PlayerDpadPolicy`). Overlay hidden → centre reveals, laterals seek by the user's own step
+  (`PlayerUiState.seekStepMs`); overlay visible → directional keys fall through so Compose moves
+  focus between the visible buttons; locked controls, an open sheet or no media → inert. Media
+  transport keys act in any overlay state. Wired into the existing `PlayerScreen` key handler.
+  **No new dependency**: no `tv-material`, no leanback library.
+
+Why this is safe without a device: every rule is expressed as a pure function and asserted in
+`PlayerDpadPolicyTest` (6 cases) and the updated `OsKeyboardShortcutTest`.
+
+## 15. Slice 6 — icon vocabulary and progress semantics (commit `5ecb569`)
+
+- New `designsystem/OsIconography`: one concept → one glyph, with two documented rules —
+  **transport over media is filled** (play/pause/fullscreen-enter), **everything else outlined**
+  (including lock, aspect ratio and orientation, which were previously `Icons.Default`/filled in
+  `PlaybackOverlayActions`). Direction-sensitive glyphs use AutoMirrored so Persian RTL reverses
+  them without new assets.
+- 60-odd direct `Icons.*` references migrated across `OsComponents`, `AuroraComponents`,
+  `Aurora2Components`, `Os6Components`, `Aurora3Dialog`, `MediaInfoCards`, `OsNavigation`,
+  `PlayerScreen`, `AudioPlayerScreen`, `PlaybackOverlayActions`.
+- Accessibility: `OsProgressBar` now exposes `progressBarRangeInfo` (plus an optional label) instead
+  of being an unlabelled shape, and `SmartTimelineBar` exposes `progressBarRangeInfo` **and** a
+  `setProgress` action, so TalkBack can scrub the smart timeline without a drag.
+- `OsIconographyTest` authored: distinct glyph per concept, distinct state pairs (favourite,
+  volume, lock, transport, fullscreen, overflow), filled/outlined rule, navigation reads the map.
+
+## 16. Slice 7 — content states and spacing adoption (commit `d02b5e6`)
+
+- Empty, loading and error inline states used to render as the same muted card (e.g. Media Export
+  showed a failed probe exactly like an empty list). New `OsInlineTone` + `OsInlineState`:
+  `NEUTRAL` quiet note, `LOADING` reuses `OsLoadingCard` (spinner), `ERROR` shows the error glyph in
+  the error role — the difference survives greyscale and TalkBack. `StudioEmpty` delegates to it and
+  accepts a tone; the five genuinely loading/failing sites now say so.
+- Value-preserving spacing sweep across 32 UI files: only literals that **exactly equal** a scale
+  step (2/4/8/12/16/20/24/32/40 dp) inside `padding(...)`, `Arrangement.spacedBy(...)` and
+  `Spacer(Modifier.height|width(...))` were converted. Non-scale values (6, 5, 10, 14, 76 dp …) were
+  left alone rather than rounded, so no layout moved. Measured: `OsSpacing` references 59 → 231;
+  raw `.dp` literals 793 → 621.
+
+## 17. Route / screen coverage matrix
+
+"Body" column: which shared body renders the surface after this pass.
+
+| Route / surface | Header body | Content states | Icons | Notes |
+| --- | --- | --- | --- | --- |
+| Home | `Os6PageHeader` (PRISM) | `AuroraEmptyState` / hero | `OsIconography` | shelves unchanged |
+| Library hub, Library, Folder detail, Series | `Os6PageHeader` | empty + error cards | `OsIconography` | search index untouched |
+| Media intelligence search | `Os6PageHeader` | inline states | `OsIconography` | `/` shortcut now opens it |
+| Player portrait / fullscreen / audio | overlay chrome (`OsPlayerChrome`) | sheet-local | `OsIconography` | D-pad policy wired |
+| Player sheets (tools, speed, subtitles, audio, sleep, queue) | `Aurora3Sheet` + `Os6PageHeader` | — | `OsIconography` | one sheet body |
+| Subtitle workspace + every embedded panel | `Os6PageHeader` | `StudioEmpty` tones | `OsIconography` | geometry sweep |
+| Studio hub + all 17 Studio sub-pages | `Os6PageHeader` (direct, no wrapper) | `StudioEmpty` → `OsInlineState` | `OsIconography` | 18 wrappers removed |
+| Settings (all sections + search) | `Os6PageHeader` | — | `OsIconography` | `/` cannot steal typed input |
+| History | `Os6PageHeader` | empty state | `OsIconography` | `Esc` closes it |
+| Playlists | `Os6PageHeader` | empty state | `OsIconography` | — |
+| Vault / Backup / Health / Analytics / Chapters / Metadata / Storage / Learning / Export / Capability matrix | `Os6PageHeader` | `StudioEmpty` tones | `OsIconography` | — |
+| Dialogs | `Aurora3Dialog` (single) | — | `OsIconography` | tone spec tested |
+| Menus | `Aurora3Menu` (single) | — | `OsIconography` | — |
+| Shell navigation (bar/rail/more) | — | — | `OsIconography` | rail/bar consume `safeDrawing` |
+
+What the matrix does **not** claim: the sweep did not redesign each screen's composition. The
+shared bodies (header, section, card, chip, dialog, menu, sheet, empty/inline state, icon, spacing,
+radius, stroke) are single, and a screen that uses them inherits the change. Hand-rolled blocks that
+never used a shared body (some Studio cards, a few bespoke rows) still carry their own literals; they
+are listed under remaining gaps.
+
+## 18. Criteria: fulfilled vs deferred
+
+| Phase 7 criterion | Status | Evidence |
+| --- | --- | --- |
+| One header body | **Fulfilled** | 5 wrappers deleted, 18 `StudioSubHeader` sites inlined, 27 calls to `Os6PageHeader` |
+| One dialog body, tone vocabulary | **Fulfilled** | `Aurora3Dialog`, zero raw `AlertDialog` in `app/src/main` |
+| One menu body | **Fulfilled** | `Aurora3Menu`; player overflow migrates |
+| One sheet body | **Fulfilled** | `Aurora3Sheet`; dead `OsBottomSheet` deleted |
+| One content frame | **Fulfilled** | shell private frame deleted; `designsystem.OsContentFrame` widened |
+| Token layer for spacing/radius/stroke/icon size/depth | **Fulfilled** | `OsTokens.kt`; `OsPlayerChrome` colour-free |
+| Systematic raw-`dp` reduction | **Partly fulfilled** | 793 → 621; shared layer + 32 files converted only where values matched a step |
+| Empty/loading/error distinction | **Fulfilled** (inline level) | `OsInlineTone`/`OsInlineState`, 5 real sites retagged |
+| Icon vocabulary + state distinctness | **Fulfilled** for shared layer, player, navigation | `OsIconography`, 60+ migrations, `OsIconographyTest` |
+| RTL / bidi | **Kept** | AutoMirrored glyphs, `OsBidiText` unchanged, `chevronForward` documented as not-back |
+| Touch targets | **Kept** | `OsA11y.MIN_TOUCH_TARGET_DP = 48` still the floor; no control shrunk |
+| `/` and `Esc` at shell level | **Fulfilled** | bubble-phase handler + `OsShortcutContext` surfaces |
+| D-pad / TV focus | **Partial** | player-level pure policy wired; app-wide focus graph not authorised (no `tv-material`, needs device QA) |
+| Performance measurement on real hardware | **Deferred** | no emulator/device in this environment; protocol written, nothing measured |
+| Comprehensive per-screen visual audit | **Deferred** | requires a device; source-level audit done instead |
+| Four Gradle gates + device QA | **Deferred by policy** | explicitly prohibited in this pass |
+
+## 19. Remaining gaps and blockers (with evidence, not assumptions)
+
+1. **Performance measurement (blocked).** No emulator and no physical device in this environment
+   (`/dev/kvm` absent, no `ANDROID_HOME` under `/workspace/tools`). Fabricated frame times are not
+   acceptable, so `docs/OS6.0-PERFORMANCE-PROTOCOL.md` records a reproducible protocol instead.
+2. **App-wide D-pad focus graph (deliberately not attempted).** A partial focus map without a device
+   risks trapping focus on a TV. The player — the only surface where the semantics are unambiguous —
+   is wired and pure-tested. Enabling the rest needs `androidx.tv.material3` (a dependency change,
+   requiring separate authorisation) plus D-pad QA.
+3. **Composition-time IO in `SubtitleWorkspaceScreen`.** `attachmentStore.load(uri)` runs inside
+   `remember { }`, i.e. on the main thread on first composition. Real fix = async attachment state;
+   deferred because it changes screen behaviour and must be verified on a device.
+4. **Hand-rolled layouts.** Some cards/rows still carry local dp/colour literals and were not
+   migrated, because converting them safely needs a visual diff on a device.
+5. **`derivedStateOf` unused app-wide** (0 occurrences). The heavy derivations are already
+   `remember`-keyed (`LibraryScreen`, `MediaIntelligenceIndex`), so this is a refinement, not a bug.
+6. **No `macrobenchmark`/JankStats instrumentation.** Adding a Gradle module is a build-config
+   change and was not authorised.
+
+## 20. Tests authored — NOT RUN
+
+No Gradle task, compile, lint, unit test, instrumentation test, emulator or device QA was executed in
+this pass. Authored source only; executed count = **0**.
+
+| Test (JVM) | What it pins | State |
+| --- | --- | --- |
+| `designsystem/OsFoundationTokensTest` | spacing order, radius, stroke, icon sizes | authored |
+| `designsystem/OsKeyboardShortcutTest` | `/` scope, `Esc` surfaces, text-field precedence, filled hints | authored (extended: 3 new cases) |
+| `designsystem/OsIconographyTest` | one glyph per concept, state pairs, filled/outlined rule, nav map | authored (new) |
+| `feature/player/PlayerDpadPolicyTest` | overlay/lock/sheet/media rules, transport keys | authored (new) |
+
+Existing suites that will exercise this work once a build is authorised: `OsPaletteTest`,
+`OsPlayerChromeContrastTest`, `OsAccessibilityLabelsTest`, `LibraryBrowseIndexTest`,
+`MediaIntelligenceIndexTest`, `PlayerControlsVisibilityTest`, `PlayerQuickControlsTest`.
+
+## 21. Verification
+
+| Gate | Result |
+| --- | --- |
+| `:app:testDebugUnitTest` | **NOT RUN** |
+| `:app:lintDebug` | **NOT RUN** |
+| `:app:compileDebugAndroidTestKotlin` | **NOT RUN** |
+| `:app:assembleDebug` | **NOT RUN** |
+| Emulator / device QA | **NOT RUN** |
+
+What *was* checked, statically: `git status` cleanliness, brace/paren balance of every changed
+file, no import of a deleted symbol, `OsSpacing`/`OsIconography` imports present wherever referenced,
+per-icon imports resolved for every `Icons.*` use, and grep counts for the coverage table. None of
+that is a compile.
+
+## 22. Status
+
+- Phase 7 **implementation scope**: the feasible source-level criteria are addressed across
+  tokens, component consolidation, iconography, content states, keyboard/D-pad and documentation.
+  Status: **implementation complete for the authorised scope — verification pending**.
+- Phase 7 **verification**: **not verified**. No build, lint, test, instrumentation or device run
+  exists for slices 3–8.
+- OS 6.0: **incomplete**. The four deferred gates, device QA and the six-round independent audit
+  remain, and were not started in this pass.
