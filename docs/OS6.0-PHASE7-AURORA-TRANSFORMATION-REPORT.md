@@ -21,7 +21,7 @@ Author: OpenHands agent, on the user's explicit instruction
 | Remote HEAD before work | `b3df09ad7563bb9e60d31e35c326ca85f4add64d` — verified with `git ls-remote`, not only the local tracking ref |
 | Local vs remote before work | 0 ahead / 0 behind |
 | Clone depth | shallow (`grafted`); ancestry was not needed for this phase |
-| Ending HEAD | recorded in `AGENTS.md` and in the commit that adds this file |
+| Ending HEAD | `ce3dcd0d0cc43600f934e9e1183598f25d6b6170` (slice-1 commit), pushed fast-forward and re-verified with `git ls-remote` |
 
 No stash, reset, clean, rebase, amend, force push or history rewrite was performed. `main`, the shared
 OS 4.1 branch, the OS 5.1 integration branch, the OS 5.2 feature branch, PR #11, release branches, tags

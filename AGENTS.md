@@ -563,8 +563,9 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 
 ### OS 6.0 Phase 7 — AURORA 3.0 slice 1 (2026-12-24, authoring only)
 
-- Branch `development/os-6.0-media-intelligence-20261223`, base `b3df09a` (Phase 6 docs). Report:
-  `docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md`. **PARTIAL and NOT verified.**
+- Branch `development/os-6.0-media-intelligence-20261223`, base `b3df09a` (Phase 6 docs), slice-1
+  HEAD `ce3dcd0`. Report: `docs/OS6.0-PHASE7-AURORA-TRANSFORMATION-REPORT.md`.
+  **PARTIAL and NOT verified.**
 - One header body: `Os6PageHeader` is the single implementation; `AuroraPageHeader` and
   `OsAuroraToolbar` delegate to it. `AuroraSectionHeading` renders through `OsSectionHeader`.
   `OsEmptyState` → `AuroraEmptyState`, `OsStatusPill(Boolean)` → `Os6StatusPill` (new `WARNING` tone),
