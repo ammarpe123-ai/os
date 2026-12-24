@@ -191,6 +191,39 @@
       "dependencies": []
     },
     {
+      "id": "search.cue.fulltext",
+      "title": "شاخص متن کامل دیالوگ",
+      "pillar": "ASSISTANT",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "همهٔ cueهای رونویسی یک\u200cبار در یک شاخص تغییرناپذیر تاشده (فارسی/عربی و ارقام) با postings سه\u200cنویسه\u200cای فهرست می\u200cشوند؛ هر جست\u200cوجو فقط نامزدها را با همان قاعدهٔ واژگانی قبلی بررسی می\u200cکند و شناسهٔ cue و زمان واقعی را برمی\u200cگرداند. رسانهٔ گنجینه در ساخت شاخص حذف می\u200cشود. این شاخص واژگانی است، نه برداری یا معنایی.",
+      "evidence": "ui/os6/CueFullTextIndex.kt + CueFullTextIndexTest + ui/os6/MediaIntelligenceIndex.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
+      "id": "assistant.summary.grounded",
+      "title": "خلاصه با ارجاع به cue",
+      "pillar": "ASSISTANT",
+      "status": "IMPLEMENTED",
+      "runnable": true,
+      "summary": "هر جملهٔ خلاصه پیش از نمایش با همان رونویسی تطبیق داده می\u200cشود: زمان و متن باید با یک cue برابر باشد و جمله فقط همراه با شناسهٔ همان cueها نمایش داده می\u200cشود. جمله\u200cهای بدون پشتوانه حذف می\u200cشوند و اگر چیزی نماند، خلاصه «در دسترس نیست» اعلام می\u200cشود.",
+      "evidence": "studio/SummaryGrounding.kt + SummaryGroundingTest + ui/studio/AiStudioScreen.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
+      "id": "playback.chapters.edit",
+      "title": "ویرایش فصل\u200cهای متن",
+      "pillar": "PLAYBACK",
+      "status": "PARTIAL",
+      "runnable": true,
+      "summary": "تغییر نام و تقسیم فصل\u200cها فقط روی مرز cueهای واقعی همان رونویسی انجام می\u200cشود؛ تقسیم خالی یا خارج از فصل رد می\u200cشود و زمان cueها بازنویسی نمی\u200cشود. ویرایش\u200cها فقط در همان صفحه و جلسه می\u200cمانند و ذخیره نمی\u200cشوند.",
+      "evidence": "feature/player/ChapterEditing.kt + ChapterEditingTest + ui/studio/SearchAndChapters.kt",
+      "blocker": null,
+      "dependencies": []
+    },
+    {
       "id": "assistant.frames",
       "title": "درک فریم تصویری (روی\u200cدستگاه)",
       "pillar": "ASSISTANT",

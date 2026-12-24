@@ -69,6 +69,7 @@ import com.path.player.studio.ModelInstallPhase
 import com.path.player.studio.ModelInstallState
 import com.path.player.studio.ModelInstaller
 import com.path.player.studio.StudioStore
+import com.path.player.studio.SummaryGrounding
 import com.path.player.studio.TranscriptInsights
 import com.path.player.studio.TranscriptImport
 import com.path.player.studio.formatTimestamp
@@ -348,9 +349,10 @@ internal fun AiStudioScreen(
         selectedVideo?.let { store.transcript(it.uri) }
     }
     val insights = remember(currentTranscript) {
-        val cues = currentTranscript?.cues.orEmpty()
+        val transcript = currentTranscript
+        val cues = transcript?.cues.orEmpty()
         Triple(
-            TranscriptInsights.summarizeTranscript(cues, maxLines = 5),
+            transcript?.let { SummaryGrounding.summarizeAndGround(it, maxLines = 5) },
             TranscriptInsights.suggestTranscriptLanguage(cues),
             TranscriptInsights.detectTranscriptSilences(cues, durationMs = 0L)
         )
@@ -532,7 +534,7 @@ internal fun AiStudioScreen(
                         OsStatusPill(text = "محلی", positive = true)
                     }
                     Text(
-                        "این تحلیل روی همان رونویسی ذخیره‌شده اجرا می‌شود و به شبکه نیاز ندارد. خلاصه، استخراجی است؛ یعنی جمله‌های پرتکرار متن انتخاب می‌شوند و متن جدید ساخته نمی‌شود.",
+                        "این تحلیل روی همان رونویسی ذخیره‌شده اجرا می‌شود و به شبکه نیاز ندارد. خلاصه استخراجی است: جمله‌های پرتکرار متن انتخاب می‌شوند، متن جدید ساخته نمی‌شود و هر جمله فقط با ارجاع به cueهای همان رونویسی نمایش داده می‌شود.",
                         color = OsPalette.textSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -544,9 +546,9 @@ internal fun AiStudioScreen(
                         )
                         Text(it.basis, color = OsPalette.textMuted, style = MaterialTheme.typography.labelSmall)
                     }
-                    if (summary.isNotEmpty()) {
-                        Text("خلاصهٔ استخراجی", color = OsPalette.textPrimary, style = MaterialTheme.typography.labelMedium)
-                        summary.forEach { line ->
+                    if (summary != null && summary.isAvailable) {
+                        Text("خلاصهٔ استخراجی با ارجاع به متن", color = OsPalette.textPrimary, style = MaterialTheme.typography.labelMedium)
+                        summary.sentences.forEach { line ->
                             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text(
                                     formatTimestamp(line.startMs),
@@ -559,7 +561,29 @@ internal fun AiStudioScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
+                            Text(
+                                "مرجع cue: ${line.cueIds.joinToString("، ") { OsNumbers.count(it + 1) }}",
+                                color = OsPalette.textMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
+                        if (summary.dropped.isNotEmpty()) {
+                            Text(
+                                "${OsNumbers.count(summary.dropped.size)} خط به‌دلیل ارجاع نامعتبر به متن حذف شد.",
+                                color = OsPalette.warning,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    } else {
+                        Text(
+                            if (currentTranscript?.cues.isNullOrEmpty()) {
+                                "برای این ویدیو رونویسی ذخیره نشده است؛ خلاصه‌ای وجود ندارد."
+                            } else {
+                                "جملهٔ قابل استناد به همین رونویسی پیدا نشد؛ خلاصه‌ای ساخته نمی‌شود."
+                            },
+                            color = OsPalette.warning,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                     Text(
                         if (silences.isEmpty()) {

@@ -19,8 +19,14 @@ data class IntelligenceDialogueHit(
     val endMs: Long,
     val text: String,
     val score: Int,
-    val playable: Boolean
-)
+    val playable: Boolean,
+    /** Position of this cue in the stored transcript; -1 when the caller did not supply one. */
+    val cueIndex: Int = -1
+) {
+    /** Stable reference to the source cue, or null when no cue position is known. */
+    val cueId: String?
+        get() = if (cueIndex >= 0) CueDocument.cueIdOf(mediaUri, cueIndex) else null
+}
 
 /** A transcript that already exists for a library item, used to browse dialogue. */
 data class IntelligenceTranscriptSummary(

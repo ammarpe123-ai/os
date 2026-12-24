@@ -2,7 +2,6 @@ package com.path.player.ui.os6
 
 import com.path.player.core.model.MediaIdentity
 import com.path.player.designsystem.OsBidiText
-import com.path.player.feature.player.DialogueSearch
 import com.path.player.library.LibraryVideo
 import com.path.player.library.normalizeLibrarySearchText
 import com.path.player.studio.VideoTranscript
@@ -16,8 +15,10 @@ import java.util.Locale
  * query a set of cheap `contains` checks and keeps typing responsive on large libraries.
  *
  * This is still deliberately lexical: it folds letters and digits and matches every query token
- * as a substring, exactly like [com.path.player.ui.os6.MediaIntelligenceSearch] did. It is not an
- * embedding model, an inverted postings list or a semantic index, and makes no such claim.
+ * as a substring, exactly like [com.path.player.ui.os6.MediaIntelligenceSearch] did. Cue matching is
+ * delegated to [CueFullTextIndex], which precomputes folded text and character 3-gram postings once
+ * per snapshot and then verifies candidates with the legacy predicate. It is not an embedding
+ * model or a semantic index, and makes no such claim.
  *
  * Invalidation is explicit: an instance is a snapshot. Callers rebuild it when the library list or
  * the transcript map changes (the screen keys a `remember` on both), and [snapshotKey] exposes the
@@ -26,7 +27,7 @@ import java.util.Locale
  */
 class MediaIntelligenceIndex private constructor(
     private val titleEntries: List<TitleEntry>,
-    private val cueEntries: List<CueEntry>,
+    private val cueIndex: CueFullTextIndex,
     private val summaries: List<IntelligenceTranscriptSummary>,
     private val searchableTranscriptCount: Int
 ) {
@@ -38,7 +39,7 @@ class MediaIntelligenceIndex private constructor(
     val titleCount: Int get() = titleEntries.size
 
     /** Cues considered by this snapshot, across all searchable transcripts. */
-    val cueCount: Int get() = cueEntries.size
+    val cueCount: Int get() = cueIndex.size
 
     /**
      * Answers one query from the precomputed data. [watchedUris] only affects the reported
@@ -85,12 +86,14 @@ class MediaIntelligenceIndex private constructor(
     ): List<IntelligenceTitleHit> {
         if (limit <= 0) return emptyList()
         val normalizedQuery = normalizeLibrarySearchText(query)
-        val queryTokens = tokens(normalizedQuery)
+        val queryTokens = CueFullTextIndex.tokenize(normalizedQuery)
         if (queryTokens.isEmpty()) return emptyList()
         val ranked = ArrayList<RankedTitle>()
         titleEntries.forEach { entry ->
             val title = entry.normalizedTitle
-            if (!matchesAll(queryTokens, title) && !matchesAll(queryTokens, entry.normalizedPath)) {
+            if (!CueFullTextIndex.matchesAllTokens(queryTokens, title) &&
+                !CueFullTextIndex.matchesAllTokens(queryTokens, entry.normalizedPath)
+            ) {
                 return@forEach
             }
             val score = when {
@@ -119,30 +122,20 @@ class MediaIntelligenceIndex private constructor(
             .toList()
     }
 
-    private fun dialogueHits(query: String, limit: Int): List<IntelligenceDialogueHit> {
-        if (limit <= 0) return emptyList()
-        val foldedQuery = DialogueSearch.fold(query)
-        val queryTokens = tokens(foldedQuery)
-        if (queryTokens.isEmpty()) return emptyList()
-        val ranked = ArrayList<RankedCue>()
-        cueEntries.forEach { entry ->
-            val folded = entry.foldedText
-            if (!matchesAll(queryTokens, folded)) return@forEach
-            val matched = queryTokens.count { folded.contains(it) }
-            val phraseBonus = if (folded.contains(foldedQuery)) 30 else 0
-            val score = matched * 10 + phraseBonus + if (entry.hasVideo) 5 else 0
-            ranked.add(RankedCue(entry, score))
-        }
-        return ranked.asSequence()
-            .sortedWith(
-                compareByDescending<RankedCue> { it.score }
-                    .thenBy { it.entry.startMs }
-                    .thenBy { it.entry.mediaUri }
+    private fun dialogueHits(query: String, limit: Int): List<IntelligenceDialogueHit> =
+        cueIndex.search(query, limit).map { match ->
+            val document = match.document
+            IntelligenceDialogueHit(
+                mediaUri = document.mediaUri,
+                mediaTitle = document.mediaTitle,
+                startMs = document.startMs,
+                endMs = document.endMs,
+                text = document.text,
+                score = match.score,
+                playable = document.playable,
+                cueIndex = document.cueIndex
             )
-            .take(limit)
-            .map { it.entry.toHit(it.score) }
-            .toList()
-    }
+        }
 
     private data class TitleEntry(
         val video: LibraryVideo,
@@ -152,28 +145,7 @@ class MediaIntelligenceIndex private constructor(
         val contextLine: String
     )
 
-    private data class CueEntry(
-        val mediaUri: String,
-        val mediaTitle: String?,
-        val startMs: Long,
-        val endMs: Long,
-        val text: String,
-        val foldedText: String,
-        val hasVideo: Boolean
-    ) {
-        fun toHit(score: Int): IntelligenceDialogueHit = IntelligenceDialogueHit(
-            mediaUri = mediaUri,
-            mediaTitle = mediaTitle,
-            startMs = startMs,
-            endMs = endMs,
-            text = text,
-            score = score,
-            playable = hasVideo
-        )
-    }
-
     private data class RankedTitle(val entry: TitleEntry, val score: Int)
-    private data class RankedCue(val entry: CueEntry, val score: Int)
 
     companion object {
         /**
@@ -206,19 +178,19 @@ class MediaIntelligenceIndex private constructor(
                 searchable[MediaIdentity.normalize(transcript.mediaUri)] = transcript
             }
 
-            val cueEntries = ArrayList<CueEntry>()
+            val cueDocuments = ArrayList<CueDocument>()
             searchable.values.forEach { transcript ->
                 val video = byUri[MediaIdentity.normalize(transcript.mediaUri)]
-                transcript.cues.forEach { cue ->
-                    cueEntries.add(
-                        CueEntry(
+                transcript.cues.forEachIndexed { cueIndex, cue ->
+                    cueDocuments.add(
+                        CueDocument(
                             mediaUri = transcript.mediaUri,
                             mediaTitle = video?.displayName,
+                            cueIndex = cueIndex,
                             startMs = cue.startMs,
                             endMs = cue.endMs,
                             text = cue.text,
-                            foldedText = DialogueSearch.fold(cue.text),
-                            hasVideo = video != null
+                            playable = video != null
                         )
                     )
                 }
@@ -226,7 +198,7 @@ class MediaIntelligenceIndex private constructor(
 
             return MediaIntelligenceIndex(
                 titleEntries = titleEntries,
-                cueEntries = cueEntries,
+                cueIndex = CueFullTextIndex.build(cueDocuments),
                 summaries = summarize(searchable.values, byUri),
                 searchableTranscriptCount = searchable.size
             )
@@ -291,12 +263,6 @@ class MediaIntelligenceIndex private constructor(
             val safeLabel = OsBidiText.isolateTechnical(label)
             return video.relativePath?.takeIf { it.isNotBlank() }?.let { "$it · $safeLabel" } ?: safeLabel
         }
-
-        private fun tokens(value: String): List<String> =
-            value.split(' ', '\t', '\n', '\u200c').filter { it.isNotBlank() }.distinct()
-
-        private fun matchesAll(tokens: List<String>, haystack: String): Boolean =
-            tokens.isNotEmpty() && tokens.all { haystack.contains(it) }
 
         private const val KB = 1024L
         private const val MB = KB * 1024L

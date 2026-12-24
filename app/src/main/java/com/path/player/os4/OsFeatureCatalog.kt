@@ -171,6 +171,24 @@ object OsFeatureCatalog {
             "ui/os6/MediaIntelligence.kt + MediaIntelligenceTest + ui/MediaIntelligenceScreen.kt"
         ),
         feature(
+            "search.cue.fulltext", "شاخص متن کامل دیالوگ", OsFeaturePillar.ASSISTANT,
+            OsFeatureStatus.IMPLEMENTED,
+            "همهٔ cueهای رونویسی یک‌بار در یک شاخص تغییرناپذیر تاشده (فارسی/عربی و ارقام) با postings سه‌نویسه‌ای فهرست می‌شوند؛ هر جست‌وجو فقط نامزدها را با همان قاعدهٔ واژگانی قبلی بررسی می‌کند و شناسهٔ cue و زمان واقعی را برمی‌گرداند. رسانهٔ گنجینه در ساخت شاخص حذف می‌شود. این شاخص واژگانی است، نه برداری یا معنایی.",
+            "ui/os6/CueFullTextIndex.kt + CueFullTextIndexTest + ui/os6/MediaIntelligenceIndex.kt"
+        ),
+        feature(
+            "assistant.summary.grounded", "خلاصه با ارجاع به cue", OsFeaturePillar.ASSISTANT,
+            OsFeatureStatus.IMPLEMENTED,
+            "هر جملهٔ خلاصه پیش از نمایش با همان رونویسی تطبیق داده می‌شود: زمان و متن باید با یک cue برابر باشد و جمله فقط همراه با شناسهٔ همان cueها نمایش داده می‌شود. جمله‌های بدون پشتوانه حذف می‌شوند و اگر چیزی نماند، خلاصه «در دسترس نیست» اعلام می‌شود.",
+            "studio/SummaryGrounding.kt + SummaryGroundingTest + ui/studio/AiStudioScreen.kt"
+        ),
+        feature(
+            "playback.chapters.edit", "ویرایش فصل‌های متن", OsFeaturePillar.PLAYBACK,
+            OsFeatureStatus.PARTIAL,
+            "تغییر نام و تقسیم فصل‌ها فقط روی مرز cueهای واقعی همان رونویسی انجام می‌شود؛ تقسیم خالی یا خارج از فصل رد می‌شود و زمان cueها بازنویسی نمی‌شود. ویرایش‌ها فقط در همان صفحه و جلسه می‌مانند و ذخیره نمی‌شوند.",
+            "feature/player/ChapterEditing.kt + ChapterEditingTest + ui/studio/SearchAndChapters.kt"
+        ),
+        feature(
             "assistant.frames", "درک فریم تصویری (روی‌دستگاه)", OsFeaturePillar.ASSISTANT,
             OsFeatureStatus.PARTIAL,
             "استخراج فریم واقعی و برچسب/متن با ML Kit روی‌دستگاه، با ارجاع فقط به فریم‌های بررسی‌شده. مدل چندوجهی مولد (VLM) همراه برنامه نیست و پاسخ‌ها توصیفی/استخراجی‌اند، نه تولیدی.",

@@ -203,6 +203,36 @@ Work:
 6. Explicit non-goal: generative chat, fabricated scene detection, automatic claims of translation
    quality.
 
+### Phase 4 implementation (2026-12-24)
+
+Implemented on `development/os-6.0-media-intelligence-20261223` **without** running any Gradle task,
+test, lint, instrumentation or device check, by explicit user decision to defer all verification
+until the complete OS 6.0 build is assembled. Detail:
+`docs/OS6.0-PHASE4-MEDIA-AI-REPORT.md`.
+
+- `ui/os6/CueFullTextIndex.kt` builds a folded snapshot with character 3-gram postings and verifies
+  candidates with the unchanged legacy predicate/scoring, so recall and ranking stay identical while
+  a query no longer re-normalizes every cue. Hits expose `cueIndex` and `cueId`
+  (`<normalized uri>#<cue index>`) plus real timing; vault media is excluded at build time.
+- `ui/os6/MediaIntelligenceIndex.kt` now delegates cue matching to that index; titles reuse the same
+  token helpers. `IntelligenceDialogueHit` gained `cueIndex` (default `-1`) and derived `cueId`.
+- `feature/player/ChapterEditing.kt` is a cue-aligned `ChapterPlan` with rename and split only at
+  real cue boundaries; invalid, empty, duplicate-start and stale-transcript splits are rejected with
+  reasons. Edits keep cue timing untouched and are session-scoped (not persisted).
+- `ui/studio/SearchAndChapters.kt` exposes rename and split-at-cue in the existing chapter page;
+  `ui/studio/AiStudioScreen.kt` renders grounded summary sentences with cue references.
+- `studio/SummaryGrounding.kt` re-resolves every summary line against the exact transcript (timing
+  and whitespace-collapsed text must equal a cue) and drops unsupported lines; an all-dropped result
+  reports unavailable instead of a summary.
+- Capability catalog entries `search.cue.fulltext` (IMPLEMENTED), `assistant.summary.grounded`
+  (IMPLEMENTED) and `playback.chapters.edit` (PARTIAL, session-scoped) were added and the JSON
+  snapshot regenerated with a generator that reproduces the committed file byte-for-byte.
+- Tests authored but not executed: `CueFullTextIndexTest`, `ChapterEditingTest`,
+  `SummaryGroundingTest`. Semantic search remains `UNAVAILABLE`; its enabling requirements are listed
+  in the Phase 4 report.
+
+This is **not** a verified phase and **not** OS 6.0 completion.
+
 ---
 
 ## Phase 5 — Privacy and recovery hardening

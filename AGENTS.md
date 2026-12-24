@@ -507,3 +507,29 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   0 failures; lint 0 errors; debug APK SHA-256
   `39c6447ac609b77d5229a29e396664b62afcb2e14ef9b0178656c22646b17196`. Benchmark median 0.247 ms,
   p95 0.498 ms. Device QA pending.
+
+### OS 6.0 Phase 4 — media AI that is real (2026-12-24, authoring only)
+
+- Branch `development/os-6.0-media-intelligence-20261223`, base `0df688a` (Phase 3). Report:
+  `docs/OS6.0-PHASE4-MEDIA-AI-REPORT.md`.
+- Search: `ui/os6/CueFullTextIndex.kt` is an immutable folded snapshot (DialogueSearch folding) with
+  character 3-gram postings as a *candidate filter*; every candidate is verified with the unchanged
+  all-token-substring predicate and legacy scoring, so results/ranking are identical to the old scan.
+  Short-token queries fall back to scanning. Hits carry `cueIndex` and `cueId`
+  (`<normalized uri>#<cue index>`) plus real cue timing; vault media/transcripts are excluded at build.
+  `MediaIntelligenceIndex` delegates cue matching here and reuses `CueFullTextIndex.tokenize`.
+- Chapters: `feature/player/ChapterEditing.kt` (`ChapterPlan`, `ChapterEditor.fromCues/rename/split`,
+  `ChapterEditResult`, `ChapterEditIssue`) only renames or splits on real cue boundaries; invalid,
+  empty, duplicate-start and stale-transcript splits are rejected. Plan keeps source cue timing and is
+  session-scoped — chapter edits are **not persisted** (catalog entry is PARTIAL). UI is the existing
+  Studio chapter page `ui/studio/SearchAndChapters.kt` (`StudioPage.CHAPTERS`); it now builds the plan
+  with `ChapterEditor` instead of the read-only `ChapterDetector` list.
+- Summary: `studio/SummaryGrounding.kt` re-resolves every summary line against the exact transcript
+  (timing and whitespace-collapsed text must equal a cue), emits sentences with cue ids, drops
+  unsupported lines and reports unavailable when nothing survives. UI in `ui/studio/AiStudioScreen.kt`.
+- Catalog: `search.cue.fulltext` IMPLEMENTED, `assistant.summary.grounded` IMPLEMENTED,
+  `playback.chapters.edit` PARTIAL; `os4-capability-matrix.json` regenerated. Semantic/embedding
+  search stays UNAVAILABLE with enabling requirements documented in the Phase 4 report.
+- **No tests, lint, Gradle build, instrumentation or device QA were run** (explicit user decision to
+  defer until the complete OS 6.0 build). Test sources authored: `CueFullTextIndexTest`,
+  `ChapterEditingTest`, `SummaryGroundingTest`. No schema change.

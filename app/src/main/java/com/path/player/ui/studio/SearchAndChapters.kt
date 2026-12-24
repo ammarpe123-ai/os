@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.automirrored.outlined.Segment
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,9 +39,11 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsNumbers
+import com.path.player.feature.player.ChapterEditResult
+import com.path.player.feature.player.ChapterEditor
+import com.path.player.feature.player.ChapterPlan
+import com.path.player.feature.player.EditableChapter
 import com.path.player.library.LibraryVideo
-import com.path.player.studio.ChapterDetector
-import com.path.player.studio.DetectedChapter
 import com.path.player.studio.SemanticTranscriptIndex
 import com.path.player.studio.TranscriptHit
 import com.path.player.studio.TranscriptSearchIndex
@@ -237,18 +240,58 @@ internal fun ChapterScreen(
     var selectedUri by remember { mutableStateOf(transcripts.keys.firstOrNull() ?: "") }
     var gapSeconds by remember { mutableIntStateOf(6) }
     val transcript = transcripts[selectedUri]
-    var chapters by remember(transcript) { mutableStateOf<List<DetectedChapter>>(emptyList()) }
+    val cues = remember(transcript) { transcript?.toSubtitleCues().orEmpty() }
+    // Chapters are an editable, cue-aligned plan. A transcript or gap change rebuilds the plan from
+    // the source cues, so a stale boundary can never be applied to different timing.
+    var plan by remember(transcript, gapSeconds) { mutableStateOf<ChapterPlan?>(null) }
+    var renameIndex by remember(transcript, gapSeconds) { mutableStateOf<Int?>(null) }
+    var renameDraft by remember(transcript, gapSeconds) { mutableStateOf("") }
+    var notice by remember(transcript, gapSeconds) { mutableStateOf<String?>(null) }
     LaunchedEffect(transcript, gapSeconds) {
-        chapters = if (transcript == null) {
-            emptyList()
+        plan = if (transcript == null || !transcript.isUsable) {
+            null
         } else {
             withContext(Dispatchers.Default) {
-                ChapterDetector.detectFromSubtitleGaps(
-                    transcript.cues,
-                    minGapMs = gapSeconds * 1_000L
-                )
+                ChapterEditor.fromCues(cues, gapMs = gapSeconds * 1_000L)
             }
         }
+    }
+
+    val activePlan = plan
+    val chapters = activePlan?.chapters.orEmpty()
+    val pendingRename = renameIndex
+    if (activePlan != null && pendingRename != null && pendingRename in activePlan.chapters.indices) {
+        AlertDialog(
+            onDismissRequest = { renameIndex = null },
+            title = { Text("تغییر نام فصل") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    singleLine = true,
+                    label = { Text("نام فصل") },
+                    isError = renameDraft.isBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        when (val result = ChapterEditor.rename(activePlan, pendingRename, renameDraft)) {
+                            is ChapterEditResult.Edited -> {
+                                plan = result.plan
+                                notice = "نام فصل ثبت شد؛ زمان cueها تغییر نکرد."
+                                renameIndex = null
+                            }
+                            is ChapterEditResult.Rejected -> notice = result.issue.message
+                        }
+                    }
+                ) { Text("ذخیره") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameIndex = null }) { Text("انصراف") }
+            }
+        )
     }
 
     LazyColumn(
@@ -307,6 +350,11 @@ internal fun ChapterScreen(
                         color = OsPalette.textMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Text(
+                        "تغییر نام و تقسیم فقط روی مرز cueهای واقعی انجام می‌شود و زمان زیرنویس را تغییر نمی‌دهد؛ ویرایش‌ها تا بستن همین صفحه می‌مانند.",
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
             item {
@@ -320,14 +368,51 @@ internal fun ChapterScreen(
                     )
                 }
             }
-            if (chapters.isEmpty()) {
+            notice?.let { message ->
+                item {
+                    Text(
+                        message,
+                        color = OsPalette.textMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+            if (activePlan == null) {
+                item { StudioEmpty("در حال ساخت فصل‌ها از زمان‌بندی زیرنویس…") }
+            } else if (chapters.isEmpty()) {
                 item { StudioEmpty("با این آستانه، بازه‌ای پیدا نشد. آستانه را کمتر کن.") }
             } else {
-                items(chapters, key = { it.index }) { chapter ->
+                items(chapters.size, key = { chapters[it].firstCueIndex }) { index ->
+                    val currentPlan = activePlan ?: return@items
+                    val chapter = chapters[index]
+                    val boundaries = ChapterEditor.splitBoundaries(currentPlan, index)
+                    val splitAt = boundaries.getOrNull(boundaries.size / 2)
+                    val splitHint = splitAt
+                        ?.let { currentPlan.cueStarts.getOrNull(it) }
+                        ?.let { "تقسیم در ${formatTimestamp(it)}" }
                     ChapterRow(
                         chapter = chapter,
-                        onClick = {
+                        index = index,
+                        onJump = {
                             videoByUri[selectedUri]?.let { video -> onJumpTo(video, chapter.startMs) }
+                        },
+                        onRename = {
+                            renameIndex = index
+                            renameDraft = chapter.title
+                        },
+                        splitLabel = splitHint,
+                        onSplit = {
+                            if (splitAt == null) {
+                                notice = "این فصل فقط یک cue دارد و تقسیم نمی‌شود."
+                            } else {
+                                when (val result = ChapterEditor.split(currentPlan, cues, index, splitAt)) {
+                                    is ChapterEditResult.Edited -> {
+                                        plan = result.plan
+                                        notice = "فصل روی cue ${OsNumbers.count(splitAt + 1)} تقسیم شد."
+                                    }
+                                    is ChapterEditResult.Rejected -> notice = result.issue.message
+                                }
+                            }
                         }
                     )
                 }
@@ -337,29 +422,55 @@ internal fun ChapterScreen(
 }
 
 @Composable
-private fun ChapterRow(chapter: DetectedChapter, onClick: () -> Unit) {
-    Row(
+private fun ChapterRow(
+    chapter: EditableChapter,
+    index: Int,
+    onJump: () -> Unit,
+    onRename: () -> Unit,
+    splitLabel: String?,
+    onSplit: () -> Unit
+) {
+    Column(
         modifier = Modifier.fillMaxWidth()
             .background(OsPalette.card, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
             .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            OsNumbers.count(chapter.index),
-            color = OsPalette.accent,
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.width(24.dp)
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(chapter.title, color = OsPalette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onJump),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Text(
-                "${formatTimestamp(chapter.startMs)}${chapter.endMs?.let { " → ${formatTimestamp(it)}" } ?: ""}",
-                color = OsPalette.textMuted,
-                style = MaterialTheme.typography.labelSmall
+                OsNumbers.count(index + 1),
+                color = OsPalette.accent,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.width(24.dp)
             )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(chapter.title, color = OsPalette.textPrimary, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "${formatTimestamp(chapter.startMs)} → ${formatTimestamp(chapter.endMs)}",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Text("پرش", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
         }
-        Text("پرش", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onRename) {
+                Text("تغییر نام", color = OsPalette.accent, style = MaterialTheme.typography.labelMedium)
+            }
+            TextButton(onClick = onSplit, enabled = splitLabel != null) {
+                Text(
+                    splitLabel ?: "تقسیم",
+                    color = if (splitLabel != null) OsPalette.accent else OsPalette.textMuted,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
     }
 }
