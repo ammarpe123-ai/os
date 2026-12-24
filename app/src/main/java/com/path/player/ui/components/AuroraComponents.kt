@@ -30,11 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -69,6 +64,7 @@ import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsGlassPanel
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
@@ -452,7 +448,7 @@ internal fun OsDialogSurface(
                 }
                 if (onDismiss != null) {
                     OsIconAction(
-                        icon = Icons.Outlined.Close,
+                        icon = OsIconography.close,
                         contentDescription = "بستن",
                         onClick = onDismiss,
                         tint = OsPalette.textMuted
@@ -510,10 +506,10 @@ internal fun OsSelectableRow(
             }
         }
         if (selected) {
-            Icon(Icons.Outlined.Check, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(18.dp))
+            Icon(OsIconography.check, contentDescription = null, tint = OsPalette.accent, modifier = Modifier.size(18.dp))
         } else {
             trailing?.invoke()
-            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = OsPalette.textMuted, modifier = Modifier.size(18.dp))
+            Icon(OsIconography.expandMore, contentDescription = null, tint = OsPalette.textMuted, modifier = Modifier.size(18.dp))
         }
     }
 }

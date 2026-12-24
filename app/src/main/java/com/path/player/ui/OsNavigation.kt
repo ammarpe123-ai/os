@@ -24,16 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.LocalOsMotion
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
@@ -70,12 +62,12 @@ internal enum class OsMainDestination(
     val label: String,
     val icon: ImageVector
 ) {
-    HOME("خانه", Icons.Outlined.Home),
-    LIBRARY("کتابخانه", Icons.Outlined.VideoLibrary),
-    FOLDERS("پوشه‌ها", Icons.Outlined.FolderOpen),
-    STUDIO("ابزارها", Icons.Outlined.AutoAwesome),
-    PLAYLISTS("فهرست‌ها", Icons.AutoMirrored.Outlined.PlaylistPlay),
-    SETTINGS("تنظیمات", Icons.Outlined.Settings)
+    HOME("خانه", OsIconography.home),
+    LIBRARY("کتابخانه", OsIconography.library),
+    FOLDERS("پوشه‌ها", OsIconography.folder),
+    STUDIO("ابزارها", OsIconography.studio),
+    PLAYLISTS("فهرست‌ها", OsIconography.playlist),
+    SETTINGS("تنظیمات", OsIconography.settings)
 }
 
 /**
@@ -171,7 +163,7 @@ internal fun OsBottomNavigationBar(
                     NavigationBarItem(
                         selected = !OsNavigationModel.isPrimary(selected),
                         onClick = onOpenMore,
-                        icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = null) },
+                        icon = { Icon(OsIconography.moreHorizontal, contentDescription = null) },
                         label = { Text("بیشتر", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         alwaysShowLabel = true,
                         colors = osNavigationItemColors()
@@ -241,7 +233,7 @@ internal fun OsNavigationRail(
         NavigationRailItem(
             selected = !OsNavigationModel.isPrimary(selected),
             onClick = onOpenMore,
-            icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = null) },
+            icon = { Icon(OsIconography.moreHorizontal, contentDescription = null) },
             label = { Text("بیشتر", maxLines = 1) },
             alwaysShowLabel = true,
             colors = NavigationRailItemDefaults.colors(
@@ -319,13 +311,13 @@ internal fun OsMoreSheet(
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(onClick = onDismiss, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                                Icon(Icons.Outlined.Close, contentDescription = "بستن", tint = OsPalette.textMuted)
+                                Icon(OsIconography.close, contentDescription = "بستن", tint = OsPalette.textMuted)
                             }
                         }
                         Spacer(Modifier.height(OsSpacing.xs))
                         AuroraNavigationModel.overflowRows(experienceMode, historyAvailable).forEach { row ->
                             OsMoreRow(
-                                icon = row.destination?.icon ?: Icons.Outlined.History,
+                                icon = row.destination?.icon ?: OsIconography.history,
                                 label = row.label,
                                 hint = row.hint,
                                 onClick = {

@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Format
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsSpatialSurface
@@ -73,7 +72,7 @@ internal fun MediaTechnicalInfoCard(
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Info, contentDescription = null, tint = OsPalette.accent)
+                Icon(OsIconography.info, contentDescription = null, tint = OsPalette.accent)
                 Column(Modifier.weight(1f).padding(start = 9.dp)) {
                     Text("اطلاعات فنی رسانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(

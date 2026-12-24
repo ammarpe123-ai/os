@@ -21,19 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.LiveTv
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
@@ -116,12 +104,12 @@ internal fun AuroraStatStrip(stats: List<AuroraHomeStat>, modifier: Modifier = M
 }
 
 private fun iconForStat(kind: AuroraHomeStatKind): ImageVector = when (kind) {
-    AuroraHomeStatKind.VIDEOS -> Icons.Outlined.VideoLibrary
-    AuroraHomeStatKind.MOVIES -> Icons.Outlined.Movie
-    AuroraHomeStatKind.EPISODES -> Icons.Outlined.LiveTv
-    AuroraHomeStatKind.FOLDERS -> Icons.Outlined.FolderOpen
-    AuroraHomeStatKind.FAVORITES -> Icons.Outlined.Favorite
-    AuroraHomeStatKind.PLAYLISTS -> Icons.AutoMirrored.Outlined.PlaylistPlay
+    AuroraHomeStatKind.VIDEOS -> OsIconography.library
+    AuroraHomeStatKind.MOVIES -> OsIconography.movie
+    AuroraHomeStatKind.EPISODES -> OsIconography.series
+    AuroraHomeStatKind.FOLDERS -> OsIconography.folder
+    AuroraHomeStatKind.FAVORITES -> OsIconography.favoriteOn
+    AuroraHomeStatKind.PLAYLISTS -> OsIconography.playlist
 }
 
 /**
@@ -227,7 +215,7 @@ private fun AuroraPrimaryPill(text: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(17.dp))
+        Icon(OsIconography.studio, contentDescription = null, tint = OsPalette.onAccent, modifier = Modifier.size(17.dp))
         Text(text, color = OsPalette.onAccent, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
@@ -363,7 +351,7 @@ internal fun AuroraCollectionCard(
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = OsPalette.auroraIce, modifier = Modifier.size(15.dp))
+                Icon(OsIconography.studio, contentDescription = null, tint = OsPalette.auroraIce, modifier = Modifier.size(15.dp))
                 Text(
                     collection.title,
                     color = OsPalette.textPrimary,
@@ -426,10 +414,10 @@ internal fun AuroraNotice(
         ) {
             Icon(
                 when (tone) {
-                    AuroraNoticeTone.SUCCESS -> Icons.Outlined.CheckCircle
-                    AuroraNoticeTone.WARNING -> Icons.Outlined.WarningAmber
-                    AuroraNoticeTone.ERROR -> Icons.Outlined.ErrorOutline
-                    AuroraNoticeTone.INFO -> Icons.Outlined.Info
+                    AuroraNoticeTone.SUCCESS -> OsIconography.success
+                    AuroraNoticeTone.WARNING -> OsIconography.warning
+                    AuroraNoticeTone.ERROR -> OsIconography.error
+                    AuroraNoticeTone.INFO -> OsIconography.info
                 },
                 contentDescription = null,
                 tint = tint,

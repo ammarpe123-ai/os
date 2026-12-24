@@ -17,11 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -44,6 +39,7 @@ import com.path.player.AudioStudioPanel
 import com.path.player.AudioStudioSettings
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.osPlayerChrome
 import com.path.player.designsystem.OsRadius
@@ -212,7 +208,7 @@ internal fun AudioSurfacePanel(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        Icons.AutoMirrored.Outlined.VolumeUp,
+                        OsIconography.volumeOn,
                         contentDescription = null,
                         tint = OsPalette.textPrimary,
                         modifier = Modifier.size(18.dp)
@@ -261,9 +257,9 @@ internal fun AudioSurfacePanel(
             ) {
                 Icon(
                     if (plan.focus == AudioFocusState.ACTIVE) {
-                        Icons.AutoMirrored.Outlined.VolumeUp
+                        OsIconography.volumeOn
                     } else {
-                        Icons.AutoMirrored.Outlined.VolumeOff
+                        OsIconography.volumeOff
                     },
                     contentDescription = null,
                     tint = when (plan.focus) {
@@ -356,7 +352,7 @@ internal fun AudioSurfacePanel(
                 plan.effectRows.forEach { row ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            if (row.available) Icons.Outlined.Check else Icons.Outlined.Close,
+                            if (row.available) OsIconography.check else OsIconography.close,
                             contentDescription = null,
                             tint = if (row.available) OsPalette.success else OsPalette.textMuted,
                             modifier = Modifier.size(15.dp)

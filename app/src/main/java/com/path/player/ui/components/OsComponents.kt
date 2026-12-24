@@ -31,18 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -69,9 +57,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -84,6 +74,7 @@ import com.path.player.designsystem.LocalOsMotion
 import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
@@ -317,7 +308,7 @@ internal fun OsErrorCard(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = OsPalette.error)
+            Icon(OsIconography.error, contentDescription = null, tint = OsPalette.error)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                 Text(message, color = OsPalette.error, style = MaterialTheme.typography.bodyMedium)
                 if (actionLabel != null && onAction != null) {
@@ -436,7 +427,7 @@ internal fun OsThumbnail(
             )
         } else {
             Icon(
-                Icons.Outlined.Movie,
+                OsIconography.movie,
                 contentDescription = null,
                 tint = OsPalette.accent.copy(alpha = 0.75f),
                 modifier = Modifier.size(28.dp)
@@ -464,19 +455,26 @@ internal fun OsThumbnail(
 internal fun OsProgressBar(
     fraction: Float,
     modifier: Modifier = Modifier,
-    height: Int = 3
+    height: Int = 3,
+    label: String? = null
 ) {
     if (fraction <= 0f) return
+    val value = fraction.coerceIn(0f, 1f)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height.dp)
             .clip(CircleShape)
             .background(OsPalette.surfaceSunken)
+            .semantics {
+                // Read as a progress control (value + range) instead of an unlabelled shape.
+                progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+                if (label != null) contentDescription = label
+            }
     ) {
         Box(
             Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxWidth(value)
                 .height(height.dp)
                 .clip(CircleShape)
                 .background(com.path.player.designsystem.auroraIceVioletBrush())
@@ -504,7 +502,7 @@ internal fun OsSelectionCheck(selected: Boolean, onClick: () -> Unit) {
             }
     ) {
         Icon(
-            if (selected) Icons.Outlined.Check else Icons.Outlined.Add,
+            if (selected) OsIconography.check else OsIconography.add,
             contentDescription = if (selected) "حذف از انتخاب" else "افزودن به انتخاب",
             tint = if (selected) OsPalette.onAccent else OsPalette.textPrimary,
             modifier = Modifier.size(20.dp)
@@ -578,7 +576,7 @@ internal fun OsMediaGridCard(
                                 .clip(CircleShape).background(OsPalette.scrim)
                         ) {
                             Icon(
-                                if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                if (isFavorite) OsIconography.favoriteOn else OsIconography.favoriteOff,
                                 contentDescription = if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
                                 tint = if (isFavorite) OsPalette.accent else Color.White,
                                 modifier = Modifier.size(19.dp)
@@ -591,7 +589,7 @@ internal fun OsMediaGridCard(
                                     .clip(CircleShape).background(OsPalette.scrim)
                             ) {
                                 Icon(
-                                    Icons.Outlined.MoreVert,
+                                    OsIconography.moreVertical,
                                     contentDescription = "گزینه‌های بیشتر برای ${video.displayName}",
                                     tint = Color.White,
                                     modifier = Modifier.size(19.dp)
@@ -600,7 +598,7 @@ internal fun OsMediaGridCard(
                             Aurora3Menu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 Aurora3MenuItem(
                                     text = "پخش",
-                                    icon = Icons.Outlined.PlayArrow,
+                                    icon = OsIconography.playFilled,
                                     onClick = {
                                         menuOpen = false
                                         onClick()
@@ -608,7 +606,7 @@ internal fun OsMediaGridCard(
                                 )
                                 Aurora3MenuItem(
                                     text = "افزودن به فهرست پخش",
-                                    icon = Icons.Outlined.Add,
+                                    icon = OsIconography.add,
                                     onClick = {
                                         menuOpen = false
                                         onAddToPlaylist()
@@ -617,7 +615,7 @@ internal fun OsMediaGridCard(
                                 if (onToggleSelection != null) {
                                     Aurora3MenuItem(
                                         text = "انتخاب",
-                                        icon = Icons.Outlined.Check,
+                                        icon = OsIconography.check,
                                         onClick = {
                                             menuOpen = false
                                             onToggleSelection()
@@ -717,7 +715,7 @@ internal fun OsMediaListRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onToggleFavorite) {
                         Icon(
-                            if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                            if (isFavorite) OsIconography.favoriteOn else OsIconography.favoriteOff,
                             contentDescription = if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
                             tint = if (isFavorite) OsPalette.accent else OsPalette.textMuted
                         )
@@ -725,7 +723,7 @@ internal fun OsMediaListRow(
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(
-                                Icons.Outlined.MoreVert,
+                                OsIconography.moreVertical,
                                 contentDescription = "گزینه‌های بیشتر برای ${video.displayName}",
                                 tint = OsPalette.textMuted
                             )
@@ -733,7 +731,7 @@ internal fun OsMediaListRow(
                         Aurora3Menu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             Aurora3MenuItem(
                                 text = "افزودن به فهرست پخش",
-                                icon = Icons.Outlined.Add,
+                                icon = OsIconography.add,
                                 onClick = {
                                     menuOpen = false
                                     onAddToPlaylist()
@@ -742,7 +740,7 @@ internal fun OsMediaListRow(
                             if (onToggleSelection != null) {
                                 Aurora3MenuItem(
                                     text = "انتخاب",
-                                    icon = Icons.Outlined.Check,
+                                    icon = OsIconography.check,
                                     onClick = {
                                         menuOpen = false
                                         onToggleSelection()
@@ -784,7 +782,7 @@ internal fun OsHistoryRow(
                 modifier = Modifier.size(44.dp).clip(CircleShape).background(OsPalette.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = null, tint = OsPalette.accent)
+                Icon(OsIconography.playFilled, contentDescription = null, tint = OsPalette.accent)
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
                 Text(title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -792,7 +790,7 @@ internal fun OsHistoryRow(
                 if (progressFraction > 0f) OsProgressBar(progressFraction)
             }
             IconButton(onClick = onRemove, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                Icon(Icons.Outlined.Close, contentDescription = "حذف از تاریخچه", tint = OsPalette.textMuted)
+                Icon(OsIconography.close, contentDescription = "حذف از تاریخچه", tint = OsPalette.textMuted)
             }
         }
     }
@@ -817,7 +815,7 @@ internal fun OsSelectionBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             OsIconAction(
-                icon = Icons.Outlined.Close,
+                icon = OsIconography.close,
                 contentDescription = "پایان انتخاب",
                 onClick = onClose,
                 tint = OsPalette.textPrimary

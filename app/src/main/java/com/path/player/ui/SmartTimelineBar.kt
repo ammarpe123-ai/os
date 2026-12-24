@@ -31,8 +31,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -77,6 +80,12 @@ internal fun SmartTimelineBar(
             .clip(RoundedCornerShape(6.dp))
             .semantics {
                 contentDescription = "خط زمان هوشمند؛ ${OsNumbers.count(chapterCount)} فصل"
+                progressBarRangeInfo = ProgressBarRangeInfo(positionFraction, 0f..1f)
+                // TalkBack can scrub the timeline without a drag gesture.
+                setProgress { target ->
+                    onSeek((target.coerceIn(0f, 1f) * duration).toLong().coerceIn(0L, duration))
+                    true
+                }
             }
             .pointerInput(duration) {
                 detectTapGestures { offset ->

@@ -32,28 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Audiotrack
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.PictureInPictureAlt
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Subtitles
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -77,6 +57,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsKeyboardShortcuts
 import com.path.player.designsystem.OsShortcutContext
 import com.path.player.designsystem.OsShortcutInput
@@ -783,14 +764,14 @@ private fun PlayerSheetHost(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlayerToolTile(
-                    icon = Icons.Outlined.Speed,
+                    icon = OsIconography.speed,
                     title = "سرعت پخش",
                     subtitle = tool(AuroraPlayerToolId.PLAYBACK).hint,
                     enabled = tool(AuroraPlayerToolId.PLAYBACK).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.SPEED) }
                 PlayerToolTile(
-                    icon = Icons.Outlined.Audiotrack,
+                    icon = OsIconography.audioTrack,
                     title = "ترک‌ها",
                     subtitle = tool(AuroraPlayerToolId.AUDIO).hint,
                     enabled = tool(AuroraPlayerToolId.AUDIO).enabled,
@@ -799,14 +780,14 @@ private fun PlayerSheetHost(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlayerToolTile(
-                    icon = Icons.Outlined.Subtitles,
+                    icon = OsIconography.subtitles,
                     title = "زیرنویس",
                     subtitle = tool(AuroraPlayerToolId.SUBTITLE).hint,
                     enabled = tool(AuroraPlayerToolId.SUBTITLE).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.SUBTITLES) }
                 PlayerToolTile(
-                    icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                    icon = OsIconography.volumeOn,
                     title = "صدا",
                     subtitle = tool(AuroraPlayerToolId.AUDIO_STUDIO).hint,
                     enabled = tool(AuroraPlayerToolId.AUDIO_STUDIO).enabled,
@@ -815,14 +796,14 @@ private fun PlayerSheetHost(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlayerToolTile(
-                    icon = Icons.Outlined.Bedtime,
+                    icon = OsIconography.sleepTimer,
                     title = "تایمر خواب",
                     subtitle = tool(AuroraPlayerToolId.SLEEP).hint,
                     enabled = tool(AuroraPlayerToolId.SLEEP).enabled,
                     modifier = Modifier.weight(1f)
                 ) { onSheetChange(PlayerSheetKind.SLEEP) }
                 PlayerToolTile(
-                    icon = Icons.Outlined.Info,
+                    icon = OsIconography.info,
                     title = "جزئیات",
                     subtitle = tool(AuroraPlayerToolId.TECHNICAL).hint,
                     enabled = tool(AuroraPlayerToolId.TECHNICAL).enabled,
@@ -830,7 +811,7 @@ private fun PlayerSheetHost(
                 ) { onSheetChange(PlayerSheetKind.DETAILS) }
             }
             PlayerToolTile(
-                icon = Icons.Outlined.Search,
+                icon = OsIconography.search,
                 title = "پرش به دیالوگ",
                 subtitle = if (ui.dialogueCues.isEmpty()) {
                     "برای این ویدیو زیرنویس متنی موجود نیست."
@@ -879,7 +860,7 @@ private fun PlayerSheetHost(
             if (ui.queueSize > 1) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onPrevious, enabled = ui.queueIndex > 0) {
-                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "قبلی", tint = OsPalette.textMuted)
+                        Icon(OsIconography.previous, contentDescription = "قبلی", tint = OsPalette.textMuted)
                     }
                     Text(
                         "صف پخش: ${OsNumbers.count(ui.queueIndex + 1)} از ${OsNumbers.count(ui.queueSize)}",
@@ -888,7 +869,7 @@ private fun PlayerSheetHost(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onNext, enabled = ui.queueIndex < ui.queueSize - 1) {
-                        Icon(Icons.Outlined.SkipNext, contentDescription = "بعدی", tint = OsPalette.textMuted)
+                        Icon(OsIconography.next, contentDescription = "بعدی", tint = OsPalette.textMuted)
                     }
                 }
             }
@@ -1113,7 +1094,7 @@ private fun PlayerToolsChevron(onClick: () -> Unit, modifier: Modifier = Modifie
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                OsIconography.chevronForward,
                 contentDescription = "باز کردن ابزارهای پخش",
                 tint = chrome.content
             )
@@ -1147,7 +1128,7 @@ private fun PlayerTopOverlay(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = OsA11y.label(OsActionId.BACK), tint = chrome.content)
+            Icon(OsIconography.back, contentDescription = OsA11y.label(OsActionId.BACK), tint = chrome.content)
         }
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(
@@ -1183,48 +1164,48 @@ private fun PlayerTopOverlay(
         }
         IconButton(onClick = onToggleFavorite, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
             Icon(
-                if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                if (isFavorite) OsIconography.favoriteOn else OsIconography.favoriteOff,
                 contentDescription = if (isFavorite) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
                 tint = if (isFavorite) chrome.accentOnMedia else chrome.content
             )
         }
         IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
             Icon(
-                Icons.Filled.Fullscreen,
+                OsIconography.fullscreenEnter,
                 contentDescription = OsA11y.label(OsActionId.FULLSCREEN_ENTER),
                 tint = chrome.content
             )
         }
         Box {
             IconButton(onClick = onMenuOpen, modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = OsA11y.label(OsActionId.MORE), tint = chrome.content)
+                Icon(OsIconography.moreVertical, contentDescription = OsA11y.label(OsActionId.MORE), tint = chrome.content)
             }
             Aurora3Menu(expanded = menuOpen, onDismissRequest = onMenuDismiss) {
                 Aurora3MenuItem(
                     text = "پنل پخش",
-                    icon = Icons.Outlined.Tune,
+                    icon = OsIconography.tools,
                     onClick = { onMenuDismiss(); onOpenPlayback() }
                 )
                 Aurora3MenuItem(
                     text = if (sleepTimerLabel != null) "تایمر خواب • $sleepTimerLabel" else "تایمر خواب",
-                    icon = Icons.Outlined.Bedtime,
+                    icon = OsIconography.sleepTimer,
                     onClick = { onMenuDismiss(); onOpenSleepTimer() }
                 )
                 Aurora3MenuItem(
                     text = "افزودن به فهرست پخش",
-                    icon = Icons.Outlined.Add,
+                    icon = OsIconography.add,
                     onClick = { onMenuDismiss(); onAddToPlaylist() }
                 )
                 if (pipAvailable) {
                     Aurora3MenuItem(
                         text = "پنجرهٔ شناور",
-                        icon = Icons.Outlined.PictureInPictureAlt,
+                        icon = OsIconography.pictureInPicture,
                         onClick = { onMenuDismiss(); onPictureInPicture() }
                     )
                 }
                 Aurora3MenuItem(
                     text = "تمام صفحه",
-                    icon = Icons.Filled.Fullscreen,
+                    icon = OsIconography.fullscreenEnter,
                     onClick = { onMenuDismiss(); onToggleFullscreen() }
                 )
             }
@@ -1292,7 +1273,7 @@ private fun PlayerQuickControlRow(
             PlayerTransportButton(
                 action = controls.playPause,
                 size = primarySize,
-                icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                icon = if (isPlaying) OsIconography.pauseFilled else OsIconography.playFilled,
                 primary = true,
                 onClick = onPlayPause
             )
@@ -1473,7 +1454,7 @@ private fun SubtitleSheet(
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Subtitles, contentDescription = null, tint = OsPalette.accent)
+                Icon(OsIconography.subtitles, contentDescription = null, tint = OsPalette.accent)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text("زیرنویس جداگانه", color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
@@ -1502,7 +1483,7 @@ private fun SubtitleSheet(
                 onClick = onPickSubtitle,
                 enabled = !ui.isValidatingSubtitle,
                 modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Outlined.Subtitles
+                icon = OsIconography.subtitles
             )
         }
     }
@@ -1643,7 +1624,7 @@ private fun FullscreenPlayer(
                     onClick = onExitFullscreen,
                     modifier = Modifier.size(OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = OsA11y.label(OsActionId.FULLSCREEN_EXIT), tint = chrome.content)
+                    Icon(OsIconography.back, contentDescription = OsA11y.label(OsActionId.FULLSCREEN_EXIT), tint = chrome.content)
                 }
                 Text(
                     ui.displayName,

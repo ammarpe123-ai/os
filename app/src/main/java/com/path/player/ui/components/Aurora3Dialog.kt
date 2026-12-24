@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsColors
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
@@ -93,9 +90,9 @@ internal object OsDialogTones {
     }
 
     fun icon(tone: OsDialogTone): ImageVector = when (tone) {
-        OsDialogTone.CONFIRM -> Icons.Outlined.HelpOutline
-        OsDialogTone.WARNING -> Icons.Outlined.WarningAmber
-        OsDialogTone.DESTRUCTIVE -> Icons.Outlined.DeleteOutline
+        OsDialogTone.CONFIRM -> OsIconography.help
+        OsDialogTone.WARNING -> OsIconography.warning
+        OsDialogTone.DESTRUCTIVE -> OsIconography.delete
     }
 }
 

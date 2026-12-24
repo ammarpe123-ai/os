@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.OsA11y
 import com.path.player.designsystem.OsActionId
 import com.path.player.designsystem.OsDepth
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
@@ -114,7 +111,7 @@ internal fun Os6PageHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
                 OsIconAction(
-                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                    icon = OsIconography.back,
                     contentDescription = OsA11y.label(OsActionId.BACK),
                     onClick = onBack,
                     tint = OsPalette.textPrimary
@@ -202,7 +199,7 @@ internal fun Os6CommandBar(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Outlined.Search,
+                    OsIconography.search,
                     contentDescription = null,
                     tint = OsPalette.onAccent,
                     modifier = Modifier.size(18.dp)
@@ -227,7 +224,7 @@ internal fun Os6CommandBar(
                 }
             }
             Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                OsIconography.chevronForward,
                 contentDescription = null,
                 tint = OsPalette.textMuted,
                 modifier = Modifier.size(20.dp)

@@ -4,12 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AspectRatio
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -25,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.osPlayerChrome
 import com.path.player.ui.components.Aurora3Menu
 import com.path.player.ui.components.Aurora3MenuItem
@@ -67,11 +62,11 @@ internal fun PlaybackOverlayActions(
                 }
                 onResizeModeChange(nextMode)
             }) {
-                Icon(Icons.Default.AspectRatio, contentDescription = "تغییر حالت نمایش تصویر", tint = chrome.accentOnMedia)
+                Icon(OsIconography.aspectRatio, contentDescription = "تغییر حالت نمایش تصویر", tint = chrome.accentOnMedia)
             }
             IconButton(onClick = { orientationMenuExpanded = true }) {
                 Icon(
-                    Icons.Default.ScreenRotation,
+                    OsIconography.orientation,
                     contentDescription = "جهت صفحه: ${orientationMode.label}",
                     tint = chrome.accentOnMedia
                 )
@@ -95,14 +90,14 @@ internal fun PlaybackOverlayActions(
         }
         IconButton(onClick = onToggleLock) {
             Icon(
-                if (controlsLocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                if (controlsLocked) OsIconography.unlocked else OsIconography.locked,
                 contentDescription = if (controlsLocked) "بازکردن کنترل‌ها" else "قفل کنترل‌ها",
                 tint = if (controlsLocked) chrome.accentOnMedia else chrome.content
             )
         }
         if (!controlsLocked) {
             IconButton(onClick = onExitFullscreen) {
-                Icon(Icons.Default.FullscreenExit, contentDescription = "خروج از تمام صفحه", tint = chrome.content)
+                Icon(OsIconography.fullscreenExit, contentDescription = "خروج از تمام صفحه", tint = chrome.content)
             }
         }
     }
