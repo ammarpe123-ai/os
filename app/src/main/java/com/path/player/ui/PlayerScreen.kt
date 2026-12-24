@@ -130,6 +130,10 @@ import com.path.player.feature.player.PlaybackSpeedPanel
 import com.path.player.feature.player.PlayerQueuePolicy
 import com.path.player.feature.player.PlayerControlsState
 import com.path.player.feature.player.PlayerControlsVisibility
+import com.path.player.feature.player.OsDpadContext
+import com.path.player.feature.player.OsDpadIntent
+import com.path.player.feature.player.OsDpadKey
+import com.path.player.feature.player.PlayerDpadPolicy
 import com.path.player.feature.player.PlayerOrientationMode
 import com.path.player.feature.player.PlayerQuickAction
 import com.path.player.feature.player.PlayerQuickControlPlan
@@ -344,12 +348,72 @@ internal fun PlayerScreen(
         )
     }
 
-    // Hardware-keyboard support (tablet folio, TV remote, DeX). Escape closes the top sheet and
-    // never exits the player; Space/F only act while no sheet covers the surface. Held keys are
-    // ignored so a repeat cannot toggle play/pause repeatedly.
+    // Hardware-keyboard and TV-remote support (tablet folio, remote, DeX). Escape closes the top
+    // sheet and never exits the player; Space/F only act while no sheet covers the surface. The
+    // D-pad policy keeps directional keys out of the event stream while the overlay is visible so
+    // Compose focus can move between the visible buttons. Held keys are ignored so a repeat cannot
+    // toggle play/pause repeatedly.
     val keyModifier = modifier.onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount > 0) {
             return@onPreviewKeyEvent false
+        }
+        val dpadKey = when (event.key) {
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> OsDpadKey.CENTER
+            Key.DirectionUp -> OsDpadKey.UP
+            Key.DirectionDown -> OsDpadKey.DOWN
+            Key.DirectionLeft -> OsDpadKey.LEFT
+            Key.DirectionRight -> OsDpadKey.RIGHT
+            Key.MediaPlayPause -> OsDpadKey.MEDIA_PLAY_PAUSE
+            Key.MediaNext -> OsDpadKey.MEDIA_NEXT
+            Key.MediaPrevious -> OsDpadKey.MEDIA_PREVIOUS
+            else -> null
+        }
+        if (dpadKey != null) {
+            val dpadIntent = PlayerDpadPolicy.intent(
+                dpadKey,
+                OsDpadContext(
+                    overlayVisible = showOverlay,
+                    controlsLocked = ui.controlsLocked,
+                    sheetOpen = sheet != PlayerSheetKind.NONE,
+                    hasMedia = true
+                )
+            ) ?: return@onPreviewKeyEvent false
+            return@onPreviewKeyEvent when (dpadIntent) {
+                OsDpadIntent.REVEAL_CONTROLS -> {
+                    markInteraction()
+                    true
+                }
+
+                OsDpadIntent.SEEK_BACKWARD -> {
+                    markInteraction()
+                    onSeekBy(-ui.seekStepMs)
+                    true
+                }
+
+                OsDpadIntent.SEEK_FORWARD -> {
+                    markInteraction()
+                    onSeekBy(ui.seekStepMs)
+                    true
+                }
+
+                OsDpadIntent.TOGGLE_PLAYBACK -> {
+                    markInteraction()
+                    onTogglePlay()
+                    true
+                }
+
+                OsDpadIntent.NEXT -> {
+                    markInteraction()
+                    onNext()
+                    true
+                }
+
+                OsDpadIntent.PREVIOUS -> {
+                    markInteraction()
+                    onPrevious()
+                    true
+                }
+            }
         }
         val input = when (event.key) {
             Key.Spacebar -> OsShortcutInput.SPACE

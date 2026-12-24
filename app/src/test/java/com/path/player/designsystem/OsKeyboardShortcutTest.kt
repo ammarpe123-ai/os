@@ -96,12 +96,77 @@ class OsKeyboardShortcutTest {
     fun `hints list only bindings that are wired`() {
         val playerHints = OsKeyboardShortcuts.hints(playing)
         assertTrue(playerHints.any { it.contains("Space") })
-        assertTrue(playerHints.any { it.contains("F ") || it.endsWith("F تمام\u200cصفحه") })
+        assertTrue(playerHints.any { it.contains("F ") || it.endsWith("F تمام‌صفحه") })
         assertTrue(
-            "the unwired search shortcut must not be advertised",
+            "search is not a player binding",
             playerHints.none { it.startsWith("/") }
         )
         val browsing = OsKeyboardShortcuts.hints(OsShortcutContext())
-        assertTrue("a browsing screen has no player bindings", browsing.isEmpty())
+        assertEquals(1, browsing.size)
+        assertTrue("browsing advertises the wired search shortcut", browsing.single().startsWith("/"))
+        assertTrue(
+            "Esc is advertised only while a surface is open",
+            OsKeyboardShortcuts.hints(OsShortcutContext(searchOpen = true)).contains("Esc")
+        )
+    }
+
+    @Test
+    fun `slash opens search only from a clean browsing surface`() {
+        assertEquals(
+            OsShortcutIntent.OPEN_SEARCH,
+            OsKeyboardShortcuts.intent(OsShortcutInput.SLASH, OsShortcutContext())
+        )
+        assertNull(
+            "search must not stack on itself",
+            OsKeyboardShortcuts.intent(OsShortcutInput.SLASH, OsShortcutContext(searchOpen = true))
+        )
+        assertNull(
+            "history is a full-bleed surface; slash must not open search behind it",
+            OsKeyboardShortcuts.intent(OsShortcutInput.SLASH, OsShortcutContext(historyOpen = true))
+        )
+        assertNull(
+            "the more sheet owns the input",
+            OsKeyboardShortcuts.intent(OsShortcutInput.SLASH, OsShortcutContext(moreSheetOpen = true))
+        )
+        assertNull(
+            "the player owns its own keys",
+            OsKeyboardShortcuts.intent(OsShortcutInput.SLASH, playing)
+        )
+        assertNull(
+            "picture in picture is inert",
+            OsKeyboardShortcuts.intent(OsShortcutInput.SLASH, OsShortcutContext(inPictureInPicture = true))
+        )
+    }
+
+    @Test
+    fun `escape closes history and the more sheet, but nothing when idle`() {
+        assertEquals(
+            OsShortcutIntent.CLOSE_SURFACE,
+            OsKeyboardShortcuts.intent(OsShortcutInput.ESCAPE, OsShortcutContext(historyOpen = true))
+        )
+        assertEquals(
+            OsShortcutIntent.CLOSE_SURFACE,
+            OsKeyboardShortcuts.intent(OsShortcutInput.ESCAPE, OsShortcutContext(moreSheetOpen = true))
+        )
+        assertNull(
+            "escape on an idle browsing screen is not a shortcut",
+            OsKeyboardShortcuts.intent(OsShortcutInput.ESCAPE, OsShortcutContext())
+        )
+    }
+
+    @Test
+    fun `a focused text field keeps slash and escape`() {
+        assertNull(
+            OsKeyboardShortcuts.intent(
+                OsShortcutInput.SLASH,
+                OsShortcutContext(textFieldFocused = true)
+            )
+        )
+        assertNull(
+            OsKeyboardShortcuts.intent(
+                OsShortcutInput.ESCAPE,
+                OsShortcutContext(textFieldFocused = true, searchOpen = true)
+            )
+        )
     }
 }

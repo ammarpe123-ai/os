@@ -24,6 +24,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -31,6 +37,10 @@ import com.path.player.AudioStudioSettings
 import com.path.player.SubtitleAppearance
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.OsAppearance
+import com.path.player.designsystem.OsKeyboardShortcuts
+import com.path.player.designsystem.OsShortcutContext
+import com.path.player.designsystem.OsShortcutInput
+import com.path.player.designsystem.OsShortcutIntent
 import com.path.player.designsystem.OsAmbientBackground
 import com.path.player.designsystem.OsContentFrame
 import com.path.player.designsystem.OsPalette
@@ -160,7 +170,46 @@ internal fun OsAppShell(
         !isInPictureInPicture
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    // Shell keyboard bindings. This listens in the *bubble* phase, so a focused text field
+    // consumes a typed character first: "/" inside the Settings search box can never navigate.
+    // The player owns its own preview handler and consumes Space/F/Esc before this point.
+    val shellKeyModifier = modifier.onKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount > 0) {
+            return@onKeyEvent false
+        }
+        val input = when (event.key) {
+            Key.Slash -> OsShortcutInput.SLASH
+            Key.Escape -> OsShortcutInput.ESCAPE
+            else -> null
+        } ?: return@onKeyEvent false
+        val context = OsShortcutContext(
+            playerOpen = isPlayerOpen || isInPictureInPicture,
+            inPictureInPicture = isInPictureInPicture,
+            searchOpen = showIntelligence,
+            historyOpen = showHistory,
+            moreSheetOpen = moreOpen,
+            hasMedia = playerUi.mediaUri != null
+        )
+        when (OsKeyboardShortcuts.intent(input, context)) {
+            OsShortcutIntent.OPEN_SEARCH -> {
+                libraryActions.onOpenIntelligence()
+                true
+            }
+
+            OsShortcutIntent.CLOSE_SURFACE -> {
+                when {
+                    showIntelligence -> libraryActions.onCloseIntelligence()
+                    showHistory -> libraryActions.onCloseHistory()
+                    moreOpen -> moreOpen = false
+                }
+                true
+            }
+
+            else -> false
+        }
+    }
+
+    BoxWithConstraints(modifier = shellKeyModifier.fillMaxSize()) {
         val expanded = AuroraNavigationModel.layoutFor(maxWidth.value.toInt()) == AuroraNavLayout.RAIL
         if (!showChrome) {
             // The player paints edge-to-edge and applies its own insets; every other

@@ -9,13 +9,16 @@ package com.path.player.designsystem
  * testable without a device and a screen cannot invent its own competing binding.
  *
  * Safety rules encoded here:
- * - Text entry always wins. While a text field has focus, no shortcut fires, so typing "/" or
- *   a space never triggers navigation or playback.
- * - "/" opens search only from a browsing surface, never from inside the player. (The rule is
- *   defined and unit-tested; it is not wired to a host yet — see the Phase 7 report.)
+ * - Text entry always wins. The shell listens in the bubble phase ([onKeyEvent]), so a focused
+ *   text field consumes a typed character before the shell ever sees the event; typing "/" in
+ *   Settings search can therefore not open another screen. [OsShortcutContext.textFieldFocused]
+ *   covers hosts that cannot rely on dispatch order.
+ * - "/" opens media-intelligence search from a browsing surface only: never inside the player,
+ *   never on top of an already-open search or history surface.
  * - Space toggles playback only while the player is open and no sheet is covering it.
- * - Escape closes the topmost dismissible surface and otherwise does nothing; it never exits the
- *   player, because Back (and the on-screen back button) own that.
+ * - Escape closes the topmost dismissible surface (search, history, more sheet, player sheet)
+ *   and otherwise does nothing; it never exits the player, because Back (and the on-screen back
+ *   button) own that.
  */
 enum class OsShortcutInput {
     SLASH,
@@ -42,7 +45,11 @@ data class OsShortcutContext(
     val searchOpen: Boolean = false,
     val textFieldFocused: Boolean = false,
     val hasMedia: Boolean = false,
-    val playbackControlsLocked: Boolean = false
+    val playbackControlsLocked: Boolean = false,
+    /** Full-bleed watch-history surface is on top of the navigation host. */
+    val historyOpen: Boolean = false,
+    /** The shell "more" sheet (Studio/Settings overflow) is open. */
+    val moreSheetOpen: Boolean = false
 )
 
 object OsKeyboardShortcuts {
@@ -55,14 +62,18 @@ object OsKeyboardShortcuts {
         if (context.textFieldFocused) return null
         if (context.inPictureInPicture) return null
         return when (input) {
-            // Reserved: opening the intelligence screen from "/" is defined here but not yet
-            // wired to a host, because a shell-wide key handler cannot know whether a text
-            // field has focus before the key is consumed. It is not advertised in [hints].
-            OsShortcutInput.SLASH ->
-                if (!context.playerOpen && !context.searchOpen) OsShortcutIntent.OPEN_SEARCH else null
+            OsShortcutInput.SLASH -> when {
+                context.playerOpen -> null
+                context.searchOpen -> null
+                context.historyOpen -> null
+                context.moreSheetOpen -> null
+                else -> OsShortcutIntent.OPEN_SEARCH
+            }
 
             OsShortcutInput.ESCAPE -> when {
                 context.searchOpen -> OsShortcutIntent.CLOSE_SURFACE
+                context.historyOpen -> OsShortcutIntent.CLOSE_SURFACE
+                context.moreSheetOpen -> OsShortcutIntent.CLOSE_SURFACE
                 context.sheetOpen -> OsShortcutIntent.CLOSE_SURFACE
                 else -> null
             }
@@ -89,7 +100,12 @@ object OsKeyboardShortcuts {
      */
     fun hints(context: OsShortcutContext): List<String> = buildList {
         if (context.textFieldFocused || context.inPictureInPicture) return@buildList
-        if (context.searchOpen || context.sheetOpen) add("Esc بستن")
+        if (context.searchOpen || context.sheetOpen || context.historyOpen || context.moreSheetOpen) {
+            add("Esc بستن")
+        }
+        if (OsKeyboardShortcuts.intent(OsShortcutInput.SLASH, context) == OsShortcutIntent.OPEN_SEARCH) {
+            add("/ جست‌وجوی هوشمند")
+        }
         if (context.playerOpen && context.hasMedia && !context.sheetOpen && !context.playbackControlsLocked) {
             add("Space پخش/توقف")
             add("F تمام‌صفحه")
