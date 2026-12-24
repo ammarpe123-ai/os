@@ -237,11 +237,11 @@ internal fun SubtitleQualityScreen(
         if (!embedded) {
             item {
                 Os6PageHeader(
-                eyebrow = OsIdentity.EYEBROW_STUDIO,
-                title = "کیفیت زیرنویس و واژه‌نامه",
-                subtitle = "سنجش خوانایی، واژه‌های پرتکرار و نوبت گفتار از متن موجود",
-                onBack = onBack
-            )
+                    eyebrow = OsIdentity.EYEBROW_STUDIO,
+                    title = "کیفیت زیرنویس و واژه‌نامه",
+                    subtitle = "سنجش خوانایی، واژه‌های پرتکرار و نوبت گفتار از متن موجود",
+                    onBack = onBack
+                )
             }
         }
         if (transcripts.isEmpty()) {

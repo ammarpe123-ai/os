@@ -79,6 +79,7 @@ import com.path.player.designsystem.OsLayoutMetrics
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.OsSizing
 import com.path.player.designsystem.OsSpacing
 import com.path.player.designsystem.OsSpatialSurface
 import com.path.player.designsystem.OsStroke
@@ -354,7 +355,7 @@ internal fun OsInlineState(
                     OsIconography.error,
                     contentDescription = null,
                     tint = OsPalette.error,
-                    modifier = Modifier.size(OsSizing.iconSm)
+                    modifier = Modifier.size(OsSizing.iconSmall)
                 )
                 Text(message, color = OsPalette.error, style = MaterialTheme.typography.bodySmall)
             }
