@@ -188,7 +188,16 @@ internal fun AuroraHeroCard(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (hero.progress > 0f) {
-                        AuroraProgressLine(hero.progress, trackColor = Color.White.copy(alpha = 0.22f))
+                        // Must follow the same light/dark decision as the hero text: the light
+                        // hero gradient is light, so a white track would be invisible there.
+                        AuroraProgressLine(
+                            hero.progress,
+                            trackColor = if (media != null || OsPalette.isDark) {
+                                Color.White.copy(alpha = 0.22f)
+                            } else {
+                                OsPalette.surfaceSunken
+                            }
+                        )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                         AuroraPrimaryPill(text = hero.primaryLabel, onClick = onPrimary)

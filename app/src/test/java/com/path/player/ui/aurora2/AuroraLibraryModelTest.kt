@@ -180,7 +180,9 @@ class AuroraLibraryModelTest {
         resultCount: Int,
         isScanning: Boolean = false,
         isIndexLoading: Boolean = false,
-        selectionMode: Boolean = false
+        selectionMode: Boolean = false,
+        deviceAccessGranted: Boolean = true,
+        hasFolderSelected: Boolean = false
     ) = AuroraLibraryModel.presentation(
         totalCount = totalCount,
         resultCount = resultCount,
@@ -196,8 +198,8 @@ class AuroraLibraryModelTest {
         isScanning = isScanning,
         isIndexLoading = isIndexLoading,
         selectionMode = selectionMode,
-        deviceAccessGranted = true,
-        hasFolderSelected = false
+        deviceAccessGranted = deviceAccessGranted,
+        hasFolderSelected = hasFolderSelected
     )
 
     @Test
@@ -253,5 +255,26 @@ class AuroraLibraryModelTest {
         assertTrue(active.selectionBarVisible)
         assertFalse(empty.selectionToggleVisible)
         assertFalse(empty.selectionBarVisible)
+    }
+
+    @Test
+    fun `empty state names its action with a typed kind instead of its label`() {
+        val scanning = presentationOf(totalCount = 0, resultCount = 0, isScanning = true)
+        assertEquals(AuroraLibraryEmptyAction.NONE, scanning.emptyActionKind)
+        assertNull(scanning.emptyAction)
+
+        val emptyLibrary = presentationOf(totalCount = 0, resultCount = 0)
+        assertEquals(AuroraLibraryEmptyAction.SCAN_DEVICE, emptyLibrary.emptyActionKind)
+        assertNotNull(emptyLibrary.emptyAction)
+
+        val noPermission = presentationOf(
+            totalCount = 0,
+            resultCount = 0,
+            deviceAccessGranted = false
+        )
+        assertEquals(AuroraLibraryEmptyAction.SCAN_DEVICE, noPermission.emptyActionKind)
+
+        val emptyFolder = presentationOf(totalCount = 0, resultCount = 0, hasFolderSelected = true)
+        assertEquals(AuroraLibraryEmptyAction.CHOOSE_FOLDER, emptyFolder.emptyActionKind)
     }
 }

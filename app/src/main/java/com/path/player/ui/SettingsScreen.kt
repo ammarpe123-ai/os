@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,6 +70,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -267,7 +274,10 @@ internal fun SettingsScreen(
                 )
                 Spacer(Modifier.size(2.dp))
                 Text("رنگ تأکیدی", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.selectableGroup()
+                ) {
                     OsAccent.entries.forEach { accent ->
                         AccentSwatch(
                             accent = accent,
@@ -454,7 +464,7 @@ internal fun SettingsScreen(
                     title = "پیشرفته",
                     subtitle = "ابزارهای آنلاین، تشخیص و گزارش‌های پخش",
                     expanded = disclosure.advancedExpanded,
-                    onToggle = { advancedExpanded = !advancedExpanded }
+                    onToggle = { advancedExpanded = !disclosure.advancedExpanded }
                 )
             }
             item {
@@ -649,7 +659,19 @@ private fun AccentSwatch(
     onClick: () -> Unit
 ) {
     val colors = osColors(isDark = isDark, accent = accent)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(OsSpacing.xs)) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OsSpacing.xs),
+        // The swatch alone is colour-only and carries no name: the whole cell is the target and
+        // is announced as a named radio option with its real selection state.
+        modifier = Modifier
+            .defaultMinSize(minWidth = OsLayoutMetrics.MIN_TOUCH_TARGET_DP.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "رنگ تأکیدی ${accent.label}"
+            }
+            .padding(vertical = OsSpacing.xs)
+    ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -659,8 +681,7 @@ private fun AccentSwatch(
                     width = if (selected) 3.dp else 1.dp,
                     color = if (selected) OsPalette.textPrimary else OsPalette.border,
                     shape = CircleShape
-                )
-                .clickable(onClick = onClick),
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (selected) {
@@ -693,7 +714,12 @@ private fun ExpandableHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onToggle)
+                .clickable(role = Role.Button, onClick = onToggle)
+                .semantics {
+                    // The chevron alone does not tell a screen reader that this row expands.
+                    // Not merged: the inner chevron button stays its own target.
+                    stateDescription = if (expanded) "بازشده" else "بسته"
+                }
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)

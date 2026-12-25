@@ -127,10 +127,14 @@ internal fun MediaIntelligenceScreen(
                     } else null
                 )
                 Os6StatusPill(
-                    text = if (result.canSearchDialogue) {
-                        "${OsNumbers.count(result.searchableTranscriptCount)} ویدیو دارای متن برای جست‌وجوی دیالوگ"
-                    } else {
-                        "هنوز متنی ذخیره نشده؛ فقط نام‌ها جست‌وجو می‌شوند"
+                    text = when {
+                        // The first transcript read is still running, so neither "N videos"
+                        // nor "nothing stored" is known yet. State neither.
+                        loadingTranscripts && !result.canSearchDialogue ->
+                            "در حال خواندن متن‌های ذخیره‌شده…"
+                        result.canSearchDialogue ->
+                            "${OsNumbers.count(result.searchableTranscriptCount)} ویدیو دارای متن برای جست‌وجوی دیالوگ"
+                        else -> "هنوز متنی ذخیره نشده؛ فقط نام‌ها جست‌وجو می‌شوند"
                     },
                     icon = Icons.Outlined.Subtitles,
                     tone = if (result.canSearchDialogue) Os6PillTone.SUCCESS else Os6PillTone.NEUTRAL
@@ -183,15 +187,25 @@ internal fun MediaIntelligenceScreen(
 
         if (result.isEmpty) {
             item {
-                AuroraNotice(
-                    title = "چیزی پیدا نشد",
-                    message = if (result.canSearchDialogue) {
-                        "هیچ نام یا دیالوگی با «${result.query}» هم‌خوان نبود. جست‌وجو واژه‌به‌واژه است و مترادف‌ها را نمی‌فهمد."
-                    } else {
-                        "هیچ نامی با «${result.query}» هم‌خوان نبود. برای جست‌وجوی دیالوگ، اول متن ویدیو را ذخیره کن."
-                    },
-                    tone = AuroraNoticeTone.INFO
-                )
+                // A query typed while the first disk read is still running must not be answered
+                // with "nothing matched": the dialogue side is simply not loaded yet.
+                if (loadingTranscripts) {
+                    AuroraNotice(
+                        title = "در حال خواندن متن‌ها",
+                        message = "متن‌های ذخیره‌شده از حافظهٔ دستگاه خوانده می‌شوند؛ نتیجهٔ دیالوگ کمی بعد کامل می‌شود.",
+                        tone = AuroraNoticeTone.INFO
+                    )
+                } else {
+                    AuroraNotice(
+                        title = "چیزی پیدا نشد",
+                        message = if (result.canSearchDialogue) {
+                            "هیچ نام یا دیالوگی با «${result.query}» هم‌خوان نبود. جست‌وجو واژه‌به‌واژه است و مترادف‌ها را نمی‌فهمد."
+                        } else {
+                            "هیچ نامی با «${result.query}» هم‌خوان نبود. برای جست‌وجوی دیالوگ، اول متن ویدیو را ذخیره کن."
+                        },
+                        tone = AuroraNoticeTone.INFO
+                    )
+                }
             }
             return@LazyColumn
         }

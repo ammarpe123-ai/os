@@ -635,3 +635,30 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   unmounts whenever the controller is released); the ±1 frame buttons are a documented ~33 ms
   approximation; `PlayerScreen` hides the smart-timeline bar in fullscreen although the sheet keeps it.
 - Tests authored, not run: `PlaybackServiceLifecyclePolicyTest`, `ScreenBrightnessPolicyTest`.
+
+## Static audit — UI, AURORA, navigation & accessibility pass (2026-12-25, domain 4)
+
+- Independent six-domain audit, domain 4 only. Base/HEAD `e5e35c9`; no build, lint, test,
+  instrumentation, emulator or device run was executed. Report:
+  `docs/OS6.0-DOMAIN4-UI-AURORA-NAV-A11Y-AUDIT-2026-12-25.md`.
+- Fixed: `ui/OsNavigation.kt` — `OsMoreSheet` is a full-window overlay outside the `Scaffold` and
+  consumed no inset, so its last row sat under the navigation bar on edge-to-edge devices
+  (targetSdk 36). It now uses `navigationBarsPadding()` like `Aurora3Sheet`. Any new full-window
+  overlay must consume its own insets; the `Scaffold` only insets its content.
+- Fixed: `ui/LibraryScreen.kt` + `ui/aurora2/AuroraLibraryModel.kt` — the library empty-state
+  button chose its action by substring-matching the Persian label. Routing now uses
+  `AuroraLibraryEmptyAction`. Never route behaviour on display copy.
+- Fixed: `ui/SettingsScreen.kt` — the accent picker swatch was an unlabelled 40 dp colour circle
+  (no name/role/state); it is now `selectable(role = RadioButton)` with a Persian
+  content description inside a `selectableGroup`, and the «پیشرفته» disclosure row reports
+  `stateDescription` and toggles from the effective state, not the stored flag.
+- Fixed: `ui/MediaIntelligenceScreen.kt` states "reading transcripts" instead of "no transcript"
+  while the first read runs; `AuroraHeroCard` progress track follows the light/dark decision of
+  its text; `ui/studio/AdvancedEnginesScreen.kt` was the last page without `Os6PageHeader`.
+- Still open (risk, device-needed): shell/player keyboard shortcuts are attached to
+  non-focusable containers and there is no `FocusRequester` anywhere, so Space/F/Esc/`/` are
+  likely unreachable without prior focus; D-pad remains player-only; `StudioScreen` parses every
+  transcript on the main thread during composition (needs a load state, not a `LaunchedEffect`
+  swap).
+- Tests authored, not run: `AuroraLibraryModelTest.empty state names its action with a typed kind
+  instead of its label`.

@@ -92,6 +92,7 @@ import com.path.player.ui.components.OsMediaGridCard
 import com.path.player.ui.components.OsMediaListRow
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsSelectionBar
+import com.path.player.ui.aurora2.AuroraLibraryEmptyAction
 import com.path.player.ui.aurora2.AuroraLibraryLayout
 import com.path.player.ui.aurora2.AuroraLibraryModel
 import com.path.player.ui.aurora2.AuroraHomeStat
@@ -239,7 +240,11 @@ internal fun LibraryScreen(
                         message = presentation.emptyMessage,
                         actionLabel = presentation.emptyAction,
                         onAction = {
-                            if (presentation.emptyAction?.contains("پوشه") == true) onChooseFolder() else onScanDevice()
+                            when (presentation.emptyActionKind) {
+                                AuroraLibraryEmptyAction.CHOOSE_FOLDER -> onChooseFolder()
+                                AuroraLibraryEmptyAction.SCAN_DEVICE -> onScanDevice()
+                                AuroraLibraryEmptyAction.NONE -> Unit
+                            }
                         },
                         secondaryLabel = "مدیریت پوشه‌ها",
                         onSecondary = onOpenFolders

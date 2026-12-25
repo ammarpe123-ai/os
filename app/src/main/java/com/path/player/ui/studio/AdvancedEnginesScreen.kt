@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.path.player.core.io.CacheLeaseRegistry
+import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsSpacing
 import com.path.player.feature.player.HdrToneMappingPolicy
@@ -65,6 +66,7 @@ import com.path.player.sync.RemoteCommand
 import com.path.player.sync.RemoteCommandType
 import com.path.player.sync.SyncDiscovery
 import com.path.player.sync.SyncSettingsSnapshot
+import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionCard
 import com.path.player.ui.components.OsStatusPill
 import java.io.File
@@ -102,10 +104,15 @@ internal fun AdvancedEnginesScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
-                OutlinedButton(onClick = onBack) { Text("بازگشت", color = OsPalette.textPrimary) }
-                OsStatusPill("موتورهای پیشرفتهٔ OS 4.1")
-            }
+            Os6PageHeader(
+                eyebrow = OsIdentity.EYEBROW_STUDIO,
+                title = "موتورهای پیشرفتهٔ OS 4.1",
+                subtitle = "تشخیص گوینده، پرسش تصویری، تبدیل ویدیو، همگام‌سازی، افزونه و نگاشت تن — وضعیت واقعی هر یک",
+                onBack = onBack
+            )
+        }
+        item {
+            OsStatusPill("موتورهای پیشرفتهٔ OS 4.1")
         }
         item { Text("ویدیوی کاری", color = OsPalette.textPrimary) }
         itemsIndexed(videos.take(40), key = { index, video -> video.uri.toString() + "#" + index }) { _, video ->

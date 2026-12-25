@@ -22,6 +22,12 @@ internal data class AuroraLibraryChip(
 internal data class AuroraLibraryKindCounts(val movies: Int, val episodes: Int)
 
 /**
+ * What the empty-state button actually does. The screen routes on this value, never on the
+ * Persian label, so changing the copy can never silently change the action.
+ */
+internal enum class AuroraLibraryEmptyAction { NONE, SCAN_DEVICE, CHOOSE_FOLDER }
+
+/**
  * Everything the Library chrome needs to render. The screen supplies real counts; the
  * model decides copy, chip counts, result summary and empty states. No Compose types leak
  * in, so this is unit-tested on the JVM.
@@ -38,6 +44,7 @@ internal data class AuroraLibraryPresentation(
     val emptyTitle: String,
     val emptyMessage: String,
     val emptyAction: String?,
+    val emptyActionKind: AuroraLibraryEmptyAction,
     val kindCounts: AuroraLibraryKindCounts,
     /** The library itself is empty; the "no results for this filter" card must not also show. */
     val emptyStateVisible: Boolean,
@@ -105,22 +112,26 @@ internal object AuroraLibraryModel {
             !deviceAccessGranted -> EmptyCopy(
                 title = "دسترسی به رسانه داده نشده",
                 message = "OS فقط به ویدیوهایی دسترسی دارد که خودت انتخاب می‌کنی. اجازهٔ رسانه بده یا یک پوشه انتخاب کن.",
-                action = "اجازه و اسکن دستگاه"
+                action = "اجازه و اسکن دستگاه",
+                actionKind = AuroraLibraryEmptyAction.SCAN_DEVICE
             )
             hasFolderSelected && totalCount == 0 -> EmptyCopy(
                 title = "پوشهٔ انتخابی ویدیویی ندارد",
                 message = "پوشهٔ دیگری انتخاب کن یا اسکن دستگاه را اجرا کن. فایل‌های پشتیبانی‌شده در پوشه پیدا نشدند.",
-                action = "انتخاب پوشهٔ دیگر"
+                action = "انتخاب پوشهٔ دیگر",
+                actionKind = AuroraLibraryEmptyAction.CHOOSE_FOLDER
             )
             isScanning -> EmptyCopy(
                 title = "در حال آماده‌سازی کتابخانه",
                 message = "ویدیوهای در دسترس جمع‌آوری می‌شوند. این فهرست به‌زودی پر می‌شود.",
-                action = null
+                action = null,
+                actionKind = AuroraLibraryEmptyAction.NONE
             )
             else -> EmptyCopy(
                 title = "کتابخانه خالی است",
                 message = "برای پیدا کردن ویدیوهای گوشی، اسکن رسانه را اجرا کن یا یک پوشه انتخاب کن.",
-                action = "اسکن ویدیوهای دستگاه"
+                action = "اسکن ویدیوهای دستگاه",
+                actionKind = AuroraLibraryEmptyAction.SCAN_DEVICE
             )
         }
         return AuroraLibraryPresentation(
@@ -137,6 +148,7 @@ internal object AuroraLibraryModel {
             emptyTitle = empty.title,
             emptyMessage = empty.message,
             emptyAction = empty.action,
+            emptyActionKind = empty.actionKind,
             kindCounts = kindCounts(entries),
             emptyStateVisible = totalCount == 0 && !isIndexLoading,
             noResultsVisible = totalCount > 0 && resultCount == 0,
@@ -158,5 +170,10 @@ internal object AuroraLibraryModel {
             "برای «$query» چیزی پیدا نشد. املا یا فیلتر را بررسی کن."
         }
 
-    private data class EmptyCopy(val title: String, val message: String, val action: String?)
+    private data class EmptyCopy(
+        val title: String,
+        val message: String,
+        val action: String?,
+        val actionKind: AuroraLibraryEmptyAction
+    )
 }
