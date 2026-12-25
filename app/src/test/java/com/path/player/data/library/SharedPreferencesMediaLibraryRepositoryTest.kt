@@ -84,6 +84,45 @@ class SharedPreferencesMediaLibraryRepositoryTest {
         assertNotNull(preferences.values["entries"])
     }
 
+    @Test
+    fun `duplicate media uris in a stored payload collapse to the newest row`() {
+        val preferences = FakePreferences()
+        preferences.values["entries"] = """
+            [{"uri":"content://video/dup","displayName":"Old","positionMs":10,"durationMs":20,
+              "lastPlayedAt":100},
+             {"uri":"content://video/other","displayName":"Other","positionMs":1,"durationMs":2,
+              "lastPlayedAt":300},
+             {"uri":"content://video/dup","displayName":"New","positionMs":50,"durationMs":60,
+              "lastPlayedAt":200}]
+        """.trimIndent()
+        val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
+
+        val entries = repository.all()
+
+        // One row per URI: the history list is keyed by URI everywhere it is rendered.
+        assertEquals(listOf("content://video/other", "content://video/dup"), entries.map { it.uri })
+        assertEquals("New", entries.last().displayName)
+        assertEquals(50L, entries.last().lastPositionMs)
+    }
+
+    @Test
+    fun `replaceAll stores one row per media uri`() {
+        val preferences = FakePreferences()
+        val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
+
+        repository.replaceAll(
+            listOf(
+                MediaLibraryEntry("content://video/dup", "Older", 1L, 2L, 100L),
+                MediaLibraryEntry("content://video/dup", "Newer", 3L, 4L, 200L)
+            )
+        )
+
+        val restored = repository.all()
+        assertEquals(1, restored.size)
+        assertEquals("Newer", restored.single().displayName)
+        assertEquals(200L, restored.single().lastPlayedAt)
+    }
+
     private class FakeContext(
         private val preferences: SharedPreferences
     ) : ContextWrapper(null) {

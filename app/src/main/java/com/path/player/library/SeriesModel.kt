@@ -39,7 +39,8 @@ object SeriesModel {
     private val separators = Regex("""[._]+""")
     private val spaces = Regex("""\s+""")
     private val seasonFolderPattern = Regex("""(?i)^(?:season|s)[ ._\-]*(\d{1,2})$""")
-    private val persianSeasonFolderPattern = Regex("""^فصل[ ]*(\d{1,2}|[۰-۹]{1,2})$""")
+    // Matched against a digit-folded segment, so ASCII digits cover every supported numeral set.
+    private val persianSeasonFolderPattern = Regex("""^فصل[ ]*(\d{1,2})$""")
     private val episodeMarkerPattern = Regex(
         """(?:^|[ ._\-])(?:E|EP|Episode)[ ._\-]?(\d{1,3})(?:$|[ ._\-])""",
         RegexOption.IGNORE_CASE
@@ -115,11 +116,11 @@ object SeriesModel {
     }
 
     private fun folderSeason(segment: String): Int? {
-        val trimmed = segment.trim()
-        seasonFolderPattern.matchEntire(trimmed)?.let { return it.groupValues[1].toIntOrNull() }
-        persianSeasonFolderPattern.matchEntire(trimmed)?.let {
-            return foldDigits(it.groupValues[1]).toIntOrNull()
-        }
+        // Folder segments are folded exactly like file names, so `فصل ٢` (Arabic-Indic) and
+        // `Season ۲` (Persian) resolve the same way their ASCII equivalents do.
+        val trimmed = foldDigits(segment.trim())
+        seasonFolderPattern.matchEntire(trimmed)?.let { return it.toIntOrNull() }
+        persianSeasonFolderPattern.matchEntire(trimmed)?.let { return it.groupValues[1].toIntOrNull() }
         return null
     }
 

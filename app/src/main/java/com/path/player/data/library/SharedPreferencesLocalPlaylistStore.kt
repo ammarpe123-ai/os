@@ -12,13 +12,12 @@ import java.util.UUID
 class SharedPreferencesLocalPlaylistStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    @Synchronized
-    fun all(): List<LocalPlaylist> {
+    fun all(): List<LocalPlaylist> = synchronized(LOCK) {
         val schemaVersion = preferences.getInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
         require(schemaVersion in 0..SCHEMA_VERSION) { "نسخهٔ فهرست پخش با این نسخهٔ برنامه سازگار نیست." }
         val raw = preferences.getString(KEY_PLAYLISTS, EMPTY_ARRAY) ?: EMPTY_ARRAY
         require(raw.length <= MAX_SERIALIZED_CHARACTERS) { "حجم اطلاعات فهرست پخش از حد مجاز بیشتر است." }
-        return runCatching {
+        runCatching {
             val array = JSONArray(raw)
             require(array.length() <= LocalPlaylistPolicy.MAX_PLAYLISTS)
             var containedVault = false
@@ -52,24 +51,21 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         }
     }
 
-    @Synchronized
-    fun create(name: String): LocalPlaylist {
+    fun create(name: String): LocalPlaylist = synchronized(LOCK) {
         val current = all()
         val playlist = LocalPlaylistPolicy.create(current, UUID.randomUUID().toString(), name, now())
         persist(current + playlist)
-        return playlist
+        playlist
     }
 
-    @Synchronized
-    fun rename(id: String, name: String): LocalPlaylist {
+    fun rename(id: String, name: String): LocalPlaylist = synchronized(LOCK) {
         val current = all()
         val updated = LocalPlaylistPolicy.rename(current, id, name, now())
         persist(updated)
-        return updated.first { it.id == id }
+        updated.first { it.id == id }
     }
 
-    @Synchronized
-    fun replaceAll(playlists: List<LocalPlaylist>) {
+    fun replaceAll(playlists: List<LocalPlaylist>) = synchronized(LOCK) {
         require(playlists.size <= LocalPlaylistPolicy.MAX_PLAYLISTS)
         require(playlists.map { it.id }.distinct().size == playlists.size)
         require(playlists.map { it.name.lowercase(java.util.Locale.ROOT) }.distinct().size == playlists.size)
@@ -77,22 +73,22 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
         persist(playlists, durable = true)
     }
 
-    @Synchronized
-    fun delete(id: String): Boolean {
+    fun delete(id: String): Boolean = synchronized(LOCK) {
         val current = all()
         val updated = current.filterNot { it.id == id }
-        if (updated.size == current.size) return false
-        persist(updated)
-        return true
+        if (updated.size == current.size) {
+            false
+        } else {
+            persist(updated)
+            true
+        }
     }
 
-    @Synchronized
-    fun addVideo(id: String, uri: String): LocalPlaylist = update(id) {
-        LocalPlaylistPolicy.addVideo(it, uri, now())
+    fun addVideo(id: String, uri: String): LocalPlaylist = synchronized(LOCK) {
+        update(id) { LocalPlaylistPolicy.addVideo(it, uri, now()) }
     }
 
-    @Synchronized
-    fun addVideos(id: String, uris: List<String>): LocalPlaylist {
+    fun addVideos(id: String, uris: List<String>): LocalPlaylist = synchronized(LOCK) {
         val current = all()
         val target = current.firstOrNull { it.id == id }
             ?: throw IllegalArgumentException("فهرست پخش پیدا نشد.")
@@ -101,17 +97,15 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
             LocalPlaylistPolicy.addVideo(playlist, uri, timestamp)
         }
         persist(current.map { if (it.id == id) updated else it })
-        return updated
+        updated
     }
 
-    @Synchronized
-    fun removeVideo(id: String, uri: String): LocalPlaylist = update(id) {
-        LocalPlaylistPolicy.removeVideo(it, uri, now())
+    fun removeVideo(id: String, uri: String): LocalPlaylist = synchronized(LOCK) {
+        update(id) { LocalPlaylistPolicy.removeVideo(it, uri, now()) }
     }
 
-    @Synchronized
-    fun moveVideo(id: String, fromIndex: Int, toIndex: Int): LocalPlaylist = update(id) {
-        LocalPlaylistPolicy.moveVideo(it, fromIndex, toIndex, now())
+    fun moveVideo(id: String, fromIndex: Int, toIndex: Int): LocalPlaylist = synchronized(LOCK) {
+        update(id) { LocalPlaylistPolicy.moveVideo(it, fromIndex, toIndex, now()) }
     }
 
     private fun update(id: String, transform: (LocalPlaylist) -> LocalPlaylist): LocalPlaylist {
@@ -155,6 +149,13 @@ class SharedPreferencesLocalPlaylistStore(context: Context) {
     private fun now(): Long = System.currentTimeMillis().coerceAtLeast(0L)
 
     private companion object {
+        /**
+         * Serializes read-modify-write across every instance in the process. The restore path in
+         * BackupScreen owns its own store instance, so an instance-level monitor let a concurrent
+         * edit overwrite a restored playlist list.
+         */
+        val LOCK = Any()
+
         const val PREFERENCES_NAME = "os_local_playlists"
         const val KEY_PLAYLISTS = "playlists"
         const val KEY_SCHEMA_VERSION = "schema_version"

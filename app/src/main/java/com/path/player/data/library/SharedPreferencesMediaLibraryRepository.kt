@@ -28,8 +28,7 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
     var corruptionDetected: Boolean = false
         private set
 
-    @Synchronized
-    override fun all(): List<MediaLibraryEntry> {
+    override fun all(): List<MediaLibraryEntry> = synchronized(LOCK) {
         val raw = preferences.getString(KEY_ENTRIES, EMPTY_ARRAY) ?: EMPTY_ARRAY
         var malformed = false
         var vaultRowsRemoved = false
@@ -54,18 +53,26 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
                     lastPlayedAt = item.optLong(FIELD_PLAYED_AT, 0L).coerceAtLeast(0L)
                 )
             }.sortedByDescending(MediaLibraryEntry::lastPlayedAt)
+                // History is a per-media list: one row per URI. A legacy or restored payload that
+                // repeats a URI would otherwise double-count in the UI and break every LazyColumn
+                // keyed by URI.
+                .distinctBy(MediaLibraryEntry::uri)
         }.getOrNull()
-        if (parsed == null) {
-            corruptionDetected = true
-            quarantine(raw)
-            return emptyList()
+        when {
+            parsed == null -> {
+                corruptionDetected = true
+                quarantine(raw)
+                emptyList()
+            }
+            else -> {
+                // A single malformed row must not let the next upsert erase the original payload.
+                corruptionDetected = malformed
+                if (malformed) quarantine(raw)
+                // Remove legacy vault rows immediately; they must not remain readable in plain text.
+                if (vaultRowsRemoved) persist(parsed)
+                parsed
+            }
         }
-        // A single malformed row must not let the next upsert erase the original payload.
-        corruptionDetected = malformed
-        if (malformed) quarantine(raw)
-        // Remove legacy vault rows immediately; they must not remain readable in plain text.
-        if (vaultRowsRemoved) persist(parsed)
-        return parsed
     }
 
     /** Raw payload kept aside after a parse failure; null when history parsed cleanly. */
@@ -97,21 +104,18 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
         raw.replace(VAULT_URI_PATTERN, "[redacted]")
     }
 
-    @Synchronized
-    override fun upsert(entry: MediaLibraryEntry) {
-        if (MediaIdentity.isVault(entry.uri)) return
+    override fun upsert(entry: MediaLibraryEntry) = synchronized(LOCK) {
+        if (MediaIdentity.isVault(entry.uri)) return@synchronized
         val entries = all().filterNot { it.uri == entry.uri }.toMutableList()
         entries.add(entry.copy(lastPlayedAt = System.currentTimeMillis()))
         persist(entries.sortedByDescending(MediaLibraryEntry::lastPlayedAt).take(MAX_ENTRIES))
     }
 
-    @Synchronized
-    override fun remove(uri: String) {
+    override fun remove(uri: String) = synchronized(LOCK) {
         persist(all().filterNot { it.uri == uri })
     }
 
-    @Synchronized
-    override fun clear() {
+    override fun clear() = synchronized(LOCK) {
         // The quarantine belongs to this history store. Leaving it behind would resurrect
         // "recoverable" history after the user explicitly asked to delete everything.
         preferences.edit()
@@ -121,12 +125,14 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
             .apply()
     }
 
-    @Synchronized
-    override fun replaceAll(entries: List<MediaLibraryEntry>) {
+    override fun replaceAll(entries: List<MediaLibraryEntry>) = synchronized(LOCK) {
         // A restore is reported as successful only after the whole list is durable; the
         // caller can then roll back if this throws.
         val normalized = entries.filterNot { MediaIdentity.isVault(it.uri) }
             .sortedByDescending(MediaLibraryEntry::lastPlayedAt)
+            // A restore must not introduce a second row for a media URI; keep the newest one so
+            // the persisted list stays a map keyed by URI, exactly like [upsert] keeps it.
+            .distinctBy(MediaLibraryEntry::uri)
         require(normalized.size <= MAX_ENTRIES) {
             "تاریخچهٔ بازیابی‌شده از حد مجاز بیشتر است و ذخیره نشد."
         }
@@ -154,6 +160,13 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
     }
 
     private companion object {
+        /**
+         * Serializes every read-modify-write across all instances in the process. The class is
+         * instantiated by the composition root, the backup screen and the restore journal, and an
+         * instance-level monitor let a concurrent upsert overwrite a restored list with a stale copy.
+         */
+        val LOCK = Any()
+
         val VAULT_URI_PATTERN = Regex("(?i)osvault://[^\\s\"',}\\]]+")
         const val PREFERENCES_NAME = "os_media_library"
         const val KEY_ENTRIES = "entries"

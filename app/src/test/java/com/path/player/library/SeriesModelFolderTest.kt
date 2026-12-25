@@ -46,6 +46,23 @@ class SeriesModelFolderTest {
     }
 
     @Test
+    fun `arabic indic digits in a season folder are folded like file names`() {
+        // `فصل ٢` uses Arabic-Indic digits; folder segments are folded exactly like file names.
+        assertEquals(
+            SeriesDetection("سریال", 2, 3),
+            SeriesModel.detect("Ep 3.mkv", "سریال/فصل ٢")
+        )
+        assertEquals(
+            SeriesDetection("Anime", 2, 5),
+            SeriesModel.detect("E05.mkv", "Anime/Season ٢")
+        )
+        assertEquals(
+            SeriesDetection("Anime", 2, 5),
+            SeriesModel.detect("E05.mkv", "Anime/S٢")
+        )
+    }
+
+    @Test
     fun `filename detection wins over the folder`() {
         assertEquals(
             SeriesDetection("Dark", 1, 1),

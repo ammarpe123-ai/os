@@ -197,6 +197,22 @@ class MediaIntelligenceIndexTest {
     }
 
     @Test
+    fun `a vault transcript is dropped even when its map key is not vault scoped`() {
+        val videos = listOf(video("content://ok", "فیلم"))
+        val transcripts = mapOf(
+            // A malformed/legacy key must not surface vault dialogue in the plain search index.
+            "content://key-only" to transcript("osvault://secret", 0L to "راز خصوصی"),
+            "content://ok" to transcript("content://ok", 0L to "راز عمومی")
+        )
+
+        val built = index(videos, transcripts)
+        val result = built.query("راز")
+
+        assertEquals(listOf("content://ok"), result.dialogueHits.map { it.mediaUri })
+        assertEquals(1, built.transcriptCount)
+    }
+
+    @Test
     fun `watched flag ignores uri scheme casing`() {
         val videos = listOf(video("content://a", "دریا"))
 

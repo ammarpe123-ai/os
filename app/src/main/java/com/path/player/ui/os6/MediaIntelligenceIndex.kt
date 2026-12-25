@@ -173,7 +173,11 @@ class MediaIntelligenceIndex private constructor(
             // transcripts, key by normalized media URI (a later duplicate wins).
             val searchable = LinkedHashMap<String, VideoTranscript>()
             transcripts.forEach { (key, transcript) ->
-                if (MediaIdentity.isVault(key)) return@forEach
+                // Both sides are checked: a malformed map key must not smuggle a vault transcript
+                // in, and neither may a transcript whose stored media URI is vault-scoped.
+                if (MediaIdentity.isVault(key) || MediaIdentity.isVault(transcript.mediaUri)) {
+                    return@forEach
+                }
                 if (!transcript.isUsable) return@forEach
                 searchable[MediaIdentity.normalize(transcript.mediaUri)] = transcript
             }

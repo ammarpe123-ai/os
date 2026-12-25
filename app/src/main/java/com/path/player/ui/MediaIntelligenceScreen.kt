@@ -220,7 +220,12 @@ internal fun MediaIntelligenceScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            items(result.dialogueHits, key = { "cue-${it.mediaUri}-${it.startMs}-${it.endMs}" }) { hit ->
+            // Cue identity, not the timing pair: two cues of one transcript may share identical
+            // start/end times after an import or merge, and a duplicated LazyColumn key crashes.
+            items(
+                result.dialogueHits,
+                key = { "cue-${it.cueId ?: "${it.mediaUri}-${it.startMs}-${it.endMs}"}" }
+            ) { hit ->
                 DialogueHitRow(
                     hit = hit,
                     onSeek = { onPlayAt(hit.mediaUri, hit.startMs) }

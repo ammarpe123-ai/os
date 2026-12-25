@@ -408,7 +408,17 @@ internal fun LibraryScreen(
                             onClose = { selectionMode = false; selectedUris = emptySet() }
                         ) {
                             IconButton(onClick = {
-                                selectedUris = filtered.take(visibleCount).map { it.video.uri }.toSet()
+                                // Select exactly what this view renders. In series mode the rows are
+                                // grouped seasons, so the flat page slice would also select videos
+                                // the user cannot see.
+                                selectedUris = if (filter == LibraryFilter.SERIES) {
+                                    seriesGroups.take(visibleCount)
+                                        .flatMap { group -> group.episodes }
+                                        .map { it.video.uri }
+                                        .toSet()
+                                } else {
+                                    filtered.take(visibleCount).map { it.video.uri }.toSet()
+                                }
                             }) {
                                 Icon(Icons.Outlined.SelectAll, contentDescription = "انتخاب همهٔ نتایج", tint = OsPalette.textPrimary)
                             }
