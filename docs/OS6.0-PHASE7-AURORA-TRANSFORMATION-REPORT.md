@@ -619,3 +619,91 @@ compile.
   exists for slices 3–8.
 - OS 6.0: **incomplete**. The four deferred gates, device QA and the six-round independent audit
   remain, and were not started in this pass.
+
+---
+
+## 23. Defect remediation after an independent static review (2026-12-25)
+
+Scope: **all** Phase 7 AURORA changes reachable from the branch head — the slice-1 artefacts already
+present at the audit base (`ce3dcd0`) plus every commit in `04148bea38e911007c8ae4dbc2218f15675fa798..824c37df1f8c40f8ec70872a7e11ce0411ff2d65`.
+Fix commit: `b716ea5eaebee3fd37f2ec6c4284a1c1df276440`.
+
+**Verification status of this section: static source review only. No tests, Gradle task, compile,
+lint, instrumentation, emulator, device QA, benchmark or workflow was run.** These fixes are not a
+compile result and Phase 7 is still **not verified**.
+
+### 23.1 Preflight
+
+| Check | Result |
+| --- | --- |
+| Repository root | `/workspace/project/os` |
+| Origin | `https://github.com/ammarpe123-ai/os.git` |
+| Branch | `development/os-6.0-media-intelligence-20261223` |
+| Working tree (incl. untracked) | clean before the pass |
+| Local HEAD before the pass | `824c37df1f8c40f8ec70872a7e11ce0411ff2d65` |
+| Remote HEAD before the pass (`git ls-remote`) | `824c37df1f8c40f8ec70872a7e11ce0411ff2d65` |
+| Ahead / behind | `0 / 0` |
+| Audit base `04148bea…` | ancestor of HEAD (verified after `git fetch --deepen=200`; the clone is shallow) |
+
+### 23.2 Defects found and fixed
+
+| ID | File:line (before fix) | Severity | Root cause | Fix |
+| --- | --- | --- | --- | --- |
+| C1 | `ui/PlayerScreen.kt:192` and `:267` | compile blocker | Two same-scope locals named `chrome`: `osPlayerChrome()` (colours) and `AuroraPlayerChromeModel.overlay(...)` (visibility). Kotlin rejects a local redeclaration, and `AuroraPlayerOverlay` has no colour fields, so the colour reads would also have broken. | The overlay local is `overlay`; its five call sites (`showTopBar`, `showTransport`, `showTools`, `showInfo`, `showTimeline`) follow it. `chrome` stays `osPlayerChrome()` for `backdrop`/`content`/`scrimTop`/`scrimBottom`/`pillContainer`/`accentOnMedia`, so PiP and the overlays keep identical semantics. |
+| C2 | `ui/components/Aurora3Menu.kt:115` | compile blocker | `modifier.osFocusRing(...)` used without `import com.path.player.designsystem.osFocusRing`. | Import added. |
+| C3 | `ui/OsAppShell.kt:30` | compile blocker | Imported `androidx.compose.ui.input.key.nativeKeyEvent`. `KeyEvent` is a value class with `nativeKeyEvent` as a **member** property (`public value class KeyEvent(public val nativeKeyEvent: NativeKeyEvent)`), not a top-level declaration, so the import is an unresolved reference. `PlayerScreen` reads the same member without an import. | Import removed; the handler's `event.nativeKeyEvent.repeatCount` still resolves as member access. |
+| H1 | `test/.../designsystem/OsKeyboardShortcutTest.kt:109` | test defect | Asserted `hints(...).contains("Esc")` (exact element), but the hint string is `"Esc بستن"`, so the test could never pass. | Asserts the real hint (`startsWith("Esc ")` and contains `"بستن"`) **and** that no `Esc` hint is advertised on an idle browsing screen — a stronger check than the original. |
+| M1 | `designsystem/AuroraSurfaces.kt:302` (`OsContentFrame`) | layout regression | Phase 7 added `.fillMaxWidth()` **before** `.widthIn(max = maxWidth)`. `fillMaxWidth` fixes the width to the incoming max, so `widthIn` is clamped back to it and the 1240 dp cap never applied: on expanded windows content stretched full-bleed, which is the opposite of the documented behaviour. | Reordered to `.fillMaxHeight().widthIn(max = maxWidth).fillMaxWidth()`: the cap constrains first, the fill then expands to the cap, and `TopCenter` centres it. |
+| N1 | `ui/OsNavigation.kt:27` | hygiene (warning) | The icon-vocabulary migration left `Icons.Outlined.Home` imported with no remaining reference. | Import removed. |
+
+### 23.3 Files changed by the fix commit
+
+- `app/src/main/java/com/path/player/ui/PlayerScreen.kt`
+- `app/src/main/java/com/path/player/ui/components/Aurora3Menu.kt`
+- `app/src/main/java/com/path/player/ui/OsAppShell.kt`
+- `app/src/main/java/com/path/player/designsystem/AuroraSurfaces.kt`
+- `app/src/main/java/com/path/player/ui/OsNavigation.kt`
+- `app/src/test/java/com/path/player/designsystem/OsKeyboardShortcutTest.kt`
+
+No version, package, schema, permission, dependency, signing or release-setting change. No engine
+or capability change; `os4-capability-matrix.json` is untouched.
+
+### 23.4 What the review covered (static only)
+
+Read every changed file and its callers/declarations, not just the three reported findings:
+
+- **Imports/symbols.** Every newly added import was checked against the declaration it names (this
+  is what found C3); every removed import was checked for remaining references in the body
+  (including re-imports); every `OsX.member` reference was resolved against its declaration;
+  duplicate top-level declarations and duplicate imports were checked.
+- **Local scope.** A duplicate-local scan over every changed file; `PlayerScreen` was the only real
+  collision (the other hits are distinct lambda scopes).
+- **Removed wrappers.** No import or call of `OsTopBar`, `OsScreenHeader`, `OsAuroraToolbar`,
+  `AuroraPageHeader`, `StudioSubHeader`, `OsMessageCard`, `OsConfirmDialog`, `OsBottomSheet` remains
+  in `app/src` (main, test or androidTest); the only mention is prose in `Os6Components.kt`.
+- **Signatures.** Call sites of every Phase 7 signature change (`OsContentFrame`, `OsProgressBar`,
+  `StudioEmpty`, `OsInlineState`, `Os6PageHeader`, `itemsIndexed` keys) were checked for argument
+  compatibility; `Os6PageHeader` has no `trailing` parameter and no call site passes one.
+- **Keyboard/D-pad.** `Key.Slash`/`Key.Escape`/`Key.Direction*`/`Key.Media*`/`Key.NumPadEnter` map to
+  the policy enums as documented; the player consumes in the preview phase and the shell in the
+  bubble phase; the player's `keyModifier` is applied on mutually exclusive branches only.
+- **Semantics/RTL/theme.** `progressBarRangeInfo`/`setProgress` are top-level semantics extensions
+  and are imported where used; auto-mirrored glyphs remain auto-mirrored; `Os6StatusPill` OVERLAY
+  still resolves to the same 0x66000000 / light-content pair through `OsPlayerChrome`.
+
+### 23.5 Residual risks and unverified behaviour (not fixed here)
+
+1. **Shell key reachability.** Compose delivers key events along the focus path; the shell attaches
+   `onKeyEvent` to a `Box` that is not itself focusable. With a hardware keyboard and **no focused
+   node** the `/`/`Esc` shell handler may not receive the event. Changing this (a focus target or a
+   `focusRequester`) alters focus traversal, so it was left alone pending device/TV QA.
+2. **`OsContentFrame` cap.** The reorder is reasoned from Compose constraint semantics
+   (`fillMaxWidth` fixes the width before `widthIn` can cap it); the visual result on a tablet is
+   unmeasured.
+3. **Unused public helpers.** `Modifier.osIconAction` and `Modifier.osActionSemantics` have no call
+   sites yet. They are documented API, not defects, but they are unexercised.
+4. **Everything Phase 7 already deferred** still stands: no app-wide D-pad focus graph, no
+   performance measurement, no per-screen visual audit, no device QA.
+5. **No compile exists for this branch.** C1–C3 are *believed* to be the compile blockers visible to
+   static review; a compiler may still report something this review could not see (unresolved icon
+   names, overload mismatches, deprecation-as-error settings).
