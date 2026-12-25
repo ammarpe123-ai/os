@@ -616,3 +616,22 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   without explicit authorisation and TV QA.
 - Performance: `docs/OS6.0-PERFORMANCE-PROTOCOL.md` defines how to measure. Nothing has been
   measured; never write frame times that did not come from that protocol on a real device.
+
+## Static audit — playback/audio/controls/format pass (2026-12-25)
+
+- Independent six-domain audit, domain 1 only. Base `b716ea5`, HEAD moved forward by one docs
+  commit (`8e4c89f`); no build, lint, test, instrumentation, emulator or device run was executed.
+- Fixed: `feature/player/PlaybackServiceLifecyclePolicy.kt` — `OsPlaybackService.onTaskRemoved` used
+  `isPlaying`, which is false while buffering, so a task swipe during buffering destroyed the media
+  service and stopped playback the user asked for. The service now stops only when there is no
+  playing intent (`playWhenReady`, non-empty queue, not ENDED).
+- Fixed: `feature/player/ScreenBrightnessPolicy.kt` — the vertical brightness gesture started from a
+  hard-coded 0.5 when the window had no brightness override, so the first swipe jumped the display.
+  It now starts from `Settings.System.SCREEN_BRIGHTNESS` (0..255) and keeps 0.5 only when that
+  setting is unreadable. The volume gesture already read the real stream volume.
+- Reviewed and intentionally not changed: `MediaSession` has no `setSessionActivity`, so the media
+  notification may not open the app (needs device QA); `OsGesturePlayerView.targetPlayer` is frozen
+  at construction while `PlayerView.player` is updated (unreachable today because the player screen
+  unmounts whenever the controller is released); the ±1 frame buttons are a documented ~33 ms
+  approximation; `PlayerScreen` hides the smart-timeline bar in fullscreen although the sheet keeps it.
+- Tests authored, not run: `PlaybackServiceLifecyclePolicyTest`, `ScreenBrightnessPolicyTest`.

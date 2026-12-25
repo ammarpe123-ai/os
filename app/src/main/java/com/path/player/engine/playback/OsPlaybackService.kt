@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.path.player.feature.player.PlaybackServiceLifecyclePolicy
 import com.path.player.feature.player.SleepTimerScheduler
 import com.path.player.security.lock.AppLockStore
 
@@ -126,7 +127,14 @@ class OsPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = playbackEngine?.player
-        if (player == null || !player.isPlaying) {
+        // `isPlaying` is false while buffering, so a task swipe during buffering must not
+        // tear down playback the user asked for.
+        val keepAlive = player != null && PlaybackServiceLifecyclePolicy.shouldKeepServiceAlive(
+            playWhenReady = player.playWhenReady,
+            mediaItemCount = player.mediaItemCount,
+            playbackState = player.playbackState
+        )
+        if (!keepAlive) {
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)

@@ -5,12 +5,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioManager
+import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import com.path.player.feature.player.HorizontalSeekTracker
+import com.path.player.feature.player.ScreenBrightnessPolicy
 import com.path.player.feature.player.SeekGesturePolicy
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -134,13 +136,22 @@ internal class OsGesturePlayerView(
         val attributes = window.attributes
         if (originalScreenBrightness == null) originalScreenBrightness = attributes.screenBrightness
         val current = if (brightnessLevel.isNaN()) {
-            attributes.screenBrightness.takeIf { it >= 0f } ?: 0.5f
+            // The window only carries an override when this app set one; otherwise the screen
+            // follows the system setting, which must be the base of the first swipe.
+            ScreenBrightnessPolicy.startLevel(
+                windowOverride = attributes.screenBrightness,
+                systemBrightness = systemBrightnessSetting()
+            )
         } else brightnessLevel
         brightnessLevel = (current + distanceY / height.coerceAtLeast(1) * 1.5f).coerceIn(0.01f, 1f)
         attributes.screenBrightness = brightnessLevel
         window.attributes = attributes
         onSeekGesture("روشنایی ${(brightnessLevel * 100).roundToInt()}٪")
     }
+
+    private fun systemBrightnessSetting(): Int = runCatching {
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+    }.getOrDefault(-1)
 
     private fun adjustVolume(distanceY: Float) {
         val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
