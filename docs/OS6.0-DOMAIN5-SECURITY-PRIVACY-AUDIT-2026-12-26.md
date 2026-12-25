@@ -420,3 +420,18 @@ lock, backup and sync paths remain unverified on a device.
 
 No manifest, permission, dependency, schema, version, signing, release, workflow, tag, PR, merge or
 branch change was made.
+
+## 12. Commit and push status
+
+| Item | Value |
+| --- | --- |
+| Branch | `development/os-6.0-media-intelligence-20261223` (the only branch written or pushed) |
+| Base (preflight) | `0568f5ebc275efbfd79a11283a453727a8a5e037` |
+| Audit commit | `dedfb76825d33d163ec51894c69af234fa8c1dda` — `fix(security): domain 5 audit repairs (vault-lock status truthfulness)`; contains the code fix, the authored test and this report |
+| Push | `git push origin HEAD:development/os-6.0-media-intelligence-20261223` → `0568f5e..dedfb76  HEAD -> development/os-6.0-media-intelligence-20261223` (fast-forward, no force) |
+| Local vs remote HEAD | `git rev-parse HEAD` = `git ls-remote origin refs/heads/…` = `dedfb76825d33d163ec51894c69af234fa8c1dda`; `git rev-list --left-right --count HEAD...FETCH_HEAD` → `0  0` |
+| Worktree after the push | clean, no untracked files (`git status --porcelain=v1 -uall` empty) |
+| Follow-up | a second, documentation-only commit records this table (§12 was written after the audit commit, so its own SHA is intentionally not embedded; read it from `git log`). Branch equality was re-verified the same way after it. |
+
+Everything above was verified with `git` plumbing only — no build, test, lint, emulator or device
+command was used to produce this status.
