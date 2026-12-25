@@ -35,7 +35,11 @@ object SubtitleRepairRevisions {
         if (document.cues != sourceCues) return null
         val text = when (format) {
             SubtitleFormat.SRT -> SrtWriter.write(repairedCues)
-            SubtitleFormat.WEBVTT -> WebVttWriter.write(repairedCues, document.headerBlocks)
+            SubtitleFormat.WEBVTT -> WebVttWriter.write(
+                repairedCues,
+                document.headerBlocks,
+                document.headerLines
+            )
         }
         store.saveBytes(
             mediaUri = mediaUri,

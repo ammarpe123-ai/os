@@ -330,7 +330,11 @@ fun OsSubtitleTranslationPanel(
                                     val outputText = if (bilingual) {
                                         when (format) {
                                             SubtitleFormat.SRT -> SrtWriter.write(cues)
-                                            SubtitleFormat.WEBVTT -> WebVttWriter.write(cues, emptyList())
+                                            SubtitleFormat.WEBVTT -> WebVttWriter.write(
+                                                cues,
+                                                outcome.headerBlocks,
+                                                outcome.headerLines
+                                            )
                                         }
                                     } else {
                                         outcome.text

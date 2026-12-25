@@ -32,7 +32,11 @@ data class SubtitleTranslationOutcome(
     /** Delivered cues (translated, or source text for rejected cues), timing unchanged. */
     val translatedCues: List<SubtitleCue> = emptyList(),
     /** Every rejected cue, in document order, with its untouched source line. */
-    val rejectedCues: List<RejectedTranslationCue> = emptyList()
+    val rejectedCues: List<RejectedTranslationCue> = emptyList(),
+    /** WebVTT STYLE/REGION/NOTE blocks of the source document, kept for a bilingual rewrite. */
+    val headerBlocks: List<String> = emptyList(),
+    /** WebVTT signature metadata lines (`Kind:`, `Language:`), kept for a bilingual rewrite. */
+    val headerLines: List<String> = emptyList()
 )
 
 /**
@@ -106,7 +110,8 @@ class SubtitleTranslationPipeline(
             SubtitleFormat.SRT -> SrtWriter.write(translatedDocument.cues)
             SubtitleFormat.WEBVTT -> WebVttWriter.write(
                 translatedDocument.cues,
-                translatedDocument.headerBlocks
+                translatedDocument.headerBlocks,
+                translatedDocument.headerLines
             )
         }
         return SubtitleTranslationOutcome(
@@ -114,7 +119,9 @@ class SubtitleTranslationPipeline(
             untranslatedCues = untranslated,
             sourceCues = document.cues,
             translatedCues = translatedDocument.cues,
-            rejectedCues = rejectedCues
+            rejectedCues = rejectedCues,
+            headerBlocks = translatedDocument.headerBlocks,
+            headerLines = translatedDocument.headerLines
         )
     }
 }

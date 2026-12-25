@@ -8,7 +8,13 @@ data class SubtitleDocument(
     val sourceFormat: SubtitleFormat,
     val headerBlocks: List<String> = emptyList(),
     /** Blocks that were not valid cues; they are reported instead of disappearing silently. */
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    /**
+     * Metadata lines of the WebVTT signature block (`Kind:`, `Language:`, ...). They are only
+     * valid directly under `WEBVTT`, so they are kept apart from [headerBlocks] and re-emitted
+     * there instead of being lost on every rewrite.
+     */
+    val headerLines: List<String> = emptyList()
 )
 enum class SubtitleFormat { SRT, WEBVTT }
 
@@ -18,6 +24,7 @@ internal object SubtitleDocumentLimits {
     const val MAX_CUES = 50_000
     const val MAX_CUE_TEXT_CHARACTERS = 16 * 1024
     const val MAX_LINE_CHARACTERS = 4 * 1024
+    const val MAX_HEADER_LINES = 16
 }
 
 object SubtitleDocumentParser {
@@ -81,7 +88,25 @@ object SubtitleDocumentParser {
                 block.startsWith("STYLE") || block.startsWith("REGION") || block.startsWith("NOTE")
             }
         } else emptyList()
-        return SubtitleDocument(orderedCues, format, headerBlocks, warnings)
+        val headerLines = if (format == SubtitleFormat.WEBVTT) {
+            webVttHeaderLines(blocks)
+        } else emptyList()
+        return SubtitleDocument(orderedCues, format, headerBlocks, warnings, headerLines)
+    }
+
+    /**
+     * The `WEBVTT` signature block may carry metadata lines (`Kind:`, `Language:`). They belong
+     * directly under the signature, so they are captured separately from the STYLE/REGION/NOTE
+     * blocks; a line containing `-->` is dropped because it would be read as a cue on re-parse.
+     */
+    private fun webVttHeaderLines(blocks: List<String>): List<String> {
+        val first = blocks.firstOrNull()?.trim() ?: return emptyList()
+        if (!first.startsWith("WEBVTT")) return emptyList()
+        return first.lines()
+            .drop(1)
+            .map { it.trimEnd() }
+            .filter { it.isNotBlank() && !it.contains("-->") }
+            .take(SubtitleDocumentLimits.MAX_HEADER_LINES)
     }
 
     private fun parseTimestamp(value: String): Long? {
@@ -169,11 +194,21 @@ private fun validateSubtitleCuesForExport(cues: List<SubtitleCue>) {
 }
 
 object WebVttWriter {
-    fun write(cues: List<SubtitleCue>, headerBlocks: List<String> = emptyList()): String {
+    fun write(
+        cues: List<SubtitleCue>,
+        headerBlocks: List<String> = emptyList(),
+        headerLines: List<String> = emptyList()
+    ): String {
         val safeCues = exportableCues(cues)
         validateSubtitleCuesForExport(safeCues)
+        val safeHeaderLines = headerLines
+            .map { it.trimEnd() }
+            .filter { it.isNotBlank() && !it.contains("-->") }
+            .take(SubtitleDocumentLimits.MAX_HEADER_LINES)
         return buildString {
-            append("WEBVTT\n\n")
+            append("WEBVTT")
+            safeHeaderLines.forEach { append('\n').append(it) }
+            append("\n\n")
             headerBlocks.forEach { append(it).append("\n\n") }
             safeCues.forEach { cue ->
                 cue.identifier?.takeIf { it.isNotBlank() }?.let { append(it).append('\n') }

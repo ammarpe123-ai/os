@@ -128,6 +128,7 @@ import com.path.player.library.MediaLibraryStore
 import com.path.player.subtitles.SubtitleImportGate
 import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleImportValidator
+import com.path.player.subtitles.SubtitlePayloadFormat
 import com.path.player.subtitles.SubtitleSourceResolver
 import com.path.player.subtitles.SubtitleSourceDescriptor
 import com.path.player.subtitles.SubtitleSourceReader
@@ -2441,14 +2442,18 @@ private fun OsPlayerApp(
                     keepReadPermission(uri)
                     playbackError = null
                     val mediaUri = currentMediaUri
+                    // The payload is authoritative: a downloaded track can be WebVTT even when
+                    // the caller assumed SRT, and storing it as SRT would render and re-parse it
+                    // with the wrong parser.
+                    val attachmentFormat = SubtitlePayloadFormat.detect(uri.lastPathSegment, bytes)
                     val attached = if (mediaUri != null) {
                         withContext(Dispatchers.IO) {
                             subtitleAttachments.saveBytes(
                                 mediaUri = mediaUri.toString(),
                                 bytes = bytes,
-                                extension = "srt",
-                                mimeType = "application/x-subrip",
-                                format = SubtitleFormat.SRT,
+                                extension = attachmentFormat.extension,
+                                mimeType = attachmentFormat.media3MimeType,
+                                format = attachmentFormat.format,
                                 displayName = "زیرنویس دانلودشده"
                             )
                         }

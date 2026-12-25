@@ -180,4 +180,43 @@ class SubtitleDocumentParserTest {
         val cues = listOf(SubtitleCue(2000L, 3000L, "second"), SubtitleCue(1000L, 1500L, "first"))
         assertTrue(runCatching { SrtWriter.write(cues) }.isFailure)
     }
+
+    @Test fun webVttSignatureMetadataLinesAreParsed() {
+        val source = "WEBVTT\nKind: captions\nLanguage: fa\n\n00:00:01.000 --> 00:00:02.000\nسلام"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
+        assertEquals(listOf("Kind: captions", "Language: fa"), parsed.headerLines)
+        assertEquals(1, parsed.cues.size)
+        assertTrue(parsed.warnings.isEmpty())
+    }
+
+    @Test fun webVttSignatureMetadataSurvivesARewrite() {
+        val source = "WEBVTT\nKind: captions\nLanguage: fa\n\n" +
+            "00:00:01.000 --> 00:00:02.000\nسلام"
+        val parsed = SubtitleDocumentParser.parse(source, SubtitleFormat.WEBVTT)
+        val shifted = SubtitleTiming.applyOffset(parsed.cues, 500L)
+        val output = WebVttWriter.write(shifted, parsed.headerBlocks, parsed.headerLines)
+        assertTrue(output.startsWith("WEBVTT\nKind: captions\nLanguage: fa\n\n"))
+        assertTrue(output.contains("00:00:01.500 --> 00:00:02.500"))
+        val reparsed = SubtitleDocumentParser.parse(output, SubtitleFormat.WEBVTT)
+        assertEquals(listOf("Kind: captions", "Language: fa"), reparsed.headerLines)
+        assertEquals(1500L, reparsed.cues.single().startMs)
+    }
+
+    @Test fun webVttHeaderLineWithATimingArrowIsDropped() {
+        val written = WebVttWriter.write(
+            listOf(SubtitleCue(1_000L, 2_000L, "سلام")),
+            headerLines = listOf("Kind: captions", "00:00:09.000 --> 00:00:10.000")
+        )
+        assertTrue(written.startsWith("WEBVTT\nKind: captions\n\n"))
+        assertTrue(!written.contains("00:00:09.000"))
+        assertEquals(1, SubtitleDocumentParser.parse(written, SubtitleFormat.WEBVTT).cues.size)
+    }
+
+    @Test fun srtDocumentsCarryNoWebVttHeaderLines() {
+        val parsed = SubtitleDocumentParser.parse(
+            "1\n00:00:01,000 --> 00:00:02,000\nسلام",
+            SubtitleFormat.SRT
+        )
+        assertTrue(parsed.headerLines.isEmpty())
+    }
 }

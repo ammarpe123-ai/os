@@ -43,6 +43,20 @@ class SubtitleTranslationPipelineTest {
     }
 
     @Test
+    fun preservesWebVttSignatureMetadataAndExposesItForABilingualRewrite(): Unit = runBlocking {
+        val source = "WEBVTT\nKind: captions\nLanguage: en\n\n" +
+            "NOTE original source\n\n" +
+            "00:00:01.000 --> 00:00:02.000\nHello"
+        val output = SubtitleTranslationPipeline(provider).translate(
+            source, SubtitleFormat.WEBVTT, "en", "fa"
+        )
+        assertTrue(output.text.startsWith("WEBVTT\nKind: captions\nLanguage: en\n\n"))
+        assertEquals(listOf("Kind: captions", "Language: en"), output.headerLines)
+        assertTrue(output.headerBlocks.any { it.startsWith("NOTE") })
+        assertTrue(output.text.contains("ترجمه: Hello"))
+    }
+
+    @Test
     fun oneUntranslatableCueKeepsEveryOtherCueAndTheTimeline(): Unit = runBlocking {
         val partial = object : SubtitleTranslationProvider {
             override suspend fun translate(request: TranslationRequest): List<TranslatedCue> =

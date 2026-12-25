@@ -438,7 +438,11 @@ class SubtitleAttachmentStore(
         }
         val outputText = when (format) {
             SubtitleFormat.SRT -> SrtWriter.write(shifted)
-            SubtitleFormat.WEBVTT -> WebVttWriter.write(shifted, document.headerBlocks)
+            SubtitleFormat.WEBVTT -> WebVttWriter.write(
+                shifted,
+                document.headerBlocks,
+                document.headerLines
+            )
         }
         val extension = extensionFor(format)
         var createdOrigin: File? = null
