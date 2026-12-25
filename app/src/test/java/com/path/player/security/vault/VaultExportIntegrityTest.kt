@@ -85,8 +85,10 @@ class VaultExportIntegrityTest {
     fun `the streaming export still fails loudly on the same corrupt container`() {
         // Documents why the checked variant exists: the legacy stream writes earlier chunks
         // before it hits the corrupt one, so only a staging caller can contain the damage.
+        // The payload must exceed the 64 KiB copy buffer, otherwise the single read that spans
+        // the corrupt chunk throws before the first write and no partial output is produced.
         val repository = repository()
-        val payload = ByteArray(12_000) { (it * 7 % 251).toByte() }
+        val payload = ByteArray(200_000) { (it * 7 % 251).toByte() }
         writeContainer(repository, "item-2", payload)
         val chunkCount = ((payload.size - 1) / chunkSize) + 1
         corruptByte(repository.fileFor("item-2"), chunkStart(chunkCount - 1L) + 8L)

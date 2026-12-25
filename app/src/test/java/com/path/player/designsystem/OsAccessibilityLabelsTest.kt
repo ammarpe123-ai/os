@@ -10,7 +10,7 @@ import org.junit.Test
  */
 class OsAccessibilityLabelsTest {
 
-    private val persianBlock = "\u0600".."\u06FF"
+    private val persianBlock = '\u0600'..'\u06FF'
 
     @Test
     fun `every action id has a non-blank persian label`() {

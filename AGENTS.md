@@ -662,3 +662,28 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   swap).
 - Tests authored, not run: `AuroraLibraryModelTest.empty state names its action with a typed kind
   instead of its label`.
+
+## OS 6.0 validation campaign (2026-12-25)
+
+- Report: `docs/OS6.0-VALIDATION-REPORT-2026-12-25.md`; plan and inventory:
+  `docs/OS6.0-VALIDATION-PLAN-2026-12-25.md` plus `docs/validation/os6-test-inventory-2026-12-25.csv`
+  (1,706 rows, one per test method, with `VAL-nnnn` ids and executed status).
+- **The branch does not compile at HEAD `d75aa3a`.** Two production defects block all of `:app`:
+  `library/SeriesModel.kt:122` calls `toIntOrNull()` on a `MatchResult` (should be
+  `groupValues[1]`), and `ui/studio/StudioScreen.kt:631` repeats `@Composable` on `VideoSelector`.
+  Fix both before trusting any build or test claim on this branch.
+- Measured in a throwaway `/tmp` clone carrying that two-line fix: 1,663 JVM tests (1,628 app +
+  35 module) pass in debug and release variants; lint 0 errors / 95 warnings; `assembleDebug`,
+  `assembleRelease` and `assembleDebugAndroidTest` succeed. Those numbers are **not** HEAD state.
+- Test sources fixed (test-only): `OsAccessibilityLabelsTest` used a `String` range instead of
+  `CharRange`; `OsPlaybackSessionGateInstrumentedTest` called the non-existent `getTimeline()`
+  (Media3 exposes `currentTimeline`); `CueFullTextIndexTest` expected one «قی» match where two cues
+  genuinely match; `SharedPreferencesMediaLibraryRepositoryTest` used the backup model's JSON keys
+  (`displayName`/`lastPlayedAt`) instead of the history store's (`name`/`position`/`playedAt`);
+  `VaultExportIntegrityTest` assumed partial plaintext from a 12 KB payload although the 64 KiB copy
+  buffer reads every chunk in one call (now 200 KB).
+- No device and no emulator: `adb devices` is empty, `/dev/kvm` is absent, the CPU exposes no
+  `vmx`/`svm`, and `emulator -accel-check` returns `accel: 3`. The app was never launched here; all
+  UI, playback, vault, app-lock, ASR/ML Kit, sync and TV behaviour is still unverified on hardware.
+- `.github/workflows/android-ci.yml` triggers only on `main`, `redesign/**` and `openhands/**`, so
+  this `development/**` branch has no check runs — that is why the compile breakage went unnoticed.

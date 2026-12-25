@@ -140,7 +140,7 @@ class OsPlaybackSessionGateInstrumentedTest {
 
         assertTrue(runCatching { connected.currentMediaItem }.isSuccess)
         assertTrue(runCatching { connected.currentPosition }.isSuccess)
-        assertTrue(runCatching { connected.getTimeline() }.isSuccess)
+        assertTrue(runCatching { connected.currentTimeline }.isSuccess)
     }
 
     @Test

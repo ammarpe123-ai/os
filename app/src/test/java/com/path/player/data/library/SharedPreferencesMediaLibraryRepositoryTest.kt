@@ -87,13 +87,16 @@ class SharedPreferencesMediaLibraryRepositoryTest {
     @Test
     fun `duplicate media uris in a stored payload collapse to the newest row`() {
         val preferences = FakePreferences()
+        // The history store's own schema is name/position/duration/playedAt (see
+        // SharedPreferencesMediaLibraryRepository's FIELD_* constants); the backup model's
+        // displayName/lastPlayedAt keys are a different format and would parse as defaults here.
         preferences.values["entries"] = """
-            [{"uri":"content://video/dup","displayName":"Old","positionMs":10,"durationMs":20,
-              "lastPlayedAt":100},
-             {"uri":"content://video/other","displayName":"Other","positionMs":1,"durationMs":2,
-              "lastPlayedAt":300},
-             {"uri":"content://video/dup","displayName":"New","positionMs":50,"durationMs":60,
-              "lastPlayedAt":200}]
+            [{"uri":"content://video/dup","name":"Old","position":10,"duration":20,
+              "playedAt":100},
+             {"uri":"content://video/other","name":"Other","position":1,"duration":2,
+              "playedAt":300},
+             {"uri":"content://video/dup","name":"New","position":50,"duration":60,
+              "playedAt":200}]
         """.trimIndent()
         val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
 

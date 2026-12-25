@@ -4,6 +4,7 @@ import com.path.player.subtitles.SubtitleCue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -94,5 +95,133 @@ class ContextualCueGroupPlannerTest {
     fun `latin uppercase after a full fragment is treated as a new sentence`() {
         assertFalse(ContextualCueGroupPlanner.isContinuation("I was about to say", "Then we left."))
         assertTrue(ContextualCueGroupPlanner.isContinuation("I was", "about to leave"))
+    }
+
+    @Test
+    fun `a comma is not a terminal mark`() {
+        assertTrue(ContextualCueGroupPlanner.isContinuation("سلام،", "به تو"))
+    }
+
+    @Test
+    fun `a cue exactly at the fragment limit still continues`() {
+        val limit = "ا".repeat(ContextualCueGroupPlanner.MAX_FRAGMENT_CHARACTERS)
+        assertEquals(
+            listOf(listOf(0, 1)),
+            ContextualCueGroupPlanner.plan(listOf(cue(0, limit), cue(1_000, "ادامه")))
+        )
+    }
+
+    @Test
+    fun `a speaker-like prefix with lowercase letters does not split`() {
+        assertEquals(
+            listOf(listOf(0, 1)),
+            ContextualCueGroupPlanner.plan(listOf(cue(0, "سلام به"), cue(1_000, "Ali: خوبی")))
+        )
+    }
+
+    @Test
+    fun `a colon past the label window is not a speaker label`() {
+        assertTrue(ContextualCueGroupPlanner.isContinuation("کوتاه", "A".repeat(30) + ": متن"))
+    }
+
+    @Test
+    fun `a bracketed sound cue starts a new group`() {
+        assertEquals(
+            listOf(listOf(0), listOf(1)),
+            ContextualCueGroupPlanner.plan(listOf(cue(0, "سلام به تو"), cue(1_000, "[door slams]")))
+        )
+    }
+
+    @Test
+    fun `the character budget bounds a group`() {
+        val text = "ا".repeat(20)
+        assertEquals(
+            listOf(listOf(0, 1), listOf(2)),
+            ContextualCueGroupPlanner.plan(
+                listOf(cue(0, text), cue(1_000, text), cue(2_000, text)),
+                maxCharacters = 45
+            )
+        )
+    }
+
+    @Test
+    fun `a cue cap below one is rejected`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ContextualCueGroupPlanner.plan(listOf(cue(0, "یک")), maxCues = 0)
+        }
+    }
+
+    @Test
+    fun `a non-positive character budget is rejected`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ContextualCueGroupPlanner.plan(listOf(cue(0, "یک")), maxCharacters = 0)
+        }
+    }
+
+    @Test
+    fun `no cues means no groups`() {
+        assertTrue(ContextualCueGroupPlanner.plan(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `every cue appears exactly once and in order`() {
+        val corpus = listOf(
+            cue(0, "سلام به"),
+            cue(1_000, "تو خوبی."),
+            cue(2_000, "چطوری"),
+            cue(3_000, "خوبم"),
+            cue(4_000, "ALI: برو"),
+            cue(5_000, "[صدای در]"),
+            cue(6_000, "تمام")
+        )
+        assertEquals(corpus.indices.toList(), ContextualCueGroupPlanner.plan(corpus, maxCues = 2).flatten())
+    }
+
+    @Test
+    fun `an empty neighbour is never a continuation`() {
+        assertFalse(ContextualCueGroupPlanner.isContinuation("", "بعدی"))
+        assertFalse(ContextualCueGroupPlanner.isContinuation("قبلی", "   "))
+    }
+
+    @Test
+    fun `no source cues means no split`() {
+        assertNull(ContextualCueAssembler.split("متن", emptyList(), "fa"))
+    }
+
+    @Test
+    fun `a blank translation is refused`() {
+        assertNull(ContextualCueAssembler.split("   ", listOf(cue(0, "سلام"), cue(1_000, "خوبی")), "fa"))
+    }
+
+    @Test
+    fun `three clauses split across three cues`() {
+        val parts = ContextualCueAssembler.split(
+            "یک. دو. سه.",
+            listOf(cue(0, "one"), cue(1_000, "two"), cue(2_000, "three")),
+            "fa"
+        )
+        assertEquals(3, parts?.size)
+    }
+
+    @Test
+    fun `untranslated latin phrases are refused for a persian target`() {
+        assertNull(
+            ContextualCueAssembler.split(
+                "hello dear friend. how are you.",
+                listOf(cue(0, "سلام دوست من"), cue(1_000, "چطوری")),
+                "fa"
+            )
+        )
+    }
+
+    @Test
+    fun `parts keep the source order`() {
+        val parts = ContextualCueAssembler.split(
+            "اول. دوم.",
+            listOf(cue(0, "first"), cue(1_000, "second")),
+            "fa"
+        )
+        assertEquals("اول.", parts?.first())
+        assertEquals("دوم.", parts?.last())
     }
 }

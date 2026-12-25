@@ -128,7 +128,9 @@ class CueFullTextIndexTest {
     fun `short queries fall back to the full snapshot and still match`() {
         val index = CueFullTextIndex.build(corpus)
         // Two-character tokens cannot use 3-gram postings, so they must still scan and match.
-        assertEquals(1, index.search("قی").size)
+        // «قی» occurs in «قیمت ۱۲۳ تومان» (cue 3) and «موسیقی آرام» (cue 4); it is not a substring
+        // of «قدیمی» because the yeh does not follow the qaf there.
+        assertEquals(listOf(3, 4), index.search("قی").map { it.document.cueIndex }.sorted())
         assertTrue(index.search("سل").isNotEmpty())
         assertTrue(index.search("q").isEmpty())
     }
