@@ -67,6 +67,18 @@ class AppLockPolicyTest {
     }
 
     @Test
+    fun `vault status copy never promises a grace window it does not grant`() {
+        // The vault gate re-arms on every return, so the label must not advertise the
+        // configured AppLockTimeout for that scope.
+        val vault = AppLockSettings(AppLockScope.VAULT_ONLY, AppLockTimeout.FIVE_MINUTES)
+        val label = AppLockPolicy.statusLabel(vault, deviceSecure = true)
+        assertFalse(label.contains(AppLockTimeout.FIVE_MINUTES.label))
+
+        val app = AppLockSettings(AppLockScope.ENTIRE_APP, AppLockTimeout.FIVE_MINUTES)
+        assertTrue(AppLockPolicy.statusLabel(app, deviceSecure = true).contains(AppLockTimeout.FIVE_MINUTES.label))
+    }
+
+    @Test
     fun `app gate is only shown for the whole-app scope`() {
         assertTrue(AppLockPolicy.requiresAppGate(enabledApp))
         assertFalse(AppLockPolicy.requiresAppGate(enabledVault))

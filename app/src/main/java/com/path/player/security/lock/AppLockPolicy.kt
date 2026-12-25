@@ -94,12 +94,18 @@ object AppLockPolicy {
     fun enforceDeviceSecure(settings: AppLockSettings, deviceSecure: Boolean): AppLockSettings =
         if (isUsable(settings, deviceSecure)) settings.normalized() else AppLockSettings.DEFAULT
 
-    /** Human-readable state for the settings screen. */
+    /**
+     * Human-readable state for the settings screen.
+     *
+     * The label must describe real behaviour: [AppLockTimeout] applies to the whole-app gate
+     * only. The vault gate re-arms on every return, so promising a grace window there would be
+     * false.
+     */
     fun statusLabel(settings: AppLockSettings, deviceSecure: Boolean): String = when {
         !settings.isEnabled -> "قفل خاموش است."
         !deviceSecure -> "قفل صفحهٔ دستگاه تنظیم نشده است؛ OS نمی‌تواند قفل را اجرا کند."
         settings.scope == AppLockScope.ENTIRE_APP ->
             "کل برنامه قفل می‌شود؛ بازگشت پس از ${settings.timeout.label} قفل می‌کند."
-        else -> "گنجینهٔ خصوصی قفل می‌شود؛ بازگشت پس از ${settings.timeout.label} قفل می‌کند."
+        else -> "گنجینهٔ خصوصی قفل می‌شود؛ هر بازگشت به برنامه، گنجینه را دوباره قفل می‌کند."
     }
 }
