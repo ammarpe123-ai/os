@@ -264,7 +264,7 @@ internal fun PlayerScreen(
         state = controls,
         controlsLocked = ui.controlsLocked
     )
-    val chrome = AuroraPlayerChromeModel.overlay(
+    val overlay = AuroraPlayerChromeModel.overlay(
         controlsVisible = controlsVisible,
         controlsLocked = ui.controlsLocked,
         isFullscreen = ui.isFullscreen,
@@ -524,7 +524,7 @@ internal fun PlayerScreen(
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = chrome.showTopBar,
+                    visible = overlay.showTopBar,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
@@ -549,7 +549,7 @@ internal fun PlayerScreen(
                     )
                 }
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = chrome.showTransport,
+                    visible = overlay.showTransport,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomCenter)
@@ -591,7 +591,7 @@ internal fun PlayerScreen(
                         )
                     }
                 }
-                if (chrome.showTools) {
+                if (overlay.showTools) {
                     PlayerToolsChevron(
                         onClick = {
                             markInteraction()
@@ -604,9 +604,9 @@ internal fun PlayerScreen(
                 }
             }
 
-            androidx.compose.animation.AnimatedVisibility(visible = chrome.showInfo) {
+            androidx.compose.animation.AnimatedVisibility(visible = overlay.showInfo) {
                 Column {
-                    if (chrome.showTimeline) {
+                    if (overlay.showTimeline) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -19,6 +19,7 @@ import com.path.player.designsystem.LocalOsColors
 import com.path.player.designsystem.OsColors
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsRadius
+import com.path.player.designsystem.osFocusRing
 
 /**
  * AURORA 3.0 menu vocabulary.

@@ -302,8 +302,8 @@ fun OsContentFrame(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth()
-                .widthIn(max = maxWidth),
+                .widthIn(max = maxWidth)
+                .fillMaxWidth(),
             content = content
         )
     }

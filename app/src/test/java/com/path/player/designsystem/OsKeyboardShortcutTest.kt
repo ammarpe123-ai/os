@@ -104,9 +104,14 @@ class OsKeyboardShortcutTest {
         val browsing = OsKeyboardShortcuts.hints(OsShortcutContext())
         assertEquals(1, browsing.size)
         assertTrue("browsing advertises the wired search shortcut", browsing.single().startsWith("/"))
+        val surfaceHints = OsKeyboardShortcuts.hints(OsShortcutContext(searchOpen = true))
         assertTrue(
             "Esc is advertised only while a surface is open",
-            OsKeyboardShortcuts.hints(OsShortcutContext(searchOpen = true)).contains("Esc")
+            surfaceHints.any { it.startsWith("Esc ") && it.contains("بستن") }
+        )
+        assertTrue(
+            "Esc must not be advertised on an idle browsing screen",
+            browsing.none { it.startsWith("Esc") }
         )
     }
 
