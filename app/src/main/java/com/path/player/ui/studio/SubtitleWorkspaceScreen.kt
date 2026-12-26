@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +53,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
+ * One read of the attachment store for the selected media: the current attachment plus how many
+ * revisions are retained. Loaded off the main thread.
+ */
+private data class AttachmentSnapshot(
+    val attached: AttachedSubtitle?,
+    val revisionCount: Int
+)
+
+/**
  * The single subtitle workspace: source, translation, quality and export.
  *
  * Each section embeds the existing surface instead of reimplementing it. Translation is
@@ -78,9 +88,16 @@ internal fun SubtitleWorkspaceScreen(
     var revisionVersion by remember { mutableIntStateOf(0) }
     val mediaUri = selectedVideo?.uri
     val transcript = mediaUri?.let { transcripts[it] }
-    val attached = remember(mediaUri, revisionVersion) {
-        mediaUri?.let { attachmentStore.load(it) }
+    // The attachment index and its revision list both live on disk. Load them off the main thread
+    // so opening the workspace never blocks the first frame on file IO.
+    val attachments by produceState<AttachmentSnapshot?>(null, mediaUri, revisionVersion) {
+        value = withContext(Dispatchers.IO) {
+            val uri = mediaUri ?: return@withContext AttachmentSnapshot(null, 0)
+            AttachmentSnapshot(attachmentStore.load(uri), attachmentStore.versions(uri).size)
+        }
     }
+    val attached = attachments?.attached
+    val revisionCount = attachments?.revisionCount ?: 0
     var attachedCues by remember(mediaUri) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
     LaunchedEffect(attached?.file?.absolutePath, attached?.updatedAtMs) {
         attachedCues = withContext(Dispatchers.IO) {
@@ -89,9 +106,6 @@ internal fun SubtitleWorkspaceScreen(
     }
     val workingCues = remember(transcript, attachedCues) {
         transcript?.toSubtitleCues()?.takeIf { it.isNotEmpty() } ?: attachedCues
-    }
-    val revisionCount = remember(mediaUri, revisionVersion) {
-        mediaUri?.let { attachmentStore.versions(it).size } ?: 0
     }
     val snapshot = SubtitleWorkspaceSnapshot(
         mediaUri = mediaUri,

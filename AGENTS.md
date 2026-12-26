@@ -712,3 +712,35 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `S00E05` (`season !in 1..MAX_SEASON`). Verified by execution, not changed.
 - Still no device/emulator (`adb devices` empty, no `/dev/kvm`, no `vmx`/`svm`): every UI, playback,
   vault, app-lock, ASR/ML Kit, sync and TV path remains device-unverified.
+
+## OS 6.0 deep audit and remediation (2026-12-26, same branch)
+
+- Ledger: `docs/OS6.0-DEEP-AUDIT-2026-12-26.md` (all six domains, IDs F-1…F-16, root cause, fix,
+  test, residual risk, lint triage). Preflight HEAD `80ad336`; no manifest/permission/schema/
+  dependency/version/signing/CI change, no PR.
+- App lock now fails closed: `AppLockScope.fromStorageFailClosed` is the only parser — absent value is
+  `OFF`, an unrecognised value is the most protective scope. `MainActivity` re-applies
+  `AppLockPolicy.enforceDeviceSecure` to the loaded value so a corrupted scope on a device without a
+  secure lock screen cannot trap the user.
+- Vault privacy: `designsystem/OsWindowPrivacy.kt` (`shouldSecure` rule + reference-counted
+  `OsSecureWindow`) sets `FLAG_SECURE` only while a secret surface is composed — the vault screen, the
+  sync pairing card while a secret is shown, and vault playback in the player (`isVaultMedia`).
+  Ordinary playback/casting is untouched; refcounting matters because the vault screen can stay
+  composed under the player it launched.
+- Main-thread IO removed from composition: `StudioScreen` loads one `StudioData` snapshot through
+  `produceState` + `Dispatchers.IO` and shows a loading state; `AiStudioScreen`,
+  `SubtitleWorkspaceScreen` (`AttachmentSnapshot`) and `SubtitleStudioScreen` load transcripts and
+  attachment revisions off the main thread. Same store calls, same keys.
+- Keyboard/remote reachability: the shell and player roots are `focusable()` with a
+  `FocusRequester`; without focus a key handler receives nothing, so `/`, `Esc`, `Space`, `F` and the
+  D-pad policy were dead. Shell still listens in the bubble phase, player in preview.
+- Media session: `OsPlaybackService.setSessionActivity(ACTION_MAIN, singleTop, IMMUTABLE)` so the
+  notification/system media controls can reopen the app; a data-less intent is a no-op for
+  incoming media.
+- `SeriesModel.folderSeason` enforces the 1-based season range, matching the file-name parser.
+- Corrupt-payload quarantine redaction matches the full vault grammar (`osvault:` opaque, `//`, `///`).
+- Metric: 1,640 app tests per variant (221 classes, +9 new) + 35 module, 0 failures; lint 0 errors /
+  95 warnings / 15 hints (baseline unchanged); debug/release/androidTest APKs build.
+- Blocked pending approval: sleep-timer actions reachable by any app on the exported
+  `OsPlaybackService` (needs a non-exported channel or signature permission), `dataExtractionRules`,
+  and MediaSession controller scoping. Device QA still impossible (no adb device, no emulator, no KVM).

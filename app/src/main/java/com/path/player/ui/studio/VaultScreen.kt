@@ -60,6 +60,8 @@ import com.path.player.designsystem.OsDepth
 import com.path.player.designsystem.OsNumbers
 import com.path.player.designsystem.OsPalette
 import com.path.player.designsystem.OsSpatialSurface
+import com.path.player.designsystem.OsSecureWindow
+import com.path.player.designsystem.OsWindowPrivacy
 import com.path.player.security.lock.AppLockScope
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.security.vault.VaultExportOutcome
@@ -98,6 +100,13 @@ internal fun VaultScreen(
     vaultLock: AppLockSettings = AppLockSettings.DEFAULT
 ) {
     val context = LocalContext.current
+    // The vault listing, its metadata and the decrypted thumbnails must never reach a
+    // screenshot, a screen recording or a cast. Scoped to this screen and reversible on dispose.
+    OsSecureWindow(enabled = OsWindowPrivacy.shouldSecure(
+        vaultSurfaceVisible = true,
+        pairingSecretVisible = false,
+        vaultMediaActive = false
+    ))
     var vaultUnlocked by rememberSaveable(stateSaver = VaultUnlockedSaver) {
         mutableStateOf(vaultLock.scope != AppLockScope.VAULT_ONLY)
     }

@@ -16,8 +16,20 @@ enum class AppLockScope(
     val isEnabled: Boolean get() = this != OFF
 
     companion object {
-        fun fromStorage(value: String?): AppLockScope =
-            entries.firstOrNull { it.storageValue == value } ?: OFF
+        /**
+         * Security-relevant read of the persisted scope. This is the only parser: a second,
+         * lenient one would let a caller silently reopen the fail-open hole.
+         *
+         * An absent value means the user never enabled the lock, so [OFF] is correct. A value that
+         * is present but not recognised can only come from corrupted or tampered preferences, and
+         * silently treating it as [OFF] would unlock an app the user had locked. It therefore fails
+         * closed to the most protective scope. This is recoverable: the gate verifies the device
+         * credential, and the user can pick any scope again in Settings.
+         */
+        fun fromStorageFailClosed(value: String?): AppLockScope = when {
+            value == null -> OFF
+            else -> entries.firstOrNull { it.storageValue == value } ?: ENTIRE_APP
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.path.player.engine.playback
 
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.path.player.MainActivity
 import com.path.player.feature.player.PlaybackServiceLifecyclePolicy
 import com.path.player.feature.player.SleepTimerScheduler
 import com.path.player.security.lock.AppLockStore
@@ -104,6 +106,10 @@ class OsPlaybackService : MediaSessionService() {
         PlaybackAccessGate.addListener(gateListener)
         mediaSession = MediaSession.Builder(this, engine.player)
             .setCallback(OsPlaybackSessionCallback(::currentMediaUri))
+            // Without a session activity the media notification/system UI has nothing to open, so
+            // tapping the notification could not return to the player. `singleTop` reuses the
+            // existing task, and the data-less intent is a no-op for incoming-media handling.
+            .setSessionActivity(sessionActivityIntent())
             .build()
         registerNoisyReceiver()
     }
@@ -185,6 +191,16 @@ class OsPlaybackService : MediaSessionService() {
 
         super.onDestroy()
     }
+
+    private fun sessionActivityIntent(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
 
     private fun currentMediaUri(): String? {
         val item: MediaItem? = playbackEngine?.player?.currentMediaItem

@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,6 +76,7 @@ import com.path.player.studio.asr.PersianWerCorpus
 import com.path.player.studio.asr.PersianWerEvaluator
 import com.path.player.studio.formatTimestamp
 import com.path.player.studio.parseTimestampInput
+import com.path.player.subtitles.SubtitleAttachmentVersion
 import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleAttachmentStore
 import com.path.player.subtitles.SubtitleFormat
@@ -234,8 +236,18 @@ internal fun SubtitleStudioScreen(
     val validation = remember(cues) { SubtitleStudioEditor.validate(cues) }
     val attachmentStore = remember(context) { SubtitleAttachmentStore.create(context) }
     var versionRevision by remember { mutableIntStateOf(0) }
-    val attachmentVersions = remember(videoKey, versionRevision, notice) {
-        selectedVideo?.let { attachmentStore.versions(it.uri) } ?: emptyList()
+    // The revision list is read from disk; it must not block the composition that opens the editor.
+    val attachmentVersions by produceState<List<SubtitleAttachmentVersion>>(
+        initialValue = emptyList(),
+        videoKey,
+        versionRevision,
+        notice,
+        attachmentStore
+    ) {
+        val uri = selectedVideo?.uri
+        value = if (uri == null) emptyList() else withContext(Dispatchers.IO) {
+            attachmentStore.versions(uri)
+        }
     }
     val filtered = remember(cues, query) {
         val normalized = query.trim()

@@ -548,7 +548,17 @@ private fun OsPlayerApp(
     val studioStore = remember { StudioStore(context) }
     val appLockStore = remember { AppLockStore.create(context) }
     val credentialGate = remember(context) { DeviceCredentialGate(context) }
-    var appLock by remember { mutableStateOf(appLockStore.load()) }
+    var appLock by remember {
+        // The stored scope fails closed on corruption, so apply exactly the same device check a
+        // settings write applies: a lock this device cannot verify must never trap the user
+        // behind a credential prompt that the platform refuses to show.
+        mutableStateOf(
+            AppLockPolicy.enforceDeviceSecure(
+                appLockStore.load(),
+                credentialGate.isDeviceSecure()
+            )
+        )
+    }
     var appLocked by rememberSaveable(stateSaver = AppLockedStateSaver) {
         mutableStateOf(AppLockPolicy.requiresAppGate(appLock))
     }

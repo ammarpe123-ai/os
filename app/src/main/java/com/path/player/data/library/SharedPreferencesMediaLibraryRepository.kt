@@ -167,7 +167,13 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
          */
         val LOCK = Any()
 
-        val VAULT_URI_PATTERN = Regex("(?i)osvault://[^\\s\"',}\\]]+")
+        /**
+         * Redaction fallback for a payload that cannot be parsed as JSON. It matches the same
+         * grammar [MediaIdentity.isVault] accepts — including the opaque `osvault:<id>` form and
+         * the `osvault:///<id>` form — so no vault reference survives in the quarantined copy.
+         */
+        val VAULT_URI_PATTERN = Regex("(?i)osvault:[^\\s\"',}\\]]*")
+
         const val PREFERENCES_NAME = "os_media_library"
         const val KEY_ENTRIES = "entries"
         const val KEY_QUARANTINE = "entries_quarantine"

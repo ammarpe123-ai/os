@@ -128,12 +128,43 @@ class AppLockStoreTest {
     }
 
     @Test
-    fun `unknown stored values fall back safely`() {
+    fun `unknown stored scope fails closed instead of unlocking`() {
+        // A stored-but-unrecognised scope can only come from corrupted or tampered preferences.
+        // Treating it as OFF would silently unlock an app the user had locked, so the read must
+        // fail closed to the most protective scope; an unknown timeout already falls back to the
+        // strictest window.
         val preferences = FakePreferenceStore()
         preferences.strings[AppLockStore.KEY_SCOPE] = "tampered"
         preferences.strings[AppLockStore.KEY_TIMEOUT] = "forever"
 
-        assertEquals(AppLockSettings.DEFAULT, AppLockStore(preferences).load())
+        val loaded = AppLockStore(preferences).load()
+
+        assertEquals(AppLockScope.ENTIRE_APP, loaded.scope)
+        assertEquals(AppLockTimeout.IMMEDIATE, loaded.timeout)
+        assertTrue(AppLockPolicy.lockedAtStart(loaded))
+    }
+
+    @Test
+    fun `absent scope is still off because nothing was ever enabled`() {
+        val preferences = FakePreferenceStore()
+
+        val loaded = AppLockStore(preferences).load()
+
+        assertEquals(AppLockSettings.DEFAULT, loaded)
+        assertFalse(AppLockPolicy.lockedAtStart(loaded))
+    }
+
+    @Test
+    fun `fail closed read never invents a lock on a device without a secure lock screen`() {
+        // The fail-closed scope is only allowed because the gate stays recoverable: the same
+        // device check used for settings writes downgrades it instead of trapping the user.
+        val corrupted = AppLockSettings(
+            AppLockScope.fromStorageFailClosed("tampered"),
+            AppLockTimeout.IMMEDIATE
+        )
+        assertEquals(AppLockScope.ENTIRE_APP, corrupted.scope)
+        assertEquals(AppLockSettings.DEFAULT, AppLockPolicy.enforceDeviceSecure(corrupted, deviceSecure = false))
+        assertEquals(corrupted, AppLockPolicy.enforceDeviceSecure(corrupted, deviceSecure = true))
     }
 
     @Test

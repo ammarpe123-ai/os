@@ -6,6 +6,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -55,10 +56,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsKeyboardShortcuts
+import com.path.player.designsystem.OsSecureWindow
+import com.path.player.designsystem.OsWindowPrivacy
 import com.path.player.designsystem.OsShortcutContext
 import com.path.player.designsystem.OsShortcutInput
 import com.path.player.designsystem.OsShortcutIntent
@@ -187,9 +192,18 @@ internal fun PlayerScreen(
     onShuffle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     pipMode: Boolean = false,
+    /** True only for a decrypted private-vault item; blocks screenshot/recording/casting. */
+    isVaultMedia: Boolean = false,
     onVideoSizeChanged: (VideoSize) -> Unit = {}
 ) {
     val chrome = osPlayerChrome()
+    OsSecureWindow(
+        enabled = OsWindowPrivacy.shouldSecure(
+            vaultSurfaceVisible = false,
+            pairingSecretVisible = false,
+            vaultMediaActive = isVaultMedia
+        )
+    )
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -335,7 +349,16 @@ internal fun PlayerScreen(
     // D-pad policy keeps directional keys out of the event stream while the overlay is visible so
     // Compose focus can move between the visible buttons. Held keys are ignored so a repeat cannot
     // toggle play/pause repeatedly.
-    val keyModifier = modifier.onPreviewKeyEvent { event ->
+    // A key handler only receives events while something in its subtree owns focus, and a freshly
+    // opened player focuses nothing. Making the player root focusable and focusing it once is what
+    // makes Space/F/Esc and the D-pad policy reachable at all; later focus moves to a visible
+    // button and the root keeps seeing the events as their ancestor.
+    val keyFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { keyFocus.requestFocus() } }
+    val keyModifier = modifier
+        .focusRequester(keyFocus)
+        .focusable()
+        .onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount > 0) {
             return@onPreviewKeyEvent false
         }

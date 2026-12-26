@@ -39,7 +39,9 @@ import androidx.media3.common.util.UnstableApi
 import com.path.player.core.io.CacheLeaseRegistry
 import com.path.player.designsystem.OsIdentity
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsSecureWindow
 import com.path.player.designsystem.OsSpacing
+import com.path.player.designsystem.OsWindowPrivacy
 import com.path.player.feature.player.HdrToneMappingPolicy
 import com.path.player.library.LibraryVideo
 import com.path.player.plugin.InstalledPlugin
@@ -470,6 +472,16 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
     val currentHost by rememberUpdatedState(host)
     val currentDiscovery by rememberUpdatedState(discovery)
     val currentClient by rememberUpdatedState(client)
+    // The pairing key (and its confirmation code) is a real secret: block screenshots, screen
+    // recording and casting for exactly as long as it is on screen.
+    OsSecureWindow(
+        enabled = OsWindowPrivacy.shouldSecure(
+            vaultSurfaceVisible = false,
+            pairingSecretVisible = secret != null,
+            vaultMediaActive = false
+        )
+    )
+
     DisposableEffect(Unit) {
         onDispose {
             runCatching { currentClient?.close() }

@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +74,7 @@ import com.path.player.studio.StudioStore
 import com.path.player.studio.SummaryGrounding
 import com.path.player.studio.TranscriptInsights
 import com.path.player.studio.TranscriptImport
+import com.path.player.studio.VideoTranscript
 import com.path.player.studio.formatTimestamp
 import com.path.player.studio.asr.AsrLanguagePolicy
 import com.path.player.studio.asr.TranscriptionCheckpointStore
@@ -349,8 +351,16 @@ internal fun AiStudioScreen(
         }
     }
 
-    val currentTranscript = remember(selectedVideo?.uri, models, notice, transcriptRevision) {
-        selectedVideo?.let { store.transcript(it.uri) }
+    // A transcript file can be tens of megabytes, so it is read off the main thread; the previous
+    // value stays visible while the new one loads instead of blocking the frame.
+    val currentTranscript by produceState<VideoTranscript?>(
+        initialValue = null,
+        selectedVideo?.uri,
+        transcriptRevision,
+        store
+    ) {
+        val uri = selectedVideo?.uri
+        value = if (uri == null) null else withContext(Dispatchers.IO) { store.transcript(uri) }
     }
     val insights = remember(currentTranscript) {
         val transcript = currentTranscript
@@ -521,7 +531,8 @@ internal fun AiStudioScreen(
                 )
             }
         }
-        if (currentTranscript != null && currentTranscript.isUsable) {
+        val activeTranscript = currentTranscript
+        if (activeTranscript != null && activeTranscript.isUsable) {
             item {
                 val (summary, language, silences) = insights
                 StudioCard {

@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,14 +85,21 @@ import com.path.player.os4.OsExperienceMode
 import com.path.player.security.lock.AppLockSettings
 import com.path.player.os4.OsExperiencePolicy
 import com.path.player.security.vault.VaultItem
+import com.path.player.studio.InstalledLocalModel
+import com.path.player.studio.LocalMediaMetadata
 import com.path.player.studio.LocalModelPackageStore
+import com.path.player.studio.SmartCollection
 import com.path.player.studio.StudioStore
+import com.path.player.studio.VideoTranscript
+import com.path.player.studio.WatchEvent
 import com.path.player.ui.LibraryUiState
 import com.path.player.ui.PlayerUiState
 import com.path.player.ui.components.Aurora3Menu
 import com.path.player.ui.components.Aurora3MenuItem
 import com.path.player.ui.components.OsSectionHeader
 import com.path.player.ui.components.OsStatusPill
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal enum class StudioPage {
     HOME,
@@ -114,6 +122,19 @@ internal enum class StudioPage {
     CAPABILITIES,
     CAST_INFO
 }
+
+/**
+ * One consistent read of the Studio stores. Loaded off the main thread; every page receives these
+ * values instead of touching disk while it composes.
+ */
+private data class StudioData(
+    val metadata: Map<String, LocalMediaMetadata>,
+    val transcripts: Map<String, VideoTranscript>,
+    val watchEvents: List<WatchEvent>,
+    val models: List<InstalledLocalModel>,
+    val userCollections: List<SmartCollection>,
+    val settings: Map<String, String>
+)
 
 internal data class StudioActions(
     val onPlay: (LibraryVideo) -> Unit,
@@ -142,12 +163,22 @@ internal fun StudioScreen(
     var selectedUri by rememberSaveable {
         mutableStateOf(playerUi.mediaUri?.toString().orEmpty())
     }
-    val metadata = remember(dataVersion) { store.metadata() }
-    val transcripts = remember(dataVersion) { store.transcripts() }
-    val watchEvents = remember(dataVersion) { store.watchEvents() }
-    val models = remember(dataVersion) { modelStore.installed() }
-    val userCollections = remember(dataVersion) { store.userCollections() }
-    val settings = remember(dataVersion) { store.settings() }
+    // Every Studio read touches disk: the transcript store alone can hold thousands of JSON files
+    // with a 32 MiB per-file bound. Doing that inside composition blocked the main thread on the
+    // first Studio frame and on every dataVersion bump, so the whole snapshot is loaded off the
+    // main thread and the page reports a loading state until the real data exists.
+    val studioData by produceState<StudioData?>(initialValue = null, dataVersion) {
+        value = withContext(Dispatchers.IO) {
+            StudioData(
+                metadata = store.metadata(),
+                transcripts = store.transcripts(),
+                watchEvents = store.watchEvents(),
+                models = modelStore.installed(),
+                userCollections = store.userCollections(),
+                settings = store.settings()
+            )
+        }
+    }
     // The active player item is a valid work target even when it is not in the
     // scanned library (VIEW/SEND, SAF pick, folder outside MediaStore). Never
     // substitute an unrelated library video for it.
@@ -171,6 +202,24 @@ internal fun StudioScreen(
     }
 
     BackHandler(enabled = page != StudioPage.HOME) { page = StudioPage.HOME }
+
+    val data = studioData
+    if (data == null) {
+        Box(modifier = modifier.fillMaxSize()) {
+            OsInlineState(
+                message = "در حال خواندن دادهٔ استودیو…",
+                tone = OsInlineTone.LOADING,
+                modifier = Modifier.fillMaxWidth().padding(OsDimens.screenPadding)
+            )
+        }
+        return
+    }
+    val metadata = data.metadata
+    val transcripts = data.transcripts
+    val watchEvents = data.watchEvents
+    val models = data.models
+    val userCollections = data.userCollections
+    val settings = data.settings
 
     Box(modifier = modifier.fillMaxSize()) {
         when (page) {

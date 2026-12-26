@@ -68,6 +68,24 @@ class SharedPreferencesMediaLibraryRepositoryTest {
     }
 
     @Test
+    fun quarantineRedactsEveryVaultUriGrammar() {
+        // MediaIdentity.isVault accepts `osvault:<id>`, `osvault://<id>`, `osvault:///<id>` and
+        // any casing. The redaction fallback for an unparseable payload must cover the same
+        // grammar, otherwise a vault id survives in the plaintext quarantine copy.
+        val preferences = FakePreferences()
+        preferences.values["entries"] =
+            "broken osvault:opaque-id OSVAULT://upper-id osvault:///slash-id osvault://double-id payload"
+        val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))
+
+        assertTrue(repository.all().isEmpty())
+        val quarantined = repository.quarantinedHistory().orEmpty()
+        assertTrue(quarantined, quarantined.contains("osvault", ignoreCase = true).not())
+        listOf("opaque-id", "upper-id", "slash-id", "double-id").forEach { id ->
+            assertTrue("$id must be redacted", quarantined.contains(id).not())
+        }
+    }
+
+    @Test
     fun replaceAllKeepsRestoredTimestampsAndWritesOneDurablePayload() {
         val preferences = FakePreferences()
         val repository = SharedPreferencesMediaLibraryRepository(FakeContext(preferences))

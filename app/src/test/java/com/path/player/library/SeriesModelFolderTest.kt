@@ -113,6 +113,32 @@ class SeriesModelFolderTest {
     }
 
     @Test
+    fun `season zero is rejected exactly like the file name parser does`() {
+        // Seasons are 1-based: the file-name parser rejects `S00E05`, so the folder path must
+        // not turn `Season 0` / `S00` / `فصل ۰` into season 0 and group specials as a season.
+        listOf(
+            "Anime/Season 0",
+            "Anime/Season 00",
+            "Anime/S0",
+            "Anime/S00",
+            "Anime/S.0",
+            "Anime/فصل ۰",
+            "Anime/فصل ٠",
+            "Anime/فصل ۰۰"
+        ).forEach { path ->
+            assertNull("must not resolve $path", SeriesModel.detect("E05.mkv", path))
+        }
+        // The same folder must stay reported as episodic-but-ambiguous, not silently dropped.
+        val specials = video("E05.mkv", "Anime/Season 0")
+        assertTrue(SeriesModel.looksEpisodic(specials))
+        assertTrue(SeriesModel.ambiguousEntries(listOf(classified(specials))).isNotEmpty())
+        // A whole season range still resolves on both edges.
+        assertEquals(SeriesDetection("Anime", 1, 5), SeriesModel.detect("E05.mkv", "Anime/Season 1"))
+        assertEquals(SeriesDetection("Anime", 99, 5), SeriesModel.detect("E05.mkv", "Anime/Season 99"))
+        assertNull(SeriesModel.detect("E05.mkv", "Anime/Season 100"))
+    }
+
+    @Test
     fun `filename detection wins over the folder`() {
         assertEquals(
             SeriesDetection("Dark", 1, 1),

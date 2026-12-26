@@ -3,6 +3,7 @@ package com.path.player.ui
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
@@ -34,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import com.path.player.AudioStudioSettings
 import com.path.player.SubtitleAppearance
+import com.path.player.core.model.MediaIdentity
 import com.path.player.core.model.MediaLibraryEntry
 import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsKeyboardShortcuts
@@ -169,10 +174,21 @@ internal fun OsAppShell(
         !isInPictureInPicture
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
+    // Key events only reach a handler while something in its subtree owns focus, and the shell has
+    // no focusable root of its own. Focusing the shell root once (and again whenever a full-screen
+    // surface closes) is what makes "/" and Esc reachable; a focused text field still wins because
+    // this listens in the bubble phase.
+    val shellFocus = remember { FocusRequester() }
+    LaunchedEffect(showChrome) {
+        if (showChrome) runCatching { shellFocus.requestFocus() }
+    }
     // Shell keyboard bindings. This listens in the *bubble* phase, so a focused text field
     // consumes a typed character first: "/" inside the Settings search box can never navigate.
     // The player owns its own preview handler and consumes Space/F/Esc before this point.
-    val shellKeyModifier = modifier.onKeyEvent { event ->
+    val shellKeyModifier = modifier
+        .focusRequester(shellFocus)
+        .focusable()
+        .onKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount > 0) {
             return@onKeyEvent false
         }
@@ -411,6 +427,7 @@ private fun OsDestinationContent(
             onRepeatMode = playerActions.onRepeatMode,
             onShuffle = playerActions.onShuffle,
             pipMode = isInPictureInPicture,
+            isVaultMedia = playerUi.mediaUri?.toString()?.let(MediaIdentity::isVault) == true,
             onVideoSizeChanged = onVideoSizeChanged
         )
 

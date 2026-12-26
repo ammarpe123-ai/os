@@ -119,9 +119,13 @@ object SeriesModel {
         // Folder segments are folded exactly like file names, so `فصل ٢` (Arabic-Indic) and
         // `Season ۲` (Persian) resolve the same way their ASCII equivalents do.
         val trimmed = foldDigits(segment.trim())
-        seasonFolderPattern.matchEntire(trimmed)?.let { return it.groupValues[1].toIntOrNull() }
-        persianSeasonFolderPattern.matchEntire(trimmed)?.let { return it.groupValues[1].toIntOrNull() }
-        return null
+        val season = seasonFolderPattern.matchEntire(trimmed)?.groupValues?.get(1)?.toIntOrNull()
+            ?: persianSeasonFolderPattern.matchEntire(trimmed)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return null
+        // Seasons are 1-based, exactly like the file-name parser: `Season 0` / `S00` / `فصل ۰`
+        // is not a season this app models (specials are not grouped), so it must stay unresolved
+        // instead of producing a season the name parser would reject.
+        return season.takeIf { it in 1..MAX_SEASON }
     }
 
     /**

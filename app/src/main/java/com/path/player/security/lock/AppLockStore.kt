@@ -12,7 +12,9 @@ import com.path.player.designsystem.SharedPreferencesOsPreferenceStore
  */
 class AppLockStore(private val store: OsPreferenceStore) {
     fun load(): AppLockSettings = AppLockSettings(
-        scope = AppLockScope.fromStorage(store.getString(KEY_SCOPE, null)),
+        // Fail closed: a corrupted/tampered scope unlocks nothing.
+        scope = AppLockScope.fromStorageFailClosed(store.getString(KEY_SCOPE, null)),
+        // An unknown timeout already falls back to the strictest window (IMMEDIATE).
         timeout = AppLockTimeout.fromStorage(store.getString(KEY_TIMEOUT, null))
     ).normalized()
 
