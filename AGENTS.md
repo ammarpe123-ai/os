@@ -687,3 +687,28 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   UI, playback, vault, app-lock, ASR/ML Kit, sync and TV behaviour is still unverified on hardware.
 - `.github/workflows/android-ci.yml` triggers only on `main`, `redesign/**` and `openhands/**`, so
   this `development/**` branch has no check runs — that is why the compile breakage went unnoticed.
+
+### OS 6.0 validation blocker remediation (2026-12-26)
+
+- Branch `development/os-6.0-media-intelligence-20261223`, base `eeafa50`. The two P0 compile
+  blockers are fixed, so the numbers below are measured on this branch HEAD itself (not a clone).
+- `library/SeriesModel.kt` `folderSeason` parses the captured group
+  (`it.groupValues[1].toIntOrNull()`); `ui/studio/StudioScreen.kt` declares `@Composable` once on
+  `VideoSelector`. Nothing else in production code changed.
+- `SeriesModelFolderTest` gained 3 cases: zero-padded `S02`/`Season 02`/`S.02`/`S۰۲`, zero-padded
+  `فصل ۰۲`/`فصل ٠٢`, and near-miss folders (`Season 123`, `S2x`, `Season`, `S02 E05`, `فصل`) that
+  must stay unresolved.
+- Measured: `:app:compileDebugKotlin` and `:app:compileReleaseKotlin` succeed; JVM unit tests
+  1,631 app (debug and release, 220 classes) + 35 module = 1,666 executed per variant, 0 failures,
+  0 errors, 0 skipped; `:app:lintDebug` 0 errors / 95 warnings / 15 hints; `assembleDebug`,
+  `assembleRelease` (unsigned) and `assembleDebugAndroidTest` succeed. Debug APK SHA-256
+  `cbad7546f6bbe981585ceb0e949ac2356082643729da95d5da0a50edbb543ed3` (debug-signed), release
+  `0023c6fb248785504cdc2e49d5549783fd667be76a89c5c3e0085e5c8a74c17f`, androidTest
+  `8520ec7bff8754e6983415ea3b52680c4b95c29f74e068cba764760dc0df11aa`.
+- Executed test count (1,666 per variant) is not the inventory size (1,706 authored cases incl.
+  instrumented/device cases that cannot run here).
+- Open P2 (not fixed, needs a product decision): folder-derived detection has no season range guard,
+  so `Anime/Season 0` and `Anime/S00` resolve to season 0 while the file-name parser rejects
+  `S00E05` (`season !in 1..MAX_SEASON`). Verified by execution, not changed.
+- Still no device/emulator (`adb devices` empty, no `/dev/kvm`, no `vmx`/`svm`): every UI, playback,
+  vault, app-lock, ASR/ML Kit, sync and TV path remains device-unverified.

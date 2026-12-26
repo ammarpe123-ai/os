@@ -628,7 +628,6 @@ internal fun StudioCard(
 }
 
 @Composable
-@Composable
 internal fun VideoSelector(
     videos: List<LibraryVideo>,
     selected: LibraryVideo?,

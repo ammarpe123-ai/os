@@ -63,6 +63,56 @@ class SeriesModelFolderTest {
     }
 
     @Test
+    fun `season folder captured group parses for Season 2 and S02`() {
+        // Regression: the folder season used to call MatchResult.toIntOrNull(), which does not
+        // exist, so :app did not compile. The captured group must be parsed, and zero-padded
+        // seasons must resolve to the same number.
+        assertEquals(
+            SeriesDetection("Anime", 2, 5),
+            SeriesModel.detect("E05.mkv", "Anime/S02")
+        )
+        assertEquals(
+            SeriesDetection("Anime", 2, 5),
+            SeriesModel.detect("E05.mkv", "Anime/Season 02")
+        )
+        assertEquals(
+            SeriesDetection("Anime", 2, 5),
+            SeriesModel.detect("E05.mkv", "Anime/S.02")
+        )
+        assertEquals(
+            SeriesDetection("Anime", 2, 5),
+            SeriesModel.detect("E05.mkv", "Anime/S۰۲")
+        )
+    }
+
+    @Test
+    fun `zero padded persian and arabic indic season folders resolve as well`() {
+        assertEquals(
+            SeriesDetection("سریال", 2, 3),
+            SeriesModel.detect("Ep 3.mkv", "سریال/فصل ۰۲")
+        )
+        assertEquals(
+            SeriesDetection("سریال", 2, 3),
+            SeriesModel.detect("Ep 3.mkv", "سریال/فصل ٠٢")
+        )
+    }
+
+    @Test
+    fun `near miss season folders stay unresolved instead of parsing a stray number`() {
+        // Three digits never match the two-digit season pattern, and a bare "Season" carries no
+        // number at all. Both must fall through to null rather than to an exception or a guess.
+        listOf(
+            "Anime/Season 123",
+            "Anime/S2x",
+            "Anime/Season",
+            "Anime/S02 E05",
+            "Anime/فصل"
+        ).forEach { path ->
+            assertNull("must not resolve $path", SeriesModel.detect("E05.mkv", path))
+        }
+    }
+
+    @Test
     fun `filename detection wins over the folder`() {
         assertEquals(
             SeriesDetection("Dark", 1, 1),

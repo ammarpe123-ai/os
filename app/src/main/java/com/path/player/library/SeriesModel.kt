@@ -119,7 +119,7 @@ object SeriesModel {
         // Folder segments are folded exactly like file names, so `فصل ٢` (Arabic-Indic) and
         // `Season ۲` (Persian) resolve the same way their ASCII equivalents do.
         val trimmed = foldDigits(segment.trim())
-        seasonFolderPattern.matchEntire(trimmed)?.let { return it.toIntOrNull() }
+        seasonFolderPattern.matchEntire(trimmed)?.let { return it.groupValues[1].toIntOrNull() }
         persianSeasonFolderPattern.matchEntire(trimmed)?.let { return it.groupValues[1].toIntOrNull() }
         return null
     }
