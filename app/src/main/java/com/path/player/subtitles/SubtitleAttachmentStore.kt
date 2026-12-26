@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import com.path.player.core.io.AtomicFileWriter
 import com.path.player.core.model.MediaIdentity
+import com.path.player.core.model.VaultReferenceRedaction
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -794,7 +795,9 @@ class SharedPreferencesSubtitleAttachmentIndex(
     @SuppressLint("ApplySharedPref")
     private fun quarantine(raw: String) {
         if (raw.isBlank()) return
-        preferences.edit().putString(KEY_QUARANTINE, raw).commit()
+        // The index is unencrypted; a legacy build could have written an `osvault://` attachment
+        // pointer into it. The quarantine copy must not preserve that reference.
+        preferences.edit().putString(KEY_QUARANTINE, VaultReferenceRedaction.redact(raw)).commit()
     }
 
     // Synchronous commit is deliberate: the index must be durable before an

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.path.player.core.io.AtomicFileWriter
 import com.path.player.core.model.MediaIdentity
+import com.path.player.core.model.VaultReferenceRedaction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -457,8 +458,7 @@ class StudioStore internal constructor(
     private fun quarantineTimestampKey(key: String): String =
         "${quarantineKey(key)}$QUARANTINE_TIMESTAMP_SUFFIX"
 
-    private fun redactVaultReferences(raw: String): String =
-        raw.replace(VAULT_URI_PATTERN, "[redacted]")
+    private fun redactVaultReferences(raw: String): String = VaultReferenceRedaction.redact(raw)
 
     private fun transcriptFile(mediaUri: String): File {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -574,7 +574,6 @@ class StudioStore internal constructor(
             KEY_SETTINGS + QUARANTINE_SUFFIX,
             KEY_COLLECTIONS + QUARANTINE_SUFFIX
         )
-        val VAULT_URI_PATTERN = Regex("osvault:[^\"\\s,}]*")
         const val MAX_TRANSCRIPT_CUES = 100_000
         const val MAX_TRANSCRIPT_FILE_BYTES = 32L * 1024L * 1024L
         const val FAVORITES_SETTING_KEY = "favorites.uris"

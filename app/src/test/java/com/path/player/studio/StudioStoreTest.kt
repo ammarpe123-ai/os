@@ -161,6 +161,22 @@ class StudioStoreTest {
     }
 
     @Test
+    fun quarantineRedactsVaultReferencesRegardlessOfSchemeCasing() {
+        // MediaIdentity.isVault is case-insensitive, so a mixed-case scheme is still vault media.
+        // The quarantine copy must therefore redact it too, or the unencrypted payload keeps it.
+        val preferences = FakeSharedPreferences()
+        preferences.values["metadata"] =
+            """{"OSVAULT://secret-id":{"mediaUri":"OsVault://secret-id","userTitle":"Secret"},"bad":42}"""
+        val store = newStore(preferences)
+
+        assertTrue(store.metadata().isEmpty())
+        val quarantined = store.quarantinedPayload("metadata")
+        assertTrue(quarantined != null)
+        assertFalse(quarantined!!.contains("secret-id"))
+        assertFalse(quarantined.lowercase().contains("osvault"))
+    }
+
+    @Test
     fun malformedRowQuarantinesButKeepsValidRows() {
         val preferences = FakeSharedPreferences()
         preferences.values["metadata"] =

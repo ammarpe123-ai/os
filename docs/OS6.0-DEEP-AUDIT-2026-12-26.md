@@ -223,3 +223,77 @@ main-thread fix under a real transcript store (F-7), and every ASR/ML Kit/sync/T
 
 F-2 remediation (small, contained) → `dataExtractionRules` → app-wide focus graph with TV QA →
 device run of `OsPlaybackSessionGateInstrumentedTest`, the vault gate and the notification tap.
+
+---
+
+## 9. Second independent campaign (round 2, same day)
+
+A second, broader pass on the same branch. It did not re-run §1's checklist; it re-derived the
+claims from the code and then hunted for what the first pass missed.
+
+Preflight: `HEAD = c5ceeaa88b62221b897171aeae0b56d65d568df7`, branch
+`development/os-6.0-media-intelligence-20261223`, worktree clean, `0 0` ahead/behind
+`origin/development/os-6.0-media-intelligence-20261223` before editing.
+
+Scope inspected (read, callers and callees, not snippets): `security/{lock,vault}`,
+`studio/{StudioStore,BackupCodec,BackupRestoreJournal,MediaTools}`, `data/library/*`,
+`subtitles/{SubtitleDocument,SubtitleSourceReader,SubtitleAttachmentStore}`,
+`library/{MediaFolderScanner,MediaStoreVideoScanner,SeriesModel}`, `engine/playback/*`,
+`MainActivity` lock/playback paths, `ui/studio/{VaultScreen,AiStudioScreen}`,
+`DeviceCodecInventoryPanel`, `os4/AndroidMediaCapabilityProbe`, `services/VideoTranscoder`.
+Not exhaustively inspected: ASR/ML Kit engines, sync transport, vision Q&A, transcode internals,
+plugin runtime (device-only paths, unchanged by this round).
+
+Prior claims re-verified independently: F-1 (`setSessionActivity`), F-5 (shared index lock +
+`AtomicFileWriter`), F-7 (`produceState` + `Dispatchers.IO` load states), F-11
+(`AppLockScope.fromStorageFailClosed`), F-15 (`folderSeason` range guard), F-16 (deliberate
+`PlaybackAccessPolicy` seek ban). All accurate.
+
+### New findings
+
+| ID | Sev | Finding | Status |
+| --- | --- | --- | --- |
+| F-17 | P2 | Vault-reference redaction in the `StudioStore` quarantine copy was **case-sensitive** (`Regex("osvault:[^\"\\s,}]*")`), while `MediaIdentity.isVault` and the media-library store accept any scheme casing. A `OSVAULT://…` / `OsVault://…` reference in an unparsable studio payload survived into the plaintext quarantine copy — the exact leak the quarantine step exists to prevent. | **Fixed** |
+| F-18 | P2 | `SharedPreferencesSubtitleAttachmentIndex.quarantine` stored a corrupt index payload **verbatim**, with no vault redaction at all. A legacy build could have written an `osvault://` attachment pointer into that index, so the recovery copy leaked it. | **Fixed** |
+
+Root cause (both): the redaction grammar was duplicated per store and had drifted — one copy
+case-insensitive, one case-sensitive, one absent. Fix: a single `core/model/VaultReferenceRedaction`
+(`redact`/`containsVaultReference`, case-insensitive, one pattern) is now the only redaction path,
+used by `StudioStore`, `SharedPreferencesMediaLibraryRepository` and
+`SharedPreferencesSubtitleAttachmentIndex`. Over-redacting a vault-like substring inside non-vault
+text is accepted: it is the safe direction for a plaintext recovery copy.
+
+Tests: `VaultReferenceRedactionTest` (4 cases: every `MediaIdentity.isVault` form is redacted,
+non-vault text untouched, redaction inside a JSON payload keeps neighbours, fail-closed
+over-redaction), plus a regression case in `StudioStoreTest` (`OSVAULT://` scheme casing) and in
+`SubtitleAttachmentIndexCodecTest` (corrupt index redacts vault refs). Redaction is not applied to
+the live index on `save()` — only to the quarantine copy — so no behaviour changes for valid data.
+
+### Lint triage (0 errors / 95 warnings / 15 hints, unchanged from §6)
+
+Security-relevant warnings reviewed: `ExportedService` (the F-2 sleep-timer channel — still
+blocked, unchanged), `HardwareIds` (`AdvancedEnginesScreen` sends `Settings.Secure.ANDROID_ID` as
+the LAN sync device id — per-app, resettable, LAN-only; noted, not changed), `UsableSpace` ×2
+(`MediaTools` free-space check could consider `getAllocatableBytes`), `SdCardPath` ×5
+(`MediaStoreVideoScanner` pre-Android-10 `DATA` derivation — guarded by the API branch), `InlinedApi`
+×6 (compile-time-inlined codec/metadata constants — benign), `ModifierParameter` ×1 (cosmetic).
+
+### Verification (measured on this branch, this round)
+
+- `:app:testDebugUnitTest` — 222 classes / 1646 tests, 0 failures / 0 errors / 0 skipped.
+- `:app:testReleaseUnitTest` — 222 classes / 1646 tests, 0 failures / 0 errors / 0 skipped.
+- Module `test` — 35 tests (common 20, media-model 2, playback-api 3, library-api 4, execution 6),
+  0 failures.
+- `:app:lintDebug` — 0 errors, 95 warnings, 15 hints. `:app:compileDebugAndroidTestKotlin`,
+  `:app:assembleDebug`, `:app:assembleRelease`, `:app:assembleDebugAndroidTest` — all successful.
+
+Artifacts (SHA-256):
+
+```
+961203d004654c55fb1a0a2ecf277dda123a51d5c9a0a8a869b246d147771576  app/build/outputs/apk/debug/app-debug.apk
+92805e01f285e5703074d10e66846bc2c3bbb33d4e883dfa2fc9bbc17c104439  app/build/outputs/apk/release/app-release-unsigned.apk
+70f6ab3294f913e0a519f20a8d7b2f807d822ab8bc2a7c1cccf978d626c2b2e3  app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+No device and no emulator (`adb devices` empty, no `/dev/kvm`): every runtime path in §7 stays
+device-unverified. This round does not claim the codebase is bug-free.

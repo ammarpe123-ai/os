@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import com.path.player.core.model.MediaIdentity
 import com.path.player.core.model.MediaLibraryEntry
+import com.path.player.core.model.VaultReferenceRedaction
 import com.path.player.domain.library.MediaLibraryRepository
 import org.json.JSONArray
 import org.json.JSONObject
@@ -101,7 +102,7 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
         }
         filtered.toString()
     }.getOrElse {
-        raw.replace(VAULT_URI_PATTERN, "[redacted]")
+        VaultReferenceRedaction.redact(raw)
     }
 
     override fun upsert(entry: MediaLibraryEntry) = synchronized(LOCK) {
@@ -167,12 +168,8 @@ class SharedPreferencesMediaLibraryRepository(context: Context) : MediaLibraryRe
          */
         val LOCK = Any()
 
-        /**
-         * Redaction fallback for a payload that cannot be parsed as JSON. It matches the same
-         * grammar [MediaIdentity.isVault] accepts — including the opaque `osvault:<id>` form and
-         * the `osvault:///<id>` form — so no vault reference survives in the quarantined copy.
-         */
-        val VAULT_URI_PATTERN = Regex("(?i)osvault:[^\\s\"',}\\]]*")
+        // Redaction of unparsable payloads is VaultReferenceRedaction.redact, shared with the
+        // other stores so the grammar cannot drift from MediaIdentity.isVault.
 
         const val PREFERENCES_NAME = "os_media_library"
         const val KEY_ENTRIES = "entries"
