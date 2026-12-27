@@ -122,3 +122,35 @@ object TranscodeEstimator {
         return (video + audio).toLong().coerceAtLeast(0L)
     }
 }
+
+/**
+ * Real, verifiable checks applied to an actual transcoded output file. Kept pure so the rules that
+ * decide whether an export honoured the request are unit-tested independently of Media3.
+ */
+object TranscodeOutputPolicy {
+    /**
+     * Trim drift the encoder may legitimately introduce through keyframe-aligned clipping. A hard
+     * reject on a tighter bound would fail valid exports, so a length outside this band is surfaced
+     * as a warning, never silently accepted as the requested length.
+     */
+    const val MIN_DURATION_TOLERANCE_MS = 1_500L
+    const val DURATION_TOLERANCE_FRACTION = 0.20
+
+    fun durationToleranceMs(requestedMs: Long): Long =
+        maxOf(MIN_DURATION_TOLERANCE_MS, (requestedMs * DURATION_TOLERANCE_FRACTION).toLong())
+
+    fun durationWithinTolerance(actualMs: Long, requestedMs: Long): Boolean =
+        requestedMs > 0L && actualMs > 0L &&
+            kotlin.math.abs(actualMs - requestedMs) <= durationToleranceMs(requestedMs)
+
+    /** A run that asked to remove audio must not produce an output that still carries a track. */
+    fun hasUnexpectedAudio(removeAudio: Boolean, outputHasAudio: Boolean): Boolean =
+        removeAudio && outputHasAudio
+
+    /**
+     * Tone mapping counts as applied only when it ran on an HDR source **and** the output is no
+     * longer HDR. Reporting `true` from the request alone would overstate what the file contains.
+     */
+    fun effectiveToneMapped(toneMapAppliedToSource: Boolean, outputStillHdr: Boolean): Boolean =
+        toneMapAppliedToSource && !outputStillHdr
+}

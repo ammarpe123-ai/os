@@ -48,6 +48,9 @@ class PluginRegistry(
     /** True only when the registry file itself cannot be parsed; individual bad rows differ. */
     fun isRegistryUnreadable(): Boolean {
         if (!file.isFile) return false
+        // An oversized file is unreadable even if its JSON is well formed: load() refuses it, so
+        // without this the user has no recovery path (recoverCorruptRegistry() would do nothing).
+        if (file.length() > MAX_REGISTRY_BYTES) return true
         return runCatching { JSONArray(file.readText()) }.isFailure
     }
 

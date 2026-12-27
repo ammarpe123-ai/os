@@ -41,10 +41,13 @@ internal object SyncHandshake {
         val salt = SyncCrypto.randomBytes(16)
         val saltBase64 = java.util.Base64.getEncoder().encodeToString(salt)
         SyncFraming.write(socket.getOutputStream(), SyncProtocol.encode(
-            SyncProtocol.hello(deviceId, deviceName, "host", saltBase64)
+            SyncProtocol.hello(deviceId, deviceName, ROLE_HOST, saltBase64)
         ))
         val clientHello = SyncProtocol.decode(SyncFraming.read(socket.getInputStream(), SyncProtocol.MAX_FRAME_BYTES))
         if (clientHello.type != SyncProtocol.MessageType.HELLO) throw IOException("Handshake did not start with HELLO.")
+        // The peer must present the correct role, otherwise a peer that replays a host-style HELLO
+        // could confuse which side owns the salt/key derivation.
+        if (clientHello.fields["role"] != ROLE_CLIENT) throw IOException("Client HELLO has the wrong role.")
         val clientId = clientHello.fields["deviceId"].orEmpty()
         if (clientId.isBlank() || clientId.length > 128) throw IOException("Client device id is invalid.")
         val key = secret.deriveSessionKey(deviceId, clientId, salt)
@@ -54,17 +57,21 @@ internal object SyncHandshake {
     fun client(socket: Socket, secret: PairingSecret, deviceId: String, deviceName: String): Pair<SecureChannel, String> {
         val hostHello = SyncProtocol.decode(SyncFraming.read(socket.getInputStream(), SyncProtocol.MAX_FRAME_BYTES))
         if (hostHello.type != SyncProtocol.MessageType.HELLO) throw IOException("Handshake did not start with HELLO.")
+        if (hostHello.fields["role"] != ROLE_HOST) throw IOException("Host HELLO has the wrong role.")
         val hostId = hostHello.fields["deviceId"].orEmpty()
         val salt = java.util.Base64.getDecoder().decode(hostHello.fields["salt"].orEmpty())
         if (hostId.isBlank() || hostId.length > 128 || salt.size != 16) {
             throw IOException("Host handshake is incomplete or invalid.")
         }
         SyncFraming.write(socket.getOutputStream(), SyncProtocol.encode(
-            SyncProtocol.hello(deviceId, deviceName, "client", hostHello.fields["salt"].orEmpty())
+            SyncProtocol.hello(deviceId, deviceName, ROLE_CLIENT, hostHello.fields["salt"].orEmpty())
         ))
         val key = secret.deriveSessionKey(hostId, deviceId, salt)
         return SecureChannel(key, SecureChannel.Direction.CLIENT) to hostId
     }
+
+    private const val ROLE_HOST = "host"
+    private const val ROLE_CLIENT = "client"
 }
 
 /**
@@ -111,14 +118,23 @@ class LocalSyncHost(
     val isRunning: Boolean get() = running.get()
 
     private fun acceptLoop(server: ServerSocket) {
-        while (running.get()) {
-            val socket = try {
-                server.accept()
-            } catch (error: IOException) {
-                break
+        try {
+            while (running.get()) {
+                val socket = try {
+                    server.accept()
+                } catch (error: IOException) {
+                    break
+                }
+                runCatching { serve(socket) }
+                runCatching { socket.close() }
             }
-            runCatching { serve(socket) }
-            runCatching { socket.close() }
+        } finally {
+            // The accept worker owns the listening socket. Whatever ends the loop — close(), a
+            // fatal accept error, or a peer revoke — the host must not keep reporting itself as
+            // running against a dead listener, and the socket must be released.
+            running.set(false)
+            runCatching { server.close() }
+            if (serverSocket === server) serverSocket = null
         }
     }
 
@@ -246,6 +262,8 @@ class LocalSyncClient(
     private var channel: SecureChannel? = null
     @Volatile
     private var hostId: String = ""
+    @Volatile
+    private var pendingMessage: SyncProtocol.SyncMessage? = null
 
     @Synchronized
     fun connect() {
@@ -257,9 +275,18 @@ class LocalSyncClient(
             newSocket.soTimeout = readTimeoutMs
             val (newChannel, resolvedHostId) =
                 SyncHandshake.client(newSocket, secret, deviceId, deviceName)
+            // The host proves it holds the shared secret by sealing its initial state. Authenticate
+            // that first frame before reporting a successful connect, and keep it for the first
+            // readMessage() so the caller never loses the state it was authenticated against.
+            val firstFrame = SyncFraming.read(newSocket.getInputStream(), SyncProtocol.MAX_SEALED_FRAME_BYTES)
+            val initial = SyncProtocol.decode(newChannel.open(firstFrame))
+            if (initial.type != SyncProtocol.MessageType.STATE) {
+                throw IOException("Peer did not send its initial authenticated state.")
+            }
             socket = newSocket
             channel = newChannel
             hostId = resolvedHostId
+            pendingMessage = initial
         } catch (failure: Throwable) {
             runCatching { newSocket.close() }
             throw failure
@@ -282,6 +309,10 @@ class LocalSyncClient(
 
     @Synchronized
     fun readMessage(): SyncProtocol.SyncMessage {
+        pendingMessage?.let { pending ->
+            pendingMessage = null
+            return pending
+        }
         val active = channel ?: throw IllegalStateException("ابتدا اتصال همگام‌سازی را برقرار کن.")
         val input = socket?.getInputStream() ?: throw IllegalStateException("اتصال بسته است.")
         return SyncProtocol.decode(active.open(SyncFraming.read(input, SyncProtocol.MAX_SEALED_FRAME_BYTES)))
@@ -295,6 +326,7 @@ class LocalSyncClient(
         val active = socket
         socket = null
         channel = null
+        pendingMessage = null
         runCatching { active?.close() }
     }
 }

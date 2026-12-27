@@ -67,6 +67,7 @@ import com.path.player.sync.PairingSecret
 import com.path.player.sync.RemoteCommand
 import com.path.player.sync.RemoteCommandType
 import com.path.player.sync.SyncDiscovery
+import com.path.player.sync.SyncPrivacy
 import com.path.player.sync.SyncSettingsSnapshot
 import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionCard
@@ -477,7 +478,7 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
     OsSecureWindow(
         enabled = OsWindowPrivacy.shouldSecure(
             vaultSurfaceVisible = false,
-            pairingSecretVisible = secret != null,
+            pairingSecretVisible = SyncPrivacy.secretVisible(secret != null, joinSecret),
             vaultMediaActive = false
         )
     )
@@ -580,6 +581,9 @@ private fun SyncCard(context: Context, onRemoteCommand: (RemoteCommand) -> Unit)
                             // connected client after disposal or its socket would leak.
                             coroutineContext.ensureActive()
                             client = connecting
+                            // The parsed key lives inside the established channel; drop the copy
+                            // held in the text field so the secret is no longer on screen.
+                            joinSecret = ""
                             joinStatus = "متصل شد"
                         } catch (cancelled: CancellationException) {
                             throw cancelled

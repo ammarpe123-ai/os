@@ -187,7 +187,9 @@ class SyncCryptoTest {
         val code = zeroPadded.displayCode()
         assertFalse(zeroPadded.verifyCode(code.substring(1)))
         assertFalse(zeroPadded.verifyCode(code + "0"))
-        assertTrue(zeroPadded.verifyCode(code.chunked(3).joinToString("-")))
+        // A dashed / spaced rendering is no longer filtered into a match: only the exact six ASCII
+        // digits the user was shown are accepted.
+        assertFalse(zeroPadded.verifyCode(code.chunked(3).joinToString("-")))
     }
 
     @Test

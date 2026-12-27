@@ -248,4 +248,31 @@ class PluginRegistryTest {
         }
     }
 
+    @Test
+    fun `an oversized but valid registry is recoverable instead of a dead end`() {
+        val file = File.createTempFile("plugins", ".json")
+        try {
+            // A well-formed JSON array that is larger than the registry size limit. It used to
+            // parse "successfully" in isRegistryUnreadable(), so recoverCorruptRegistry() did
+            // nothing and the user was stuck with an unreadable file.
+            file.writeText("[" + " ".repeat((4L * 1024L * 1024L).toInt() + 8) + "]")
+            val registry = PluginRegistry(file, emptySet())
+
+            assertTrue(registry.installed().isEmpty())
+            assertNotNull(registry.loadError())
+            assertTrue(
+                "an oversized registry must be reported as unreadable",
+                registry.isRegistryUnreadable()
+            )
+
+            val backup = registry.recoverCorruptRegistry()
+
+            assertNotNull(backup)
+            assertFalse(file.exists())
+            assertFalse(registry.isRegistryUnreadable())
+        } finally {
+            file.delete()
+        }
+    }
+
 }

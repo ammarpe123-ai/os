@@ -24,13 +24,14 @@ class PairingSecret(val bytes: ByteArray) {
     }
 
     fun verifyCode(candidate: String): Boolean {
-        // Require exactly six digits. Padding a short input would accept "12345" for the
-        // displayed code "012345", i.e. a code the user was never shown.
-        val digits = candidate.filter { it.isDigit() }
-        if (digits.length != CODE_LENGTH) return false
+        // Require exactly six ASCII digits. Never filter or pad the input: coercion would accept
+        // "12345" for the displayed "012345", "12 34 56", or "abc123456" for a code the user was
+        // never shown, and Char.isDigit() also accepts non-ASCII Unicode digits.
+        if (candidate.length != CODE_LENGTH) return false
+        if (!candidate.all { it in '0'..'9' }) return false
         return SyncCrypto.constantTimeEquals(
             displayCode().toByteArray(),
-            digits.toByteArray()
+            candidate.toByteArray()
         )
     }
 

@@ -36,6 +36,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import com.path.player.sync.RemoteCommandApplication
+import com.path.player.sync.RemotePlaybackController
+import com.path.player.sync.UnavailableRemoteController
 import com.path.player.AudioStudioSettings
 import com.path.player.SubtitleAppearance
 import com.path.player.core.model.MediaIdentity
@@ -479,30 +482,41 @@ private fun OsDestinationContent(
                 experienceMode = experienceMode,
                 appLock = appLock,
                 onRemoteCommand = { command ->
-                    player?.let { p ->
-                        val apply: () -> Unit = {
-                            when (command.type) {
-                                com.path.player.sync.RemoteCommandType.PLAY -> p.play()
-                                com.path.player.sync.RemoteCommandType.PAUSE -> p.pause()
-                                com.path.player.sync.RemoteCommandType.STOP -> p.stop()
-                                com.path.player.sync.RemoteCommandType.SEEK_TO ->
-                                    command.value?.let { p.seekTo(it.toLong()) }
-                                com.path.player.sync.RemoteCommandType.SET_VOLUME ->
-                                    command.value?.let { p.volume = it.toFloat() }
-                                com.path.player.sync.RemoteCommandType.SET_SPEED ->
-                                    command.value?.let { p.setPlaybackSpeed(it.toFloat()) }
-                                com.path.player.sync.RemoteCommandType.NEXT ->
-                                    if (p.hasNextMediaItem()) p.seekToNextMediaItem()
-                                com.path.player.sync.RemoteCommandType.PREVIOUS ->
-                                    if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
+                    val p = player
+                    if (p == null) {
+                        // No player to act on: let RemoteCommandApplication throw so the sync host
+                        // replies with an ERROR frame instead of a false success ACK.
+                        RemoteCommandApplication.apply(UnavailableRemoteController, command)
+                    } else {
+                        val controller = Media3RemoteController(p)
+                        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+                        val latch = java.util.concurrent.CountDownLatch(1)
+                        // The host only ACKs after this returns; capture any apply error so it can
+                        // be rethrown on the host worker thread instead of being swallowed.
+                        val apply = Runnable {
+                            try {
+                                RemoteCommandApplication.apply(controller, command)
+                            } catch (error: Throwable) {
+                                failure.set(error)
+                            } finally {
+                                latch.countDown()
                             }
-                            Unit
                         }
                         if (Looper.myLooper() == p.applicationLooper) {
-                            apply()
+                            apply.run()
                         } else {
-                            Handler(p.applicationLooper).post(apply)
+                            if (!Handler(p.applicationLooper).post(apply)) {
+                                throw IllegalStateException("زمان‌بندی فرمان روی رشتهٔ پخش ممکن نشد.")
+                            }
+                            if (!latch.await(
+                                    RemoteCommandApplication.APPLY_TIMEOUT_MS,
+                                    java.util.concurrent.TimeUnit.MILLISECONDS
+                                )
+                            ) {
+                                throw IllegalStateException("فرمان در زمان مجاز اعمال نشد.")
+                            }
                         }
+                        failure.get()?.let { throw it }
                     }
                 }
             )
@@ -648,4 +662,17 @@ internal fun OsPlaylistPickerDialog(
             }
         }
     )
+}
+
+/** Thin adapter from a Media3 [Player] to the testable remote-command surface. */
+private class Media3RemoteController(private val player: Player) : RemotePlaybackController {
+    override val isAvailable: Boolean get() = true
+    override fun play() = player.play()
+    override fun pause() = player.pause()
+    override fun stop() = player.stop()
+    override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+    override fun setVolume(volume: Float) { player.volume = volume }
+    override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+    override fun skipToNext() { if (player.hasNextMediaItem()) player.seekToNextMediaItem() }
+    override fun skipToPrevious() { if (player.hasPreviousMediaItem()) player.seekToPreviousMediaItem() }
 }

@@ -499,11 +499,8 @@ class TranscriptionService : Service() {
                 )
             }
         )
-        // ASR is complete. Keeping a fully recognized checkpoint would make a later
-        // resume seek past the end and decode nothing, so the source transcript below
-        // becomes the durable artifact instead.
-        checkpointStore.delete(mediaUri, modelId)
-
+        // ASR is complete. The source transcript below becomes the durable artifact, so the
+        // resumable checkpoint is discarded — but only after that save succeeds (see below).
         val sourceLanguage = SpokenLanguageDetector.normalizeTag(result.languageTag)
             ?: SpokenLanguageDetector.normalizeTag(effectiveModel.languageTag)
             ?: "und"
@@ -522,7 +519,12 @@ class TranscriptionService : Service() {
             sourceLanguageTag = sourceLanguage,
             detectionEvidence = detectionEvidence
         )
-        withContext(Dispatchers.IO) { StudioStore(this@TranscriptionService).saveTranscript(sourceTranscript) }
+        TranscriptionDurability.saveTranscriptThenClearCheckpoint(
+            saveTranscript = {
+                withContext(Dispatchers.IO) { StudioStore(this@TranscriptionService).saveTranscript(sourceTranscript) }
+            },
+            clearCheckpoint = { checkpointStore.delete(mediaUri, modelId) }
+        )
 
         val warnings = ArrayList<String>(result.warnings)
         warnings += detectionWarnings

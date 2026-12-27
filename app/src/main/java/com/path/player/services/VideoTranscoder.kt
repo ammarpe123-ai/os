@@ -25,6 +25,7 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import com.path.player.feature.player.HdrToneMapStrategy
 import com.path.player.studio.TranscodeCapability
+import com.path.player.studio.TranscodeOutputPolicy
 import com.path.player.studio.TranscodeRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +128,12 @@ object VideoTranscoder {
                             "رمزگذار دستگاه کدک دیگری انتخاب کرد."
                     )
                 }
+                if (!TranscodeOutputPolicy.durationWithinTolerance(validated.durationMs, request.outputDurationMs)) {
+                    add(
+                        "مدت خروجی ${validated.durationMs} میلی‌ثانیه با برش درخواستی ${request.outputDurationMs} " +
+                            "میلی‌ثانیه در محدودهٔ مجاز نیست؛ برش دقیقاً اعمال نشده است."
+                    )
+                }
                 val actualVideo = validated.actualVideoBitrateKbps
                 if (actualVideo != null && actualVideo > 0 &&
                     kotlin.math.abs(actualVideo - request.videoBitrateKbps) >
@@ -153,7 +160,10 @@ object VideoTranscoder {
                     add("خروجی هنوز نشانه‌های HDR دارد؛ نگاشت تن کامل اعمال نشد.")
                 }
             }
-            validated.copy(warnings = warnings)
+            validated.copy(
+                warnings = warnings,
+                toneMapped = TranscodeOutputPolicy.effectiveToneMapped(validated.toneMapped, outputStillHdr)
+            )
         } catch (cancelled: CancellationException) {
             transformer.cancel()
             progressJob.cancel()
@@ -314,6 +324,9 @@ object VideoTranscoder {
             }
             if (videoMime == null) throw IOException("خروجی هیچ جریان ویدیویی معتبری ندارد.")
             if (!request.removeAudio && !hasAudio) throw IOException("خروجی جریان صدا را از دست داد.")
+            if (TranscodeOutputPolicy.hasUnexpectedAudio(request.removeAudio, hasAudio)) {
+                throw IOException("خروجی با وجود درخواست حذف صدا هنوز جریان صدا دارد؛ خروجی معتبر نیست.")
+            }
             val durationMs = readDurationMs(context, Uri.fromFile(output))
                 .takeIf { it > 0 } ?: exportResult.durationMs
             if (durationMs <= 0) throw IOException("مدت خروجی قابل خواندن نیست.")
