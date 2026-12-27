@@ -41,6 +41,12 @@ fun OsAmbientBackground(
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalOsColors.current
+    // AGS ambient intensity scales the three glows only; the base gradient stays readable so
+    // "off" is a calmer surface, never a blank one.
+    val ambient = LocalOsGraphics.current.normalizedAmbient
+    val glowPrimary = colors.ambientPrimary.copy(alpha = colors.ambientPrimary.alpha * ambient)
+    val glowSecondary = colors.ambientSecondary.copy(alpha = colors.ambientSecondary.alpha * ambient)
+    val glowAccent = colors.accentGlow.copy(alpha = 0.10f * ambient)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -50,33 +56,35 @@ fun OsAmbientBackground(
                         listOf(colors.backgroundGlow, colors.background, colors.background)
                     )
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(colors.ambientPrimary, Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.04f),
-                        radius = size.minDimension * 0.95f
-                    ),
-                    radius = size.minDimension * 0.95f,
-                    center = Offset(size.width * 0.88f, size.height * 0.04f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(colors.ambientSecondary, Color.Transparent),
-                        center = Offset(size.width * 0.08f, size.height * 0.42f),
-                        radius = size.minDimension * 0.80f
-                    ),
-                    radius = size.minDimension * 0.80f,
-                    center = Offset(size.width * 0.08f, size.height * 0.42f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(colors.accentGlow.copy(alpha = 0.10f), Color.Transparent),
-                        center = Offset(size.width * 0.50f, size.height * 0.98f),
-                        radius = size.minDimension * 0.70f
-                    ),
-                    radius = size.minDimension * 0.70f,
-                    center = Offset(size.width * 0.50f, size.height * 0.98f)
-                )
+                if (ambient > 0f) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowPrimary, Color.Transparent),
+                            center = Offset(size.width * 0.88f, size.height * 0.04f),
+                            radius = size.minDimension * 0.95f
+                        ),
+                        radius = size.minDimension * 0.95f,
+                        center = Offset(size.width * 0.88f, size.height * 0.04f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowSecondary, Color.Transparent),
+                            center = Offset(size.width * 0.08f, size.height * 0.42f),
+                            radius = size.minDimension * 0.80f
+                        ),
+                        radius = size.minDimension * 0.80f,
+                        center = Offset(size.width * 0.08f, size.height * 0.42f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(glowAccent, Color.Transparent),
+                            center = Offset(size.width * 0.50f, size.height * 0.98f),
+                            radius = size.minDimension * 0.70f
+                        ),
+                        radius = size.minDimension * 0.70f,
+                        center = Offset(size.width * 0.50f, size.height * 0.98f)
+                    )
+                }
             },
         content = content
     )
@@ -200,10 +208,12 @@ fun OsGlassPanel(
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalOsColors.current
-    val base = colors.glassSurface.copy(
-        alpha = if (colors.isDark) OsGlass.SURFACE_ALPHA else 0.94f
-    )
-    val highlight = colors.edgeHighlight.copy(alpha = OsGlass.HIGHLIGHT_ALPHA)
+    // AGS glass intensity scales translucency. Clamped so "glass" stays legible and "matte"
+    // never becomes a fully opaque slab.
+    val glass = LocalOsGraphics.current.normalizedGlass
+    val baseAlpha = (if (colors.isDark) OsGlass.SURFACE_ALPHA else 0.94f) * glass
+    val base = colors.glassSurface.copy(alpha = baseAlpha.coerceIn(0.35f, 1f))
+    val highlight = colors.edgeHighlight.copy(alpha = OsGlass.HIGHLIGHT_ALPHA * glass)
     val lift = if (colors.isDark) {
         Modifier
     } else {

@@ -164,7 +164,8 @@ internal fun SettingsScreen(
     modifier: Modifier = Modifier,
     experienceMode: OsExperienceMode = OsExperienceMode.DEFAULT,
     appLock: AppLockSettings = AppLockSettings.DEFAULT,
-    onAppLockChange: (AppLockSettings) -> Unit = {}
+    onAppLockChange: (AppLockSettings) -> Unit = {},
+    onOpenAgs: () -> Unit = {}
 ) {
     var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
@@ -324,6 +325,27 @@ internal fun SettingsScreen(
                     checked = appearance.showHiddenFolders,
                     onCheckedChange = { onAppearanceChange(appearance.copy(showHiddenFolders = it)) }
                 )
+            }
+        }
+
+        }
+        if (visible(AuroraSettingsSection.GRAPHICS)) {
+        item { OsSectionHeader("گرافیک و فضای بصری", eyebrow = "AGS") }
+        item {
+            OsSectionCard(
+                title = "مرکز گرافیک AGS",
+                subtitle = "پروفایل‌های ظاهری، عمق، جلوه‌ها و عیب‌یابی گرافیک",
+                icon = Icons.Outlined.Tune
+            ) {
+                Text(
+                    "ظاهر، درخشش محیطی، شفافیت شیشه و تناسب تصویر را در یک مرکز واحد مدیریت کن. " +
+                        "هر پروفایل پیکربندی مستقل خودش را دارد و هیچ تنظیمی بدون تأیید تو جایگزین نمی‌شود.",
+                    color = OsPalette.textMuted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = onOpenAgs, modifier = Modifier.fillMaxWidth()) {
+                    Text("بازکردن مرکز گرافیک AGS")
+                }
             }
         }
 

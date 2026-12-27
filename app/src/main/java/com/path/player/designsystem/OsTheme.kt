@@ -515,6 +515,8 @@ fun OsTheme(
     systemDarkTheme: Boolean = isSystemInDarkTheme(),
     systemAnimatorScale: Float = 1f,
     forceRtl: Boolean = true,
+    /** AGS presentation tuning: ambient glow, glass translucency and an extra reduced-motion flag. */
+    graphics: OsGraphicsTuning = OsGraphicsTuning.DEFAULT,
     content: @Composable () -> Unit
 ) {
     val isDark = when (appearance.themeMode) {
@@ -523,7 +525,9 @@ fun OsTheme(
         OsThemeMode.DARK -> true
     }
     val colors = osColors(isDark = isDark, accent = appearance.accent)
-    val motion = OsMotion.resolve(appearance.reducedMotion, systemAnimatorScale)
+    // The AGS reduced-motion choice is OR-ed with the explicit appearance preference, so a
+    // profile can only ever *reduce* motion; it can never force animation the user turned off.
+    val motion = OsMotion.resolve(appearance.reducedMotion || graphics.reduceMotion, systemAnimatorScale)
     val view = LocalView.current
     val activityWindow = view.context.findActivity()?.window
     // Read here so a screen raising the dark-content flag recomposes this effect immediately.
@@ -551,6 +555,7 @@ fun OsTheme(
         LocalOsColors provides colors,
         LocalOsDensity provides appearance.density,
         LocalOsMotion provides motion,
+        LocalOsGraphics provides graphics,
         LocalLayoutDirection provides if (forceRtl) LayoutDirection.Rtl else LocalLayoutDirection.current
     ) {
         MaterialTheme(

@@ -62,6 +62,9 @@ import com.path.player.ui.components.Aurora3Dialog
 import com.path.player.ui.components.OsSelectableRow
 import com.path.player.ui.studio.StudioActions
 import com.path.player.ui.studio.StudioScreen
+import com.path.player.ui.ags.AgsActions
+import com.path.player.ui.ags.AgsScreen
+import com.path.player.ui.ags.AgsUiState
 import com.path.player.ui.aurora2.AuroraNavLayout
 import com.path.player.ui.aurora2.AuroraNavigationModel
 
@@ -139,6 +142,8 @@ internal data class LibraryActions(
     val onCloseHistory: () -> Unit,
     val onOpenIntelligence: () -> Unit,
     val onCloseIntelligence: () -> Unit,
+    val onOpenAgs: () -> Unit,
+    val onCloseAgs: () -> Unit,
     val onPlayAt: (String, Long) -> Unit,
     val onDownloadSubtitle: (String, ByteArray) -> Unit,
     val onSaveTranslatedSubtitle: (String, ByteArray) -> Unit,
@@ -169,13 +174,27 @@ internal fun OsAppShell(
     onVideoSizeChanged: (androidx.media3.common.VideoSize) -> Unit = {},
     showIntelligence: Boolean = false,
     intelligenceTranscripts: Map<String, com.path.player.studio.VideoTranscript> = emptyMap(),
-    intelligenceLoading: Boolean = false
+    intelligenceLoading: Boolean = false,
+    showAgs: Boolean = false,
+    agsUi: AgsUiState? = null,
+    agsActions: AgsActions? = null
 ) {
     var moreOpen by remember { mutableStateOf(false) }
     val effectiveDestination = OsNavigationModel.effectiveDestination(selectedDestination, experienceMode)
     val showChrome = !playerUi.isFullscreen && !isPlayerOpen && !showHistory && !showIntelligence &&
-        !isInPictureInPicture
+        !showAgs && !isInPictureInPicture
     BackHandler(enabled = moreOpen) { moreOpen = false }
+
+    // AGS is a first-class full-window area: it paints edge-to-edge like the player, consumes its
+    // own insets, and replaces the whole chrome (nav bar included) while open.
+    if (showAgs && agsUi != null && agsActions != null) {
+        OsAmbientBackground(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            OsContentFrame {
+                AgsScreen(state = agsUi, actions = agsActions, onBack = libraryActions.onCloseAgs)
+            }
+        }
+        return
+    }
 
     // Key events only reach a handler while something in its subtree owns focus, and the shell has
     // no focusable root of its own. Focusing the shell root once (and again whenever a full-screen
@@ -587,7 +606,8 @@ private fun OsDestinationContent(
                 onAppLockChange = onAppLockChange,
                 personalization = personalization,
                 personalizationActions = personalizationActions,
-                experienceMode = experienceMode
+                experienceMode = experienceMode,
+                onOpenAgs = libraryActions.onOpenAgs
             )
             }
         }

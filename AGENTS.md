@@ -744,3 +744,31 @@ by compilation, unit tests and lint, and must be flagged for device QA.
 - Blocked pending approval: sleep-timer actions reachable by any app on the exported
   `OsPlaybackService` (needs a non-exported channel or signature permission), `dataExtractionRules`,
   and MediaSession controller scoping. Device QA still impossible (no adb device, no emulator, no KVM).
+
+## OS 6.0 — AGS native graphics & spatial control center (branch `feature/ags-native-graphics-control-center`)
+
+- Isolated feature branch from `development/os-6.0-media-intelligence-20261223` @ `bad62c2`.
+  Do not merge to the development branch, `main`, PR #11, release branches/tags or signing.
+- AGS is a first-class phone-first native area (Settings → «گرافیک AGS»), **not** a webview or
+  fake system-settings clone. Full-window and inset-aware via an early-return branch in `OsAppShell`.
+- `designsystem/OsGraphicsTuning.kt` (`OsGraphicsTuning` + `LocalOsGraphics`) is the only runtime
+  effect surface: `OsAmbientBackground` scales its glow by `ambientScale`, `OsGlassPanel` scales
+  its opacity by `glassScale`, and `reduceMotion` is OR-ed with `OsAppearance.reducedMotion`
+  (AGS can only reduce motion, never force it). `OsTheme(graphics = …)` defaults to identity.
+- `graphics/AgsConfig.kt` (enums, `AgsConfiguration`, per-profile `AgsProfiles` defaults),
+  `AgsStore.kt` (`AgsState` + `os_ags` prefs; missing/unknown keys fall back to the **profile's**
+  default), `AgsTuning.kt` (pure config→effect map), `AgsCapabilities.kt` +
+  `AgsCapabilityProbe.kt` (real EGL/GLES/Vulkan/ABI probe off the main thread), `AgsControlCatalog.kt`.
+- Applied controls: animation quality, ambient lighting, glass translucency, video fit (live
+  Media3 resize mode). AA / shadows / scene lighting / shaders / blur / colour / render quality are
+  listed `NOT_APPLIED` with reasons — never dead toggles.
+- Profiles: Classic, Aurora, Spatial, Cinematic, Performance, Custom — each independently persisted;
+  activating a different profile confirms first and never mutates other profiles. Aurora default =
+  identity tuning, so first run looks unchanged.
+- Diagnostics: device capabilities are real; the UI frame meter (`rememberUiFrameStats`, Choreographer)
+  measures **interface** frames only. Decoder FPS / GPU load / thermals / telemetry are declared not
+  collected. No fabricated metrics.
+- UI: `ui/ags/AgsScreen.kt` (overview / profiles / diagnostics / compatibility), `AgsFrameMeter.kt`,
+  `AgsUiState.kt`. Tests: `app/src/test/.../graphics/*` and `ui/aurora2/AgsSettingsModelTest.kt`.
+- No manifest/permission/schema/dependency/version/signing change. Doc:
+  `docs/OS6.0-AGS-NATIVE-GRAPHICS-CONTROL-CENTER.md`. Device/emulator QA still pending.

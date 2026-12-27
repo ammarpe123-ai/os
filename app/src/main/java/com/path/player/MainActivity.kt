@@ -189,6 +189,12 @@ import com.path.player.designsystem.OsAppearance
 import com.path.player.designsystem.OsAppearanceStore
 import com.path.player.designsystem.OsTheme
 import com.path.player.designsystem.SharedPreferencesOsPreferenceStore
+import com.path.player.graphics.AgsState
+import com.path.player.graphics.AgsStore
+import com.path.player.graphics.AgsTuning
+import com.path.player.graphics.AgsVideoFit
+import com.path.player.ui.ags.AgsActions
+import com.path.player.ui.ags.AgsUiState
 import com.path.player.domain.library.MediaLibraryRepository
 import com.path.player.library.LibraryVideo
 import com.path.player.library.MediaFolderScanner
@@ -500,6 +506,19 @@ private fun OsPlayerApp(
         appearance = next
         appearanceStore.save(next)
     }
+    // AGS graphics control center. Its own preference file, independent of appearance; profiles
+    // never share storage. Defaults reproduce the shipped look (identity tuning) exactly.
+    val agsPreferences = remember {
+        context.getSharedPreferences(AgsStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    }
+    val agsStore = remember(agsPreferences) {
+        AgsStore(SharedPreferencesOsPreferenceStore(agsPreferences))
+    }
+    var agsState by remember { mutableStateOf(agsStore.load()) }
+    fun updateAgsState(next: AgsState) {
+        agsState = next
+        agsStore.save(next)
+    }
     val systemAnimatorScale = remember {
         runCatching {
             Settings.Global.getFloat(
@@ -715,6 +734,12 @@ private fun OsPlayerApp(
             )
         )
     }
+    // Applies an AGS video fit to the live player and persists it, exactly like the overlay's
+    // resize control. It is the single runtime source the AGS quick control reads back.
+    fun applyAgsVideoFit(fit: AgsVideoFit) {
+        resizeMode = fit.resizeMode
+        playerPreferences.edit().putInt("resize_mode", fit.resizeMode).apply()
+    }
     var subtitleOffsetMs by remember { mutableStateOf(0) }
     var isApplyingSubtitleOffset by remember { mutableStateOf(false) }
     var subtitleOffsetRequestId by remember { mutableStateOf(0L) }
@@ -794,6 +819,7 @@ private fun OsPlayerApp(
     }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showIntelligence by rememberSaveable { mutableStateOf(false) }
+    var showAgs by rememberSaveable { mutableStateOf(false) }
     // Transcripts are loaded only when the intelligence screen opens; keystrokes never touch disk.
     var intelligenceTranscripts by remember { mutableStateOf<Map<String, VideoTranscript>>(emptyMap()) }
     // Transcript data is deliberately not saved into the instance state (it can be large). It is
@@ -878,7 +904,11 @@ private fun OsPlayerApp(
     BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && showIntelligence) {
         showIntelligence = false
     }
-    BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && !showIntelligence && selectedDestination != OsMainDestination.HOME) {
+    // AGS owns its sub-page back stack; this only fires on its root page.
+    BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && !showIntelligence && showAgs) {
+        showAgs = false
+    }
+    BackHandler(enabled = !isFullscreen && !isPlayerOpen && !showHistory && !showIntelligence && !showAgs && selectedDestination != OsMainDestination.HOME) {
         selectedDestination = OsMainDestination.HOME
     }
     LaunchedEffect(seekFeedbackVersion) {
@@ -2725,7 +2755,11 @@ private fun OsPlayerApp(
         }
     }
 
-    OsTheme(appearance = appearance, systemAnimatorScale = systemAnimatorScale) {
+    OsTheme(
+        appearance = appearance,
+        systemAnimatorScale = systemAnimatorScale,
+        graphics = AgsTuning.toGraphicsTuning(agsState.active)
+    ) {
         val historyRecoveryAvailable = when (val repository = libraryRepository) {
             is SharedPreferencesMediaLibraryRepository -> repository.quarantinedHistory() != null
             is MediaLibraryStore -> repository.historyRecoveryAvailable
@@ -2843,6 +2877,35 @@ private fun OsPlayerApp(
             showIntelligence = showIntelligence,
             intelligenceTranscripts = intelligenceTranscripts,
             intelligenceLoading = intelligenceLoading,
+            showAgs = showAgs,
+            agsUi = AgsUiState(
+                ags = agsState,
+                liveResizeMode = resizeMode,
+                experienceMode = appearance.experienceMode
+            ),
+            agsActions = AgsActions(
+                onActivateProfile = { profile ->
+                    // Switching profiles applies only that profile's config to the live
+                    // interface; every other profile's stored configuration is untouched.
+                    updateAgsState(agsState.withActive(profile))
+                    applyAgsVideoFit(agsState.configFor(profile).videoFit)
+                },
+                onUpdateConfig = { profile, config ->
+                    updateAgsState(agsState.withConfig(profile, config))
+                    if (profile == agsState.activeProfile) {
+                        applyAgsVideoFit(config.videoFit)
+                    }
+                },
+                onApplyVideoFit = { fit ->
+                    applyAgsVideoFit(fit)
+                    updateAgsState(
+                        agsState.withConfig(
+                            agsState.activeProfile,
+                            agsState.active.copy(videoFit = fit)
+                        )
+                    )
+                }
+            ),
             selectedDestination = selectedDestination,
             appearance = appearance,
             onAppearanceChange = ::updateAppearance,
@@ -2999,6 +3062,12 @@ private fun OsPlayerApp(
                 onCloseHistory = { showHistory = false },
                 onOpenIntelligence = { showIntelligence = true },
                 onCloseIntelligence = { showIntelligence = false },
+                onOpenAgs = {
+                    showAgs = true
+                    showIntelligence = false
+                    showHistory = false
+                },
+                onCloseAgs = { showAgs = false },
                 onPlayAt = { uri, positionMs ->
                     isPlayerOpen = true
                     isFullscreen = true
