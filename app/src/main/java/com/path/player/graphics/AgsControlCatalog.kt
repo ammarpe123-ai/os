@@ -4,14 +4,18 @@ package com.path.player.graphics
  * The catalogue of graphics controls AGS can show, each with a truthful status. Only controls
  * with [AgsControlStatus.APPLIED] are interactive; the rest are listed so the user can see why
  * they are not offered, instead of being faked with a dead toggle.
+ *
+ * [AgsControlStatus.PLAYER_OWNED] exists for one control: video fit. It is real and supported,
+ * but it belongs to the player and its own persisted setting, so AGS never edits it.
  */
 enum class AgsControlStatus(val label: String, val interactive: Boolean) {
     APPLIED("اعمال می‌شود", true),
-    NOT_APPLIED("به خط لولهٔ پخش اعمال نمی‌شود", false)
+    NOT_APPLIED("به خط لولهٔ پخش اعمال نمی‌شود", false),
+    PLAYER_OWNED("در پخش‌کننده، نه AGS", false)
 }
 
 /** Which editable profile field a control maps to, or null for read-only informational rows. */
-enum class AgsProfileField { MOTION, AMBIENT, GLASS, VIDEO_FIT }
+enum class AgsProfileField { MOTION, AMBIENT, GLASS, DEPTH, VIGNETTE }
 
 data class AgsControlEntry(
     val id: String,
@@ -46,11 +50,26 @@ object AgsControlCatalog {
             field = AgsProfileField.GLASS
         ),
         AgsControlEntry(
+            id = "depth",
+            title = "عمق سطوح",
+            status = AgsControlStatus.APPLIED,
+            detail = "سایه، هایلایت لبه و برق سطح را کم یا زیاد می‌کند؛ «مسطح» سایه را کامل حذف می‌کند.",
+            field = AgsProfileField.DEPTH
+        ),
+        AgsControlEntry(
+            id = "vignette",
+            title = "قاب لبهٔ رابط",
+            status = AgsControlStatus.APPLIED,
+            detail = "تیره‌شدن ملایم لبه‌های صفحه را تغییر می‌دهد؛ فقط پشت رابط، هرگز روی ویدیو.",
+            field = AgsProfileField.VIGNETTE
+        ),
+        AgsControlEntry(
             id = "video_fit",
             title = "تناسب تصویر ویدیو",
-            status = AgsControlStatus.APPLIED,
-            detail = "حالت اندازهٔ PlayerView را روی پخش زنده اعمال می‌کند (تناسب، پرکردن، بزرگ‌نمایی، عرض/ارتفاع ثابت).",
-            field = AgsProfileField.VIDEO_FIT
+            status = AgsControlStatus.PLAYER_OWNED,
+            detail = "واقعی است اما مال پخش‌کننده است: از تنظیمات و پوشش پخش تغییر می‌کند و در " +
+                "os_player_settings ذخیره می‌شود. AGS عمداً هیچ کنترلی روی آن ندارد تا تغییر " +
+                "پروفایل هرگز اندازهٔ تصویر را جابه‌جا نکند."
         ),
         AgsControlEntry(
             id = "anti_aliasing",
@@ -60,9 +79,9 @@ object AgsControlCatalog {
         ),
         AgsControlEntry(
             id = "shadows",
-            title = "سایه‌ها",
+            title = "سایهٔ صحنه",
             status = AgsControlStatus.NOT_APPLIED,
-            detail = "سایهٔ سطوح از توکن‌های ثیم می‌آید و در این نسخه کنترل کاربر نیست."
+            detail = "سایهٔ سطوح رابط با «عمق سطوح» کنترل می‌شود، اما OS سایهٔ سه‌بعدی صحنه ندارد."
         ),
         AgsControlEntry(
             id = "lighting",
@@ -99,4 +118,7 @@ object AgsControlCatalog {
     val applied: List<AgsControlEntry> get() = entries.filter { it.status == AgsControlStatus.APPLIED }
 
     val informational: List<AgsControlEntry> get() = entries.filter { it.status == AgsControlStatus.NOT_APPLIED }
+
+    /** Controls that are real but owned by the player, so AGS never edits them. */
+    val playerOwned: List<AgsControlEntry> get() = entries.filter { it.status == AgsControlStatus.PLAYER_OWNED }
 }

@@ -43,10 +43,14 @@ fun OsAmbientBackground(
     val colors = LocalOsColors.current
     // AGS ambient intensity scales the three glows only; the base gradient stays readable so
     // "off" is a calmer surface, never a blank one.
-    val ambient = LocalOsGraphics.current.normalizedAmbient
+    val graphics = LocalOsGraphics.current
+    val ambient = graphics.normalizedAmbient
+    val vignette = graphics.normalizedVignette
     val glowPrimary = colors.ambientPrimary.copy(alpha = colors.ambientPrimary.alpha * ambient)
     val glowSecondary = colors.ambientSecondary.copy(alpha = colors.ambientSecondary.alpha * ambient)
     val glowAccent = colors.accentGlow.copy(alpha = 0.10f * ambient)
+    // Interface framing only: drawn behind the UI, under the content, and never over video.
+    val vignetteColor = Color.Black.copy(alpha = vignette * if (colors.isDark) 0.85f else 0.55f)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -83,6 +87,18 @@ fun OsAmbientBackground(
                         ),
                         radius = size.minDimension * 0.70f,
                         center = Offset(size.width * 0.50f, size.height * 0.98f)
+                    )
+                }
+                if (vignette > 0f) {
+                    // Edge-only darkening: fully transparent across the reading area, so text
+                    // contrast in the middle of the screen is unaffected.
+                    val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Transparent, vignetteColor),
+                            center = center,
+                            radius = size.maxDimension * 0.72f
+                        )
                     )
                 }
             },
@@ -153,24 +169,30 @@ fun OsSpatialSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalOsColors.current
+    // AGS depth scales shadow, edge highlight and sheen. Depth 0 is a flat surface with no
+    // shadow work at all, which is what the Performance profile selects.
+    val depthScale = LocalOsGraphics.current.normalizedDepth
     val top = if (colors.isDark) lerp(color, Color.White, 0.05f) else color
     val bottom = if (colors.isDark) color else lerp(color, colors.background, 0.035f)
     val borderAlpha = if (colors.isDark) depth.borderAlpha else depth.borderAlpha.coerceAtLeast(0.60f)
     val border = borderColor.copy(alpha = (borderColor.alpha * borderAlpha).coerceIn(0f, 1f))
-    val highlight = colors.edgeHighlight.copy(alpha = colors.edgeHighlight.alpha * depth.highlightAlpha)
+    val highlight = colors.edgeHighlight.copy(
+        alpha = (colors.edgeHighlight.alpha * depth.highlightAlpha * depthScale).coerceIn(0f, 1f)
+    )
     val sheenIntensity = when (depth) {
         OsDepth.SUNKEN, OsDepth.BASE -> 0f
         OsDepth.RAISED -> 0.25f
         OsDepth.ELEVATED -> 0.45f
         OsDepth.FLOATING -> 0.6f
-    }
+    } * depthScale
+    val elevationDp = depth.elevationDp * depthScale
     Box(
         modifier = modifier
             .then(if (sheenIntensity > 0f) Modifier.auroraSheen(sheenIntensity) else Modifier)
             .then(
-                if (depth.elevationDp > 0) {
+                if (elevationDp > 0f) {
                     Modifier.shadow(
-                        elevation = depth.elevationDp.dp,
+                        elevation = elevationDp.dp,
                         shape = shape,
                         clip = false,
                         ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.10f),
@@ -210,15 +232,17 @@ fun OsGlassPanel(
     val colors = LocalOsColors.current
     // AGS glass intensity scales translucency. Clamped so "glass" stays legible and "matte"
     // never becomes a fully opaque slab.
-    val glass = LocalOsGraphics.current.normalizedGlass
+    val graphics = LocalOsGraphics.current
+    val glass = graphics.normalizedGlass
     val baseAlpha = (if (colors.isDark) OsGlass.SURFACE_ALPHA else 0.94f) * glass
     val base = colors.glassSurface.copy(alpha = baseAlpha.coerceIn(0.35f, 1f))
     val highlight = colors.edgeHighlight.copy(alpha = OsGlass.HIGHLIGHT_ALPHA * glass)
-    val lift = if (colors.isDark) {
+    val liftElevation = 8.dp * graphics.normalizedDepth
+    val lift = if (colors.isDark || liftElevation <= 0.dp) {
         Modifier
     } else {
         Modifier.shadow(
-            elevation = 8.dp,
+            elevation = liftElevation,
             shape = shape,
             clip = false,
             ambientColor = Color.Black.copy(alpha = 0.10f),

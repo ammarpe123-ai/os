@@ -3,11 +3,17 @@ package com.path.player.graphics
 /**
  * AGS configuration — the Aurora Graphics & Spatial control center.
  *
- * Every field maps to a real, applied effect:
+ * Every field maps to a real, applied *interface* effect:
  *  - [motion] drives the motion tokens that already gate every animation.
  *  - [ambient] scales the interface backdrop glow drawn by `OsAmbientBackground`.
  *  - [glass] scales the opacity of every glass surface drawn by `OsGlassPanel`.
- *  - [videoFit] sets the Media3 `PlayerView` resize mode (the same value the player exposes).
+ *  - [depth] scales surface shadow, edge highlight and sheen in `OsSpatialSurface`.
+ *  - [vignette] frames the interface with a soft edge darkening in `OsAmbientBackground`.
+ *
+ * AGS owns interface presentation only. It has no field, mapping or side effect that can change
+ * video playback: resize mode, crop/zoom, aspect ratio, decoder, Surface, HDR or colour are not
+ * part of this model, so activating a profile cannot alter them. Video fit stays a standalone
+ * player setting in the player's own preference file (`os_player_settings`).
  *
  * Nothing here claims an anti-aliasing, shadow, shader or colour-processing stage the app does
  * not have; those live in [AgsControlCatalog] with a truthful "not applied" status.
@@ -52,37 +58,34 @@ enum class AgsGlass(val storageValue: String, val label: String, val scale: Floa
 }
 
 /**
- * Video presentation fit, mirroring the Media3 `AspectRatioFrameLayout` resize modes this
- * build already exposes in Settings and the player overlay. The integer values match those
- * constants exactly (asserted by `AgsTuningTest`), so applying one is a real resize.
+ * Interface depth: how strongly surfaces cast shadow, highlight their top edge and catch the
+ * diagonal sheen. Purely a Compose drawing property — it never touches video surfaces.
  */
-enum class AgsVideoFit(
-    val storageValue: String,
-    val label: String,
-    val resizeMode: Int
-) {
-    FIT("fit", "تناسب", MODE_FIT),
-    FILL("fill", "پرکردن", MODE_FILL),
-    ZOOM("zoom", "بزرگ‌نمایی", MODE_ZOOM),
-    FIXED_WIDTH("fixed_width", "عرض ثابت", MODE_FIXED_WIDTH),
-    FIXED_HEIGHT("fixed_height", "ارتفاع ثابت", MODE_FIXED_HEIGHT);
+enum class AgsDepth(val storageValue: String, val label: String, val scale: Float) {
+    FLAT("flat", "مسطح", 0f),
+    RAISED("raised", "برجسته", 1f),
+    DEEP("deep", "عمیق", 1.35f);
 
     companion object {
-        fun fromStorage(value: String?): AgsVideoFit =
-            entries.firstOrNull { it.storageValue == value } ?: FIT
-
-        fun fromResizeMode(mode: Int): AgsVideoFit =
-            entries.firstOrNull { it.resizeMode == mode } ?: FIT
+        fun fromStorage(value: String?): AgsDepth =
+            entries.firstOrNull { it.storageValue == value } ?: RAISED
     }
 }
 
-// Mirrors androidx.media3.ui.AspectRatioFrameLayout. File-level so the enum constructors can
-// reference them before the companion object is initialized.
-private const val MODE_FIT = 0
-private const val MODE_FIXED_WIDTH = 1
-private const val MODE_FIXED_HEIGHT = 2
-private const val MODE_FILL = 3
-private const val MODE_ZOOM = 4
+/**
+ * Interface vignette: a soft darkening toward the screen edges that frames the content.
+ * Drawn behind the UI only; video is composited above it, untouched.
+ */
+enum class AgsVignette(val storageValue: String, val label: String, val scale: Float) {
+    NONE("none", "بدون قاب", 0f),
+    SOFT("soft", "ملایم", 0.18f),
+    STRONG("strong", "قوی", 0.34f);
+
+    companion object {
+        fun fromStorage(value: String?): AgsVignette =
+            entries.firstOrNull { it.storageValue == value } ?: NONE
+    }
+}
 
 /** The six independent graphics profiles. */
 enum class AgsProfileId(
@@ -92,23 +95,23 @@ enum class AgsProfileId(
 ) {
     CLASSIC(
         "classic", "کلاسیک",
-        "حداقل جلوه: پویانمایی کامل، درخشش ملایم و شیشهٔ مات."
+        "حداقل جلوه: پویانمایی کامل، درخشش ملایم، شیشهٔ مات و عمق معمولی."
     ),
     AURORA(
         "aurora", "آرورا",
-        "ظاهر پیش‌فرض OS: درخشش متعادل، شیشهٔ متعادل و پویانمایی کامل."
+        "ظاهر پیش‌فرض OS: درخشش متعادل، شیشهٔ متعادل، عمق معمولی و بدون قاب."
     ),
     SPATIAL(
         "spatial", "فضایی",
-        "عمق بیشتر: درخشش زنده و شیشهٔ شفاف‌تر برای حس لایه‌ای."
+        "عمق بیشتر: درخشش زنده، شیشهٔ شفاف‌تر، سایهٔ عمیق و قاب لبهٔ ملایم."
     ),
     CINEMATIC(
         "cinematic", "سینمایی",
-        "آرام و خوانا: درخشش ملایم، شیشهٔ مات و پویانمایی کاهش‌یافته."
+        "آرام و کادردار: درخشش ملایم، شیشهٔ مات، پویانمایی کاهش‌یافته و قاب لبهٔ قوی."
     ),
     PERFORMANCE(
         "performance", "کارایی",
-        "سبک‌ترین حالت: بدون درخشش، شیشهٔ مات و پویانمایی کاهش‌یافته."
+        "سبک‌ترین رابط: بدون درخشش، بدون سایه، بدون قاب و پویانمایی کاهش‌یافته. فقط رابط."
     ),
     CUSTOM(
         "custom", "سفارشی",
@@ -121,12 +124,13 @@ enum class AgsProfileId(
     }
 }
 
-/** A complete, independent graphics configuration. */
+/** A complete, independent graphics configuration. Interface-only by construction. */
 data class AgsConfiguration(
     val motion: AgsMotion = AgsMotion.FULL,
     val ambient: AgsAmbient = AgsAmbient.BALANCED,
     val glass: AgsGlass = AgsGlass.BALANCED,
-    val videoFit: AgsVideoFit = AgsVideoFit.FIT
+    val depth: AgsDepth = AgsDepth.RAISED,
+    val vignette: AgsVignette = AgsVignette.NONE
 ) {
     companion object {
         /** Identity tuning: matches the shipped interface with no AGS change applied. */
@@ -139,41 +143,52 @@ object AgsProfiles {
     val all: List<AgsProfileId> = AgsProfileId.entries
 
     fun defaultConfig(profile: AgsProfileId): AgsConfiguration = when (profile) {
+        // Matte, near-flat, barely-there glow: the most restrained full-motion look.
         AgsProfileId.CLASSIC -> AgsConfiguration(
             motion = AgsMotion.FULL,
             ambient = AgsAmbient.SUBTLE,
             glass = AgsGlass.MATTE,
-            videoFit = AgsVideoFit.FIT
+            depth = AgsDepth.RAISED,
+            vignette = AgsVignette.NONE
         )
 
+        // The shipped OS look: balanced glow, balanced glass, standard depth, no framing.
         AgsProfileId.AURORA -> AgsConfiguration(
             motion = AgsMotion.FULL,
             ambient = AgsAmbient.BALANCED,
             glass = AgsGlass.BALANCED,
-            videoFit = AgsVideoFit.FIT
+            depth = AgsDepth.RAISED,
+            vignette = AgsVignette.NONE
         )
 
+        // Layered and airy: vivid glow, translucent glass, deeper shadows, soft edge framing.
         AgsProfileId.SPATIAL -> AgsConfiguration(
             motion = AgsMotion.FULL,
             ambient = AgsAmbient.VIVID,
             glass = AgsGlass.GLASS,
-            videoFit = AgsVideoFit.FIT
+            depth = AgsDepth.DEEP,
+            vignette = AgsVignette.SOFT
         )
 
+        // Calm and framed: quiet glow, matte glass, reduced motion, strong vignette.
         AgsProfileId.CINEMATIC -> AgsConfiguration(
             motion = AgsMotion.REDUCED,
             ambient = AgsAmbient.SUBTLE,
             glass = AgsGlass.MATTE,
-            videoFit = AgsVideoFit.FIT
+            depth = AgsDepth.RAISED,
+            vignette = AgsVignette.STRONG
         )
 
+        // Lightest interface: no glow, no shadows, no framing, reduced motion. UI only.
         AgsProfileId.PERFORMANCE -> AgsConfiguration(
             motion = AgsMotion.REDUCED,
             ambient = AgsAmbient.OFF,
             glass = AgsGlass.MATTE,
-            videoFit = AgsVideoFit.FIT
+            depth = AgsDepth.FLAT,
+            vignette = AgsVignette.NONE
         )
 
+        // Starts neutral so the user builds their own look; every field is editable.
         AgsProfileId.CUSTOM -> AgsConfiguration.DEFAULT
     }
 

@@ -118,6 +118,7 @@ import com.path.player.engine.playback.PlaybackAccessState
 import com.path.player.engine.playback.Media3PlaybackController
 import com.path.player.engine.playback.rememberAudioRouteSnapshot
 import com.path.player.feature.player.PlayerOrientationMode
+import com.path.player.feature.player.PlayerVideoFit
 import com.path.player.feature.player.requestedOrientationFor
 import com.path.player.feature.library.LocalPlaylist
 import com.path.player.feature.library.LocalPlaylistPolicy
@@ -192,7 +193,6 @@ import com.path.player.designsystem.SharedPreferencesOsPreferenceStore
 import com.path.player.graphics.AgsState
 import com.path.player.graphics.AgsStore
 import com.path.player.graphics.AgsTuning
-import com.path.player.graphics.AgsVideoFit
 import com.path.player.ui.ags.AgsActions
 import com.path.player.ui.ags.AgsUiState
 import com.path.player.domain.library.MediaLibraryRepository
@@ -726,19 +726,18 @@ private fun OsPlayerApp(
     var seekFeedbackVersion by remember { mutableStateOf(0) }
     var isControlsLocked by remember { mutableStateOf(false) }
     LaunchedEffect(isFullscreen) { if (!isFullscreen) isControlsLocked = false }
+    // Video fit is the player's own setting (`PlayerVideoFit`) and is persisted in the player
+    // preference file. The AGS graphics profiles have no path to it, so switching a profile
+    // can never resize, crop or zoom the video.
     var resizeMode by remember {
         mutableStateOf(
-            playerPreferences.getInt(
-                "resize_mode",
-                AspectRatioFrameLayout.RESIZE_MODE_FIT
+            PlayerVideoFit.normalize(
+                playerPreferences.getInt(
+                    PlayerVideoFit.KEY_RESIZE_MODE,
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                )
             )
         )
-    }
-    // Applies an AGS video fit to the live player and persists it, exactly like the overlay's
-    // resize control. It is the single runtime source the AGS quick control reads back.
-    fun applyAgsVideoFit(fit: AgsVideoFit) {
-        resizeMode = fit.resizeMode
-        playerPreferences.edit().putInt("resize_mode", fit.resizeMode).apply()
     }
     var subtitleOffsetMs by remember { mutableStateOf(0) }
     var isApplyingSubtitleOffset by remember { mutableStateOf(false) }
@@ -2880,30 +2879,16 @@ private fun OsPlayerApp(
             showAgs = showAgs,
             agsUi = AgsUiState(
                 ags = agsState,
-                liveResizeMode = resizeMode,
                 experienceMode = appearance.experienceMode
             ),
             agsActions = AgsActions(
+                // AGS only re-tunes interface drawing. It never writes a player preference, so
+                // profile activation cannot change video fit, crop, decoder or colour.
                 onActivateProfile = { profile ->
-                    // Switching profiles applies only that profile's config to the live
-                    // interface; every other profile's stored configuration is untouched.
                     updateAgsState(agsState.withActive(profile))
-                    applyAgsVideoFit(agsState.configFor(profile).videoFit)
                 },
                 onUpdateConfig = { profile, config ->
                     updateAgsState(agsState.withConfig(profile, config))
-                    if (profile == agsState.activeProfile) {
-                        applyAgsVideoFit(config.videoFit)
-                    }
-                },
-                onApplyVideoFit = { fit ->
-                    applyAgsVideoFit(fit)
-                    updateAgsState(
-                        agsState.withConfig(
-                            agsState.activeProfile,
-                            agsState.active.copy(videoFit = fit)
-                        )
-                    )
                 }
             ),
             selectedDestination = selectedDestination,
@@ -3149,8 +3134,9 @@ private fun OsPlayerApp(
                 onToggleFullscreen = { isFullscreen = !isFullscreen },
                 onToggleLock = { isControlsLocked = !isControlsLocked },
                 onResize = {
-                    resizeMode = it
-                    playerPreferences.edit().putInt("resize_mode", it).apply()
+                    val mode = PlayerVideoFit.normalize(it)
+                    resizeMode = mode
+                    playerPreferences.edit().putInt(PlayerVideoFit.KEY_RESIZE_MODE, mode).apply()
                 },
                 onOrientation = { mode ->
                     orientationMode = mode

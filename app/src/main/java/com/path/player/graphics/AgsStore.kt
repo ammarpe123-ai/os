@@ -30,6 +30,9 @@ data class AgsState(
  * Persists [AgsState] over the shared preference port. The schema is flat string keys, so a
  * missing or unknown value always falls back to a documented default — no migration step is
  * required and an older build that never wrote AGS keys loads cleanly.
+ *
+ * AGS stores interface presentation only. The player's video-fit preference lives in its own
+ * preference file (`os_player_settings`), so nothing AGS writes can move it.
  */
 class AgsStore(private val store: OsPreferenceStore) {
 
@@ -58,11 +61,17 @@ class AgsStore(private val store: OsPreferenceStore) {
                     { it.storageValue },
                     base.glass
                 ),
-                videoFit = pick(
-                    store.getString(key(profile, SUFFIX_VIDEO_FIT), null),
-                    AgsVideoFit.entries,
+                depth = pick(
+                    store.getString(key(profile, SUFFIX_DEPTH), null),
+                    AgsDepth.entries,
                     { it.storageValue },
-                    base.videoFit
+                    base.depth
+                ),
+                vignette = pick(
+                    store.getString(key(profile, SUFFIX_VIGNETTE), null),
+                    AgsVignette.entries,
+                    { it.storageValue },
+                    base.vignette
                 )
             )
         }
@@ -81,7 +90,8 @@ class AgsStore(private val store: OsPreferenceStore) {
             store.putString(key(profile, SUFFIX_MOTION), config.motion.storageValue)
             store.putString(key(profile, SUFFIX_AMBIENT), config.ambient.storageValue)
             store.putString(key(profile, SUFFIX_GLASS), config.glass.storageValue)
-            store.putString(key(profile, SUFFIX_VIDEO_FIT), config.videoFit.storageValue)
+            store.putString(key(profile, SUFFIX_DEPTH), config.depth.storageValue)
+            store.putString(key(profile, SUFFIX_VIGNETTE), config.vignette.storageValue)
         }
     }
 
@@ -94,6 +104,14 @@ class AgsStore(private val store: OsPreferenceStore) {
         const val SUFFIX_MOTION = "motion"
         const val SUFFIX_AMBIENT = "ambient"
         const val SUFFIX_GLASS = "glass"
-        const val SUFFIX_VIDEO_FIT = "video_fit"
+        const val SUFFIX_DEPTH = "depth"
+        const val SUFFIX_VIGNETTE = "vignette"
+
+        /**
+         * Written by the previous AGS build, which mistakenly owned the player's resize mode.
+         * The key is deliberately left on disk untouched (no destructive migration) and is
+         * ignored on read and write.
+         */
+        const val LEGACY_SUFFIX_VIDEO_FIT = "video_fit"
     }
 }

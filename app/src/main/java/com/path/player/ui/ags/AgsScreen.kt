@@ -1,7 +1,11 @@
 package com.path.player.ui.ags
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -27,6 +32,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.path.player.designsystem.LocalOsDensity
@@ -34,10 +43,12 @@ import com.path.player.designsystem.OsBidiText
 import com.path.player.designsystem.OsDimens
 import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.OsPalette
+import com.path.player.designsystem.OsRadius
 import com.path.player.designsystem.OsSpacing
 import com.path.player.graphics.AgsAmbient
 import com.path.player.graphics.AgsCapabilityProbe
 import com.path.player.graphics.AgsConfiguration
+import com.path.player.graphics.AgsDepth
 import com.path.player.graphics.AgsControlCatalog
 import com.path.player.graphics.AgsDeviceCapabilities
 import com.path.player.graphics.AgsGlass
@@ -47,8 +58,9 @@ import com.path.player.graphics.AgsRendererCatalog
 import com.path.player.graphics.AgsTechEntry
 import com.path.player.graphics.AgsTechStatus
 import com.path.player.graphics.AgsTuning
-import com.path.player.graphics.AgsVideoFit
+import com.path.player.graphics.AgsVignette
 import com.path.player.ui.components.Aurora3Dialog
+import com.path.player.ui.components.AuroraNotice
 import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.Os6PillTone
 import com.path.player.ui.components.Os6StatusPill
@@ -124,7 +136,7 @@ internal fun AgsScreen(
             }
             item { EnvironmentCard(caps, capabilityError, state, onRetry = { probeAttempt++ }) }
             item { ActiveProfileCard(state, onManageProfiles = { page = AgsPage.PROFILES }) }
-            item { VideoFitQuickControl(state, actions) }
+            item { ScopeNotice() }
             item {
                 TechnologySection(
                     caps = caps,
@@ -278,7 +290,72 @@ private fun ConfigSummary(config: AgsConfiguration) {
         SummaryRow("پویانمایی", config.motion.label)
         SummaryRow("نورپردازی محیطی", config.ambient.label)
         SummaryRow("شفافیت شیشه", config.glass.label)
-        SummaryRow("تناسب تصویر", config.videoFit.label)
+        SummaryRow("عمق سطوح", config.depth.label)
+        SummaryRow("قاب لبه", config.vignette.label)
+    }
+}
+
+/**
+ * A live miniature of the profile drawn from the same numbers the theme applies, so the picker
+ * cannot advertise a look the profile does not produce. Decorative: the label and the summary
+ * rows below carry the meaning for screen readers.
+ */
+@Composable
+private fun ProfilePreview(config: AgsConfiguration) {
+    val tuning = AgsTuning.toGraphicsTuning(config)
+    val ambient = tuning.normalizedAmbient
+    val glass = tuning.normalizedGlass
+    val depth = tuning.normalizedDepth
+    val vignette = tuning.normalizedVignette
+    val shape = RoundedCornerShape(OsRadius.sm)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .clip(shape)
+            .background(OsPalette.surfaceSunken)
+    ) {
+        if (ambient > 0f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                OsPalette.accentGlow.copy(alpha = (0.30f * ambient).coerceIn(0f, 0.45f)),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+        if (vignette > 0f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.radialGradient(
+                            listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = vignette))
+                        )
+                    )
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .width(112.dp)
+                .height(32.dp)
+                .then(
+                    if (depth > 0f) {
+                        Modifier.shadow(elevation = (6f * depth).dp, shape = RoundedCornerShape(10.dp), clip = false)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(RoundedCornerShape(10.dp))
+                .background(OsPalette.glassSurface.copy(alpha = (0.95f * glass).coerceIn(0.35f, 1f)))
+                .border(BorderStroke(1.dp, OsPalette.glassBorder), RoundedCornerShape(10.dp))
+        )
     }
 }
 
@@ -290,25 +367,18 @@ private fun SummaryRow(label: String, value: String) {
     }
 }
 
+/**
+ * States the architectural boundary in the place the user will look for a video control:
+ * AGS tunes the interface only, and video fit lives in the player.
+ */
 @Composable
-private fun VideoFitQuickControl(state: AgsUiState, actions: AgsActions) {
-    OsSectionCard(
-        title = "تناسب تصویر ویدیو",
-        subtitle = "بلافاصله روی پخش زنده اعمال می‌شود",
-        icon = OsIconography.movie
-    ) {
-        OsSegmentedControl(
-            options = AgsVideoFit.entries.toList(),
-            selected = state.liveVideoFit,
-            label = { it.label },
-            onSelect = { actions.onApplyVideoFit(it) }
-        )
-        Text(
-            "مقدار فعلی پخش‌کننده: ${state.liveVideoFit.label}",
-            color = OsPalette.textMuted,
-            style = MaterialTheme.typography.labelSmall
-        )
-    }
+private fun ScopeNotice() {
+    AuroraNotice(
+        title = "AGS فقط ظاهر رابط را تغییر می‌دهد",
+        message = "تنظیمات پروفایل روی نقاشی رابط اثر می‌گذارند: درخشش، شیشه، عمق، قاب و پویانمایی. " +
+            "تناسب تصویر، برش، رمزگشا و رنگ ویدیو هرگز از این‌جا تغییر نمی‌کنند؛ " +
+            "تناسب تصویر از کنترل پخش‌کننده و تنظیمات تغییر می‌کند."
+    )
 }
 
 @Composable
@@ -409,6 +479,7 @@ private fun ProfilesPage(
                     if (isActive) Os6StatusPill(text = "فعال", tone = Os6PillTone.SUCCESS)
                 }
             ) {
+                ProfilePreview(config)
                 ConfigSummary(config)
                 Row(horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
                     OutlinedButton(
@@ -461,12 +532,19 @@ private fun ProfileEditor(
         label = { it.label },
         onSelect = { onUpdate(profile, config.copy(glass = it)) }
     )
-    Text("تناسب تصویر", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+    Text("عمق سطوح", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
     OsSegmentedControl(
-        options = AgsVideoFit.entries.toList(),
-        selected = config.videoFit,
+        options = AgsDepth.entries.toList(),
+        selected = config.depth,
         label = { it.label },
-        onSelect = { onUpdate(profile, config.copy(videoFit = it)) }
+        onSelect = { onUpdate(profile, config.copy(depth = it)) }
+    )
+    Text("قاب لبه", color = OsPalette.textSecondary, style = MaterialTheme.typography.bodySmall)
+    OsSegmentedControl(
+        options = AgsVignette.entries.toList(),
+        selected = config.vignette,
+        label = { it.label },
+        onSelect = { onUpdate(profile, config.copy(vignette = it)) }
     )
     if (profile == AgsProfileId.CUSTOM) {
         Text(
@@ -631,6 +709,23 @@ private fun CompatibilityPage(
         }
         item {
             OsSectionCard(
+                title = "کنترل‌های پخش‌کننده",
+                subtitle = "واقعی‌اند، اما مال پخش‌کننده‌اند و AGS آن‌ها را تغییر نمی‌دهد",
+                icon = OsIconography.movie
+            ) {
+                AgsControlCatalog.playerOwned.forEach { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(entry.title, color = OsPalette.textPrimary, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Os6StatusPill(text = entry.status.label, tone = Os6PillTone.NEUTRAL)
+                        }
+                        Text(entry.detail, color = OsPalette.textMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        item {
+            OsSectionCard(
                 title = "کنترل‌های اعمال‌نشده",
                 subtitle = "به‌جای جعبه‌های بی‌اثر، دلیل واقعی را می‌بینی",
                 icon = OsIconography.warning
@@ -649,7 +744,9 @@ private fun CompatibilityPage(
         item {
             Text(
                 "OS فقط فناوری‌هایی را فعال نشان می‌دهد که واقعاً در مسیر پخش یا رابط استفاده می‌شوند. " +
-                    "Filament و ANGLE در این نسخه یکپارچه نشده‌اند و Vulkan به‌عنوان بک‌اند پخش به‌کار نمی‌رود.",
+                    "Filament و ANGLE در این نسخه یکپارچه نشده‌اند و Vulkan به‌عنوان بک‌اند پخش به‌کار نمی‌رود. " +
+                    "AGS هیچ موتور گرافیکی سفارشی، بک‌اند Vulkan یا خط لولهٔ سایه‌زن ندارد؛ " +
+                    "همهٔ کنترل‌های آن جلوه‌های رابط با Compose هستند و خط لولهٔ ویدیو دست‌نخورده می‌ماند.",
                 color = OsPalette.textMuted,
                 style = MaterialTheme.typography.labelSmall
             )

@@ -54,14 +54,7 @@ internal fun PlaybackOverlayActions(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            IconButton(onClick = {
-                val nextMode = when (resizeMode) {
-                    AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                    AspectRatioFrameLayout.RESIZE_MODE_FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                }
-                onResizeModeChange(nextMode)
-            }) {
+            IconButton(onClick = { onResizeModeChange(PlayerVideoFit.next(resizeMode)) }) {
                 Icon(OsIconography.aspectRatio, contentDescription = "تغییر حالت نمایش تصویر", tint = chrome.accentOnMedia)
             }
             IconButton(onClick = { orientationMenuExpanded = true }) {

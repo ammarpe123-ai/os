@@ -44,14 +44,34 @@ class AgsControlCatalogTest {
     }
 
     @Test
-    fun `the four real effects are present as applied controls`() {
+    fun `the five interface effects are present as applied controls`() {
         val fields = AgsControlCatalog.applied.mapNotNull { it.field }.toSet()
         assertEquals(AgsProfileField.entries.toSet(), fields)
+    }
+
+    @Test
+    fun `video fit is listed as player-owned and never as an AGS control`() {
+        val videoFit = AgsControlCatalog.entries.single { it.id == "video_fit" }
+        assertEquals(AgsControlStatus.PLAYER_OWNED, videoFit.status)
+        assertNull("AGS must not map video fit to a profile field", videoFit.field)
+        assertFalse(videoFit.status.interactive)
+        assertFalse(videoFit in AgsControlCatalog.applied)
+        assertFalse(videoFit in AgsControlCatalog.informational)
+        assertEquals(listOf(videoFit), AgsControlCatalog.playerOwned)
+        // No profile field may describe a video property.
+        assertTrue(AgsProfileField.entries.none { it.name.contains("VIDEO") })
     }
 
     @Test
     fun `unavailable rendering effects are listed as not applied`() {
         val ids = AgsControlCatalog.informational.map { it.id }.toSet()
         assertTrue(ids.containsAll(setOf("anti_aliasing", "shaders", "blur", "color")))
+    }
+
+    @Test
+    fun `status labels are non-blank and only applied is interactive`() {
+        AgsControlStatus.entries.forEach { assertTrue(it.label.isNotBlank()) }
+        assertEquals(1, AgsControlStatus.entries.count { it.interactive })
+        assertTrue(AgsControlStatus.APPLIED.interactive)
     }
 }
