@@ -17,19 +17,20 @@ has been found. Read §8 before quoting any number from this file.
 |---|---|---|---|---|
 | CRITICAL | 0 | 0 | 0 | 0 |
 | HIGH | 0 | 0 | 0 | 0 |
-| MEDIUM | 2 | 1 | 1 | 0 |
+| MEDIUM | 2 | 2 | 0 | 0 |
 | LOW | 4 | 1 | 0 | 3 |
 | INFO | 2 | 0 | 0 | 2 |
-| **Total** | **8** | **2** | **1** | **5** |
+| **Total** | **8** | **3** | **0** | **5** |
 
 Reconciliation against `docs/APEX-BUG-HUNTER-360-LEDGER.md` (the ledger is the source of truth;
 its severity column was counted mechanically for this table):
 
-* **MEDIUM = 2** — APEX-01 (fixed), APEX-03 (blocked).
+* **MEDIUM = 2** — APEX-01 (fixed), APEX-03 (fixed on 2026-12-29 in the approved follow-up; it was
+  `BLOCKED` when this audit closed).
 * **LOW = 4** — APEX-02 (fixed), APEX-04, APEX-05, APEX-07 (not fixed; APEX-07 carries the
   ledger status `SUSPECTED`, so it is counted here as not fixed rather than as open).
 * **INFO = 2** — APEX-06, APEX-08 (both not fixed, documentation-level).
-* Ledger status totals behind the columns: `FIXED` 2, `BLOCKED` 1, `OPEN` 4, `SUSPECTED` 1 —
+* Ledger status totals behind the columns: `FIXED` 3, `OPEN` 4, `SUSPECTED` 1, `BLOCKED` 0 —
   i.e. 5 entries not repaired, of which 1 is suspected rather than confirmed.
 
 An earlier revision of this table stated LOW 3 and INFO 3. That was an arithmetic error in the
@@ -38,10 +39,11 @@ LOW = APEX-02/04/05/07 and INFO = APEX-06/08.
 
 * Two confirmed defects were repaired on the audit branch (APEX-01, APEX-02), each with a
   regression test where a JVM test can express the contract.
-* One MEDIUM security finding (APEX-03) is real and **still present**: the exported
-  `OsPlaybackService` accepts the sleep-timer control intents from any application. The only
-  correct fix requires a manifest/permission change, which this audit is not allowed to make
-  without explicit approval, so it is reported as blocked, not silently patched.
+* The MEDIUM security finding (APEX-03) was reported as **blocked** because its repair needed a
+  manifest change. The user approved that narrow change on 2026-12-29 and it is now **fixed** on
+  this branch: the sleep timer has its own non-exported entry point, and the exported playback
+  service no longer interprets sleep-timer intents. §9 records the fix, its tests and its
+  residual risk. MediaSession (system UI, Bluetooth, trusted controllers) is unchanged.
 * The repository is in unusually good shape. The audit's main value is therefore negative
   evidence: the critical paths listed in §5 were read line by line and **no** new defect was found
   in them, and that is stated with the files and reasoning that produced the conclusion.
@@ -189,31 +191,29 @@ Full evidence, reproduction and status per finding: `docs/APEX-BUG-HUNTER-360-LE
   and by the existing `AgsTuning`/`AgsProfiles` unit tests which pin the mapping itself.
 * **Residual risk:** visual confirmation needs a device/emulator.
 
-### APEX-03 — MEDIUM — exported playback service accepts sleep-timer control intents from any app — **BLOCKED (needs approval)**
+### APEX-03 — MEDIUM — exported playback service accepts sleep-timer control intents from any app — **FIXED (2026-12-29 follow-up)**
 
 * **Location:** `app/src/main/AndroidManifest.xml` (`OsPlaybackService`,
   `android:exported="true"`) and
   `app/src/main/java/com/path/player/engine/playback/OsPlaybackService.kt` `onStartCommand`
   (`SleepTimerScheduler.ACTION_ARM | ACTION_CANCEL | ACTION_EXPIRED | ACTION_PAUSE`).
-* **Evidence:** the actions are plain strings (`com.path.player.action.SLEEP_TIMER_*`) handled
-  with no caller check, no permission and no component check. Any third-party application can
-  `startService(Intent().setComponent(OsPlaybackService))` with those actions.
-* **Impact:** a foreign app can pause OS playback at will (`ACTION_PAUSE`), cancel a user's sleep
+* **Evidence:** the actions are plain strings (`com.path.player.action.SLEEP_TIMER_*`) that were
+  handled with no caller check, no permission and no component check. Any third-party
+  application could `startService(Intent().setComponent(OsPlaybackService))` with those actions.
+* **Impact:** a foreign app could pause OS playback at will (`ACTION_PAUSE`), cancel a user's sleep
   timer, or arm a timer with an attacker-chosen deadline so playback stops unexpectedly. No data
-  is disclosed and no privileged operation is reached; this is unwanted remote control of
+  was disclosed and no privileged operation was reached; this is unwanted remote control of
   playback state (denial/annoyance class), not a confidentiality break.
 * **Root cause:** the service must be exported for `MediaSessionService` discovery, and the
   in-app control channel was implemented on the same exported entry point without an
   authentication token.
-* **Why not fixed here:** the correct fixes all require protected changes —
-  a separate non-exported service, a signature-level permission in the manifest, or a
-  `MediaController`-only channel — and this audit is explicitly forbidden from changing the
-  manifest, permissions or release configuration without approval. Reported instead of patched.
-  The condition is already listed as blocked in `AGENTS.md`; this audit re-confirmed it in source
-  at `1a1ba3b` rather than taking the note on trust.
-* **Recommended fix (needs approval):** move the four actions to a non-exported sibling service
-  (`android:exported="false"`) that holds a reference to the same player, or guard the handler
-  with `checkCallingPermission()` against a signature permission.
+* **Why it was blocked during the audit:** the correct fixes all required protected changes
+  (a separate non-exported component, a signature-level permission, or a `MediaController`-only
+  channel) and the audit was forbidden from changing the manifest without approval.
+* **Fix (approved 2026-12-29, implemented on this branch):** see §9. Short version: the four
+  actions are no longer interpreted by the exported service at all, in-app commands travel through
+  an in-process registry (`feature/player/SleepTimerCommands`), and the only cross-process entry
+  point is the new `feature/player/SleepTimerReceiver` with `android:exported="false"`.
 
 ### APEX-04 — LOW — exported-file delete and stat on the main thread — **OPEN**
 
@@ -387,8 +387,7 @@ them on, so no instrumentation result is claimed.
 
 **Blocked (needs explicit approval — protected change):**
 
-* APEX-03 — sleep-timer actions reachable by any app on the exported `OsPlaybackService`
-  (needs a non-exported service or a signature permission).
+* none. APEX-03 was the only entry in this list; it was approved and fixed on 2026-12-29 (§9).
 
 **Not fixed (documented above, with reasons):** APEX-04, APEX-05, APEX-06, APEX-07, APEX-08.
 
@@ -414,8 +413,10 @@ runtime profiling were performed.
 
 ## 8. Risks and recommendations (ordered)
 
-1. **Fix APEX-03 with approval.** It is the only finding with a security dimension that remains
-   present. A non-exported control service is the smaller change.
+1. **APEX-03 is fixed; keep it fixed.** `SleepTimerExportBoundaryTest` fails if the exported
+   service ever dispatches a sleep-timer action again, or if the receiver stops being
+   `android:exported="false"`. Any future playback command that must stay private belongs in the
+   same in-process channel, not in `onStartCommand`.
 2. **Get the branch onto a device.** Everything above the JVM boundary — vault playback, the lock
    gate, PiP, ASR/ML Kit, sync, plugins, transcoding, AGS — is unverified at HEAD, as it was
    before this audit.
@@ -428,3 +429,152 @@ runtime profiling were performed.
    called from a click handler.
 5. **Keep the truthfulness discipline.** The catalog/matrix work is what made this audit possible:
    claims that name their own limitations can be checked, and the checked ones held.
+
+---
+
+## 9. Follow-up — APEX-03 security fix (2026-12-29, user-approved)
+
+Scope of the approval: only the APEX-03 repair, including the minimum manifest change it needs.
+Nothing else in the audit was re-opened; APEX-04/05/06/07/08 keep the status they had.
+
+### 9.1 What was wrong, precisely
+
+`OsPlaybackService` is declared `android:exported="true"` with the
+`androidx.media3.session.MediaSessionService` intent filter. That export is required and is
+deliberately kept: `OsPlaybackSessionCallback` rejects untrusted controllers, and system UI,
+Bluetooth and other trusted controllers must still connect. The defect was not the export; it was
+that the same exported entry point also interpreted four private commands in `onStartCommand`:
+
+```
+SleepTimerScheduler.ACTION_ARM | ACTION_CANCEL | ACTION_EXPIRED | ACTION_PAUSE
+```
+
+`onStartCommand` receives no reliable caller identity, so an exported service cannot authenticate
+a `startService` intent. Removing the commands from that method is the only fix that does not
+weaken MediaSession.
+
+### 9.2 The fix (three production files + one manifest entry)
+
+| File | Change |
+|---|---|
+| `feature/player/SleepTimerCommands.kt` (new) | Process-local command registry (`arm`/`cancel`/`expire`/`pause`) with a single `Target`, implemented by the playback service. No `android:process` is declared anywhere, so the Activity, the receiver and the service share one process; nothing outside the app can call it. |
+| `feature/player/SleepTimerReceiver.kt` (new) | `BroadcastReceiver` that maps the four actions to `SleepTimerCommands` and ignores everything else (`SleepTimerAction.fromAction`). Declared `android:exported="false"`. |
+| `feature/player/SleepTimerScheduler.kt` | In-app commands call `SleepTimerCommands` directly; the `setAndAllowWhileIdle` backup alarm is now a `PendingIntent.getBroadcast` to `SleepTimerReceiver` instead of `getService` on the playback service. `startService` is gone; `pauseNow()` no longer needs a `Context`. |
+| `engine/playback/OsPlaybackService.kt` | `onStartCommand` no longer dispatches on `intent.action`; the service registers/unregisters a `SleepTimerCommands.Target` in `onCreate`/`onDestroy`. The pause path still runs inside the service, so a gated session is still paused by a trusted source. |
+| `app/src/main/AndroidManifest.xml` | One new element: `<receiver android:name=".feature.player.SleepTimerReceiver" android:exported="false" />`. No permission added, no existing component changed. |
+
+`MainActivity` changed by one token: `SleepTimerScheduler.pauseNow(context)` → `pauseNow()`.
+
+### 9.3 Why this is the narrowest correct boundary
+
+* The playback service keeps `exported="true"` **without** an `android:permission`. Adding a
+  signature permission there would have blocked every external MediaController (Android Auto,
+  Assistant, system components) — a much wider behavioural change than the bug warrants.
+* A dedicated non-exported *service* would have needed its own lifecycle plus a way to reach the
+  same `ExoPlayer` instance (bind + singleton anyway). The registry achieves the same isolation
+  with no new lifecycle and no second player.
+* The alarm still works while the device sleeps: `AlarmManager` delivers to our own
+  `PendingIntent`, which runs with this app's identity and therefore may target a non-exported
+  receiver.
+
+### 9.4 Is external invocation actually blocked?
+
+**Yes, by the platform boundary.** A non-exported component cannot be started or broadcast to by
+another application; the framework rejects the delivery (the sender gets a `SecurityException`
+for an explicit intent and the component never runs). The four actions now exist only (a) in the
+in-process registry, which is not addressable by any IPC mechanism, and (b) in the receiver, which
+another app cannot reach.
+
+What is **not** proven here: a live cross-app probe. That needs a device and a second APK with a
+different uid. `SleepTimerReceiverInstrumentedTest` asserts the export flags through the real
+`PackageManager` and exercises the receiver wiring, but it runs inside the app process and cannot
+impersonate a foreign uid. **No device or emulator exists in this environment** (`adb devices`
+empty, no `/dev/kvm`), so that probe is still outstanding.
+
+### 9.5 Regression tests
+
+| Test | Tests | Proves |
+|---|---|---|
+| `app/src/test/.../feature/player/SleepTimerCommandsTest.kt` | 6 | The in-app channel reaches the registered service with the exact deadline; commands are dropped when no service is registered; unregister semantics. |
+| `app/src/test/.../feature/player/SleepTimerActionTest.kt` | 3 | Only the four namespaced actions are routed; foreign/unknown/null actions are ignored. |
+| `app/src/test/.../feature/player/SleepTimerExportBoundaryTest.kt` | 4 | Parses the **real** `AndroidManifest.xml`: the receiver exists with `android:exported="false"` and no intent filter, the playback service is still `exported="true"` with the MediaSession filter and no `android:permission`; scans the sources: `OsPlaybackService` contains no `SleepTimerScheduler.ACTION_` and its `onStartCommand` does not dispatch on the action, `SleepTimerScheduler` never calls `startService` and targets the receiver. |
+| `app/src/androidTest/.../feature/player/SleepTimerReceiverInstrumentedTest.kt` | 4 (authored, **not run**) | `PackageManager` export flags; an explicit ARM broadcast reaches the registered target; an unknown action is ignored. |
+
+**Mutation check (executed):** the pre-fix dispatch was temporarily put back into
+`OsPlaybackService.onStartCommand`; `SleepTimerExportBoundaryTest` failed
+(`the exported service does not dispatch sleep timer actions`), then passed again after the
+restore. The guard is not decorative.
+
+### 9.6 Exact commands and outcomes
+
+The §6 artefact table and test counts are the audit-time build; the numbers below are the
+follow-up build that contains this fix.
+
+```bash
+source /workspace/tools/env.sh   # JDK 17 + Android SDK 35 + Gradle user home
+cd /workspace/project/os
+
+./gradlew --no-daemon :app:compileDebugKotlin
+# BUILD SUCCESSFUL
+
+./gradlew --no-daemon :app:testDebugUnitTest --tests 'com.path.player.feature.player.SleepTimer*'
+# 25 tests completed, 0 failed  (13 new + 12 existing SleepTimerPolicyTest)
+
+./gradlew --no-daemon :app:testDebugUnitTest
+# BUILD SUCCESSFUL — 244 classes / 1760 tests, 0 failures, 0 errors, 0 skipped
+
+./gradlew --no-daemon :app:testReleaseUnitTest
+# BUILD SUCCESSFUL — 244 classes / 1760 tests, 0 failures, 0 errors, 0 skipped
+
+./gradlew --no-daemon test
+# BUILD SUCCESSFUL — 9 module classes / 35 tests, 0 failures
+
+./gradlew --no-daemon :app:assembleDebug
+# BUILD SUCCESSFUL — app/build/outputs/apk/debug/app-debug.apk
+#   SHA-256 82b6e848d0f5ef0cdaf787ab5944b4bbb0f56220a7c4e0669c5e5f47ae22c847
+
+./gradlew --no-daemon :app:assembleRelease
+# BUILD SUCCESSFUL — app/build/outputs/apk/release/app-release-unsigned.apk (unsigned, as before)
+#   SHA-256 0541296c84c3929a1cfb5e68334e0e8793a2eaec5b945425d89f526df234d8f2
+
+./gradlew --no-daemon :app:lintDebug
+# BUILD SUCCESSFUL — 0 errors, 95 warnings, 15 hints (unchanged baseline); no finding mentions
+# the sleep-timer files
+
+./gradlew --no-daemon :app:compileDebugAndroidTestKotlin
+./gradlew --no-daemon :app:assembleDebugAndroidTest
+# BUILD SUCCESSFUL — app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+#   SHA-256 6c637ba9e947841236f099c6b0dbf69d39c51a617c3fb4b7e3eb6fb3e27f258a
+```
+
+Shipped-manifest evidence, read back from the built artefacts rather than from the source:
+
+```bash
+apkanalyzer manifest print app/build/outputs/apk/debug/app-debug.apk | sed -n '70,100p'
+#   <service android:name="com.path.player.engine.playback.OsPlaybackService"
+#            android:exported="true" android:foregroundServiceType="0x2">
+#       <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>
+#   </service>
+#   <receiver android:name="com.path.player.feature.player.SleepTimerReceiver"
+#             android:exported="false" />
+```
+
+The APK also carries `com.path.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+(`protectionLevel="signature"`). That entry is injected by `androidx.core` in every build of this
+app (it backs `RECEIVER_NOT_EXPORTED` registration); it is **not** part of this change and does
+not gate the playback service.
+
+### 9.7 Residual risk after the fix
+
+* **Behavioural:** arming a timer while no playback service exists is now a no-op instead of
+  starting the service. Nothing is playing in that state, and the Activity's own countdown still
+  pauses at the deadline, so the user-visible behaviour is unchanged; it is stated because it is
+  a real difference from the old `startService` call.
+* **Timing:** the service-side arm/cancel now happens synchronously in-process instead of through
+  a service start, so it can no longer be reordered after the alarm by a service restart.
+* **Not verified on hardware:** alarm delivery with the screen off, doze behaviour and the
+  receiver path in a real process are unchanged in design but remain device-unverified, exactly
+  as before this fix.
+* **Scope:** this closes the sleep-timer channel only. The exported service still accepts
+  `startService`/binding from other apps (it must); everything reachable through it is the
+  MediaSession command surface, which `OsPlaybackSessionCallback` gates by controller trust.

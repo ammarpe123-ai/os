@@ -16,6 +16,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.path.player.MainActivity
 import com.path.player.feature.player.PlaybackServiceLifecyclePolicy
+import com.path.player.feature.player.SleepTimerCommands
 import com.path.player.feature.player.SleepTimerScheduler
 import com.path.player.security.lock.AppLockStore
 
@@ -39,6 +40,20 @@ class OsPlaybackService : MediaSessionService() {
     private var sleepDeadlineEpochMs = 0L
     private val sleepHandler = Handler(Looper.getMainLooper())
     private val sleepRunnable = Runnable { fireSleepTimer() }
+
+    /**
+     * Sleep-timer commands reach the service through [SleepTimerCommands], never through
+     * `onStartCommand`: this service is exported for MediaSession clients, so an intent action
+     * would be forgeable by any installed app.
+     */
+    private val sleepTimerTarget = object : SleepTimerCommands.Target {
+        override fun arm(deadlineEpochMs: Long) = armSleepTimer(deadlineEpochMs)
+        override fun cancel() = cancelSleepTimer()
+        override fun expire() = fireSleepTimer()
+        override fun pause() {
+            playbackEngine?.player?.pause()
+        }
+    }
 
     /** Pauses as soon as a gate arms, even when no Activity is alive to send a command. */
     private val gateListener: (PlaybackAccessState) -> Unit = { state ->
@@ -104,6 +119,7 @@ class OsPlaybackService : MediaSessionService() {
         playbackEngine = engine
         engine.player.addListener(playbackGateListener)
         PlaybackAccessGate.addListener(gateListener)
+        SleepTimerCommands.register(sleepTimerTarget)
         mediaSession = MediaSession.Builder(this, engine.player)
             .setCallback(OsPlaybackSessionCallback(::currentMediaUri))
             // Without a session activity the media notification/system UI has nothing to open, so
@@ -115,16 +131,10 @@ class OsPlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val result = super.onStartCommand(intent, flags, startId)
-        when (intent?.action) {
-            SleepTimerScheduler.ACTION_ARM -> armSleepTimer(
-                intent.getLongExtra(SleepTimerScheduler.EXTRA_DEADLINE_EPOCH_MS, 0L)
-            )
-            SleepTimerScheduler.ACTION_CANCEL -> cancelSleepTimer()
-            SleepTimerScheduler.ACTION_EXPIRED -> fireSleepTimer()
-            SleepTimerScheduler.ACTION_PAUSE -> playbackEngine?.player?.pause()
-        }
-        return result
+        // Deliberately no action dispatch here. This service is exported for MediaSession
+        // clients, so any installed app can reach this method; sleep-timer control goes through
+        // SleepTimerCommands (in-process) and the non-exported SleepTimerReceiver instead.
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -180,6 +190,7 @@ class OsPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         sleepHandler.removeCallbacks(sleepRunnable)
+        SleepTimerCommands.unregister(sleepTimerTarget)
         PlaybackAccessGate.removeListener(gateListener)
         playbackEngine?.player?.removeListener(playbackGateListener)
         unregisterNoisyReceiver()

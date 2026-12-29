@@ -36,6 +36,12 @@
             android:name=".studio.asr.TranscriptionService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Sleep-timer control must not be reachable from other apps. The playback service has to
+             stay exported for MediaSession clients, so the timer gets its own private entry point
+             (the AlarmManager backup). Our own PendingIntent still delivers to it. -->
+        <receiver
+            android:name=".feature.player.SleepTimerReceiver"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"

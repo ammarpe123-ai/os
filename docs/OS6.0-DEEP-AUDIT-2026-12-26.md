@@ -186,6 +186,10 @@ the repository are authored only — none executed here.
 1. **F-2** — move the sleep-timer control channel out of the exported `MediaSessionService`
    (non-exported `BroadcastReceiver`/`Service` fed by the existing `AlarmManager` `PendingIntent`,
    or a signature permission). Manifest change.
+   **Resolved 2026-12-29** with the user-approved narrow manifest change: the alarm now targets
+   the non-exported `feature/player/SleepTimerReceiver` and in-app commands use the in-process
+   `feature/player/SleepTimerCommands` registry, so `OsPlaybackService.onStartCommand` no longer
+   interprets the actions. See `docs/APEX-BUG-HUNTER-360-REPORT.md` §9 and ledger row APEX-03.
 2. **`DataExtractionRules`** — add `android:dataExtractionRules` + `res/xml` policy to restrict
    cloud backup of vault-adjacent preferences. Manifest + new resource.
 3. **`MediaSession` controller scoping** — restricting the exported session to `SYSTEM`/own package

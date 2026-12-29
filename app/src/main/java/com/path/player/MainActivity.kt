@@ -1337,7 +1337,7 @@ private fun OsPlayerApp(
                 // The service pauses at the deadline; this is a belt-and-braces fallback
                 // for a session that never received the arm command. It goes through the
                 // service so an armed playback gate cannot reject the pause.
-                SleepTimerScheduler.pauseNow(context)
+                SleepTimerScheduler.pauseNow()
                 SleepTimerScheduler.cancel(context)
                 sleepTimer = SleepTimerState.INACTIVE
                 seekFeedback = "تایمر خواب: پخش متوقف شد"

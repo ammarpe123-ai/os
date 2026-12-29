@@ -834,11 +834,9 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   directly.
 - Every `OsTheme(...)` call site must pass `graphics = AgsTuning.toGraphicsTuning(agsState.active)`;
   the controller-connection frame in `MainActivity` was the one that did not.
-- Still open and recorded, not fixed: the exported `OsPlaybackService` accepts
-  `com.path.player.action.SLEEP_TIMER_*` from any app (needs a non-exported control service or a
-  signature permission — protected change, approval required); `MediaExportScreen` deletes/stats
-  its temp file on the main thread; `recordWatch` serialises the watch-event log on the main
-  thread every 10 s during playback.
+- Still open and recorded, not fixed: `MediaExportScreen` deletes/stats its temp file on the main
+  thread; `recordWatch` serialises the watch-event log on the main thread every 10 s during
+  playback.
 - Measured on this branch: 1,747 app tests per variant (241 classes) + 35 module tests, 0 failures;
   lint 0 errors / 95 warnings / 15 hints; `assembleDebug`, `assembleRelease` (unsigned) and
   `assembleDebugAndroidTest` succeed. Debug APK SHA-256
@@ -846,3 +844,31 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   separate Gradle invocations here: tests + lint + both dex merges in one invocation exceeds the
   3 GB worker heap (`mergeExtDexRelease`/`lintAnalyzeDebug` OOM). No device/emulator, so every
   runtime path remains device-unverified.
+
+### APEX-03 sleep-timer channel (2026-12-29, user-approved security fix)
+
+- Same branch `audit/apex-bug-hunter-360-20261229`; report §9 of
+  `docs/APEX-BUG-HUNTER-360-REPORT.md`, ledger row APEX-03 (`FIXED`). Only the manifest entry this
+  needs was added; no permission, dependency, schema, version, CI or signing change.
+- Rule: **`OsPlaybackService` is exported for MediaSession and must never interpret a private
+  command from `onStartCommand`.** Its `onStartCommand` only forwards to
+  `MediaSessionService`, and any future private playback command goes through
+  `feature/player/SleepTimerCommands` (in-process registry, one `Target` registered by the service
+  in `onCreate`/`onDestroy`) — not through an intent action.
+- The only cross-process sleep-timer entry point is `feature/player/SleepTimerReceiver`,
+  declared `android:exported="false"`; it exists for the `AlarmManager` backup, which now uses
+  `PendingIntent.getBroadcast` (was `getService` on the playback service). In-app arm/cancel/pause
+  call `SleepTimerCommands` directly, so the exported service no longer receives
+  `com.path.player.action.SLEEP_TIMER_*` at all.
+- Do not "fix" this by putting `android:permission` on the service: that would block every
+  external MediaController (Android Auto/Assistant/system components).
+- Guards: `SleepTimerCommandsTest` (6), `SleepTimerActionTest` (3),
+  `SleepTimerExportBoundaryTest` (4 — parses the real manifest and scans both sources; re-adding
+  the old dispatch makes it fail, verified by mutation). `SleepTimerReceiverInstrumentedTest`
+  (androidTest, export flags + receiver wiring) is authored, not run.
+- Verified on this branch: `:app:compileDebugKotlin`; `:app:testDebugUnitTest` and
+  `:app:testReleaseUnitTest` 244 classes / 1,760 tests, 0 failures; `test` 35 module tests;
+  `:app:lintDebug` 0 errors / 95 warnings / 15 hints; `assembleDebug`, `assembleRelease`
+  (unsigned), `compileDebugAndroidTestKotlin`, `assembleDebugAndroidTest` all succeed. Debug APK
+  SHA-256 `82b6e848d0f5ef0cdaf787ab5944b4bbb0f56220a7c4e0669c5e5f47ae22c847`. No device/emulator:
+  the live cross-app probe and the screen-off alarm path remain device-unverified.
