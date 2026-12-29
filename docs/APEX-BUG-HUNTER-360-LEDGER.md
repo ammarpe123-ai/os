@@ -9,6 +9,10 @@ Status vocabulary: `FIXED` (repaired on this branch, tests executed) · `BLOCKED
 a protected change and user approval) · `OPEN` (recorded, deliberately not repaired) ·
 `SUSPECTED` (plausible, not established as unintended).
 
+Totals for the eight entries below (these are the numbers the report's §1 table must reconcile
+with): MEDIUM 2 (APEX-01, APEX-03) · LOW 4 (APEX-02, APEX-04, APEX-05, APEX-07) · INFO 2
+(APEX-06, APEX-08). By status: `FIXED` 2 · `BLOCKED` 1 · `OPEN` 4 · `SUSPECTED` 1.
+
 | ID | Severity | Area | Location | Trigger | Evidence | Root cause | Impact | Status | Test / verification |
 |---|---|---|---|---|---|---|---|---|---|
 | APEX-01 | MEDIUM | UI threading / storage | `app/src/main/java/com/path/player/ui/studio/SubtitleStudioScreen.kt` (restore + delete handlers, were lines 358–401) | Subtitle Studio → video with ≥1 stored revision → «بازیابی» or «حذف» | `TextButton(onClick)` called `attachmentStore.restoreVersion(...)`, `restored.file.readBytes()` and `attachmentStore.deleteVersion(...)` inline; every other call to the same store in the file uses `withContext(Dispatchers.IO)` | Screen reached the blocking store API directly instead of the file's own IO convention | Up to 10 MiB copy + read and a synchronous `commit()` on the UI thread → jank, ANR candidate | **FIXED** | New seam `subtitles/SubtitleRevisionRestore.kt`; handlers run it in `scope.launch { withContext(Dispatchers.IO) { … } }`; `SubtitleRevisionRestoreTest` (4 tests, 0 failures); `:app:testDebugUnitTest` + `testReleaseUnitTest` 1 747 tests green; `:app:lintDebug` 0 errors |

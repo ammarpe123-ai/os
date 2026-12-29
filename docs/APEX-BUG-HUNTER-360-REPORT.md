@@ -13,13 +13,28 @@ has been found. Read §8 before quoting any number from this file.
 
 ## 1. Executive summary
 
-| Severity | Found | Fixed | Blocked (needs approval) | Open (documented) |
+| Severity | Found | Fixed | Blocked (needs approval) | Open / not fixed |
 |---|---|---|---|---|
 | CRITICAL | 0 | 0 | 0 | 0 |
 | HIGH | 0 | 0 | 0 | 0 |
 | MEDIUM | 2 | 1 | 1 | 0 |
-| LOW | 3 | 1 | 0 | 2 |
-| INFO | 3 | 0 | 0 | 3 |
+| LOW | 4 | 1 | 0 | 3 |
+| INFO | 2 | 0 | 0 | 2 |
+| **Total** | **8** | **2** | **1** | **5** |
+
+Reconciliation against `docs/APEX-BUG-HUNTER-360-LEDGER.md` (the ledger is the source of truth;
+its severity column was counted mechanically for this table):
+
+* **MEDIUM = 2** — APEX-01 (fixed), APEX-03 (blocked).
+* **LOW = 4** — APEX-02 (fixed), APEX-04, APEX-05, APEX-07 (not fixed; APEX-07 carries the
+  ledger status `SUSPECTED`, so it is counted here as not fixed rather than as open).
+* **INFO = 2** — APEX-06, APEX-08 (both not fixed, documentation-level).
+* Ledger status totals behind the columns: `FIXED` 2, `BLOCKED` 1, `OPEN` 4, `SUSPECTED` 1 —
+  i.e. 5 entries not repaired, of which 1 is suspected rather than confirmed.
+
+An earlier revision of this table stated LOW 3 and INFO 3. That was an arithmetic error in the
+summary only: no finding's severity was re-graded, and §4 and the ledger always carried
+LOW = APEX-02/04/05/07 and INFO = APEX-06/08.
 
 * Two confirmed defects were repaired on the audit branch (APEX-01, APEX-02), each with a
   regression test where a JVM test can express the contract.
