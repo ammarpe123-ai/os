@@ -80,6 +80,7 @@ import com.path.player.subtitles.SubtitleAttachmentVersion
 import com.path.player.subtitles.SubtitleCue
 import com.path.player.subtitles.SubtitleAttachmentStore
 import com.path.player.subtitles.SubtitleFormat
+import com.path.player.subtitles.SubtitleRevisionRestore
 import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsStatusPill
 import com.path.player.ui.components.formatFileSize
@@ -358,32 +359,32 @@ internal fun SubtitleStudioScreen(
                             TextButton(
                                 onClick = {
                                     val video = selectedVideo ?: return@TextButton
-                                    val attempt = runCatching {
-                                        attachmentStore.restoreVersion(video.uri, version.id)
-                                    }
-                                    val restored = attempt.getOrNull()
-                                    if (restored == null) {
-                                        error = attempt.exceptionOrNull()?.message
-                                            ?: "این نسخه در حافظه پیدا نشد."
-                                    } else {
-                                        runCatching { restored.file.readBytes() }
-                                            .onSuccess { bytes ->
-                                                scope.launch {
-                                                    onAttachSubtitle(
-                                                        video.uri,
-                                                        "${restored.displayName}.${restored.extension}",
-                                                        bytes
-                                                    ).onSuccess {
-                                                        versionRevision++
-                                                        notice = "نسخهٔ قبلی بازیابی و به پخش‌کننده متصل شد."
-                                                    }.onFailure {
-                                                        error = it.message ?: "اتصال نسخهٔ بازیابی‌شده ناموفق بود."
-                                                    }
-                                                }
+                                    scope.launch {
+                                        val attempt = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                SubtitleRevisionRestore.restore(
+                                                    attachmentStore,
+                                                    video.uri,
+                                                    version.id
+                                                )
                                             }
-                                            .onFailure {
-                                                error = it.message ?: "خواندن نسخه ناموفق بود."
+                                        }
+                                        val restored = attempt.getOrNull()
+                                        if (restored == null) {
+                                            error = attempt.exceptionOrNull()?.message
+                                                ?: "این نسخه در حافظه پیدا نشد."
+                                        } else {
+                                            onAttachSubtitle(
+                                                video.uri,
+                                                restored.fileName,
+                                                restored.bytes
+                                            ).onSuccess {
+                                                versionRevision++
+                                                notice = "نسخهٔ قبلی بازیابی و به پخش‌کننده متصل شد."
+                                            }.onFailure {
+                                                error = it.message ?: "اتصال نسخهٔ بازیابی‌شده ناموفق بود."
                                             }
+                                        }
                                     }
                                 }
                             ) {
@@ -392,11 +393,20 @@ internal fun SubtitleStudioScreen(
                             TextButton(
                                 onClick = {
                                     val video = selectedVideo ?: return@TextButton
-                                    if (attachmentStore.deleteVersion(video.uri, version.id)) {
-                                        versionRevision++
-                                        notice = "نسخه حذف شد."
-                                    } else {
-                                        error = "حذف نسخه ناموفق بود."
+                                    scope.launch {
+                                        val deleted = withContext(Dispatchers.IO) {
+                                            SubtitleRevisionRestore.delete(
+                                                attachmentStore,
+                                                video.uri,
+                                                version.id
+                                            )
+                                        }
+                                        if (deleted) {
+                                            versionRevision++
+                                            notice = "نسخه حذف شد."
+                                        } else {
+                                            error = "حذف نسخه ناموفق بود."
+                                        }
                                     }
                                 }
                             ) {

@@ -1144,7 +1144,11 @@ private fun OsPlayerApp(
 
     val player = mediaController
     if (player == null) {
-        OsTheme(appearance = appearance, systemAnimatorScale = systemAnimatorScale) {
+        OsTheme(
+            appearance = appearance,
+            systemAnimatorScale = systemAnimatorScale,
+            graphics = AgsTuning.toGraphicsTuning(agsState.active)
+        ) {
             com.path.player.designsystem.OsAmbientBackground(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(

@@ -822,3 +822,27 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   warnings, 15 hints); `assembleDebug` + `compileDebugAndroidTestKotlin` pass. Re-measured on the
   remediation branch after the fixes (see the branch commit). No device/emulator (adb empty, no
   `/dev/kvm`): all AGS UI/visual/EGL/frame-meter behaviour remains device-unverified.
+
+## APEX BUG HUNTER 360 audit (branch `audit/apex-bug-hunter-360-20261229`, 2026-12-29)
+
+- Isolated audit branch from `feature/ags-aep-1.0-validation` @ `1a1ba3b`. Never merged. Report:
+  `docs/APEX-BUG-HUNTER-360-REPORT.md`; ledger: `docs/APEX-BUG-HUNTER-360-LEDGER.md`.
+- `subtitles/SubtitleRevisionRestore.kt` is the only path from Subtitle Studio to the attachment
+  store's revision APIs: restoring copies a file and deleting commits the index, so both are
+  blocking and must run on `Dispatchers.IO`. Guarded by `SubtitleRevisionRestoreTest`, including a
+  source scan that fails if `SubtitleStudioScreen` calls `restoreVersion(`/`deleteVersion(`
+  directly.
+- Every `OsTheme(...)` call site must pass `graphics = AgsTuning.toGraphicsTuning(agsState.active)`;
+  the controller-connection frame in `MainActivity` was the one that did not.
+- Still open and recorded, not fixed: the exported `OsPlaybackService` accepts
+  `com.path.player.action.SLEEP_TIMER_*` from any app (needs a non-exported control service or a
+  signature permission — protected change, approval required); `MediaExportScreen` deletes/stats
+  its temp file on the main thread; `recordWatch` serialises the watch-event log on the main
+  thread every 10 s during playback.
+- Measured on this branch: 1,747 app tests per variant (241 classes) + 35 module tests, 0 failures;
+  lint 0 errors / 95 warnings / 15 hints; `assembleDebug`, `assembleRelease` (unsigned) and
+  `assembleDebugAndroidTest` succeed. Debug APK SHA-256
+  `fee326f7803ae82a445431256899e176849571b696d977c2a8755163cce2455a`. Run the verification in
+  separate Gradle invocations here: tests + lint + both dex merges in one invocation exceeds the
+  3 GB worker heap (`mergeExtDexRelease`/`lintAnalyzeDebug` OOM). No device/emulator, so every
+  runtime path remains device-unverified.
