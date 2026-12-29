@@ -21,3 +21,19 @@ internal data class AgsActions(
     val onActivateProfile: (AgsProfileId) -> Unit,
     val onUpdateConfig: (AgsProfileId, AgsConfiguration) -> Unit
 )
+
+/**
+ * Builds the AGS action surface from a current-state reader and a state writer.
+ *
+ * Kept inside the AGS module (which `AgsIsolationTest` scans for player/video symbols) so the
+ * one wiring seam cannot reference a player or video API: activating a profile only changes
+ * which stored configuration is active, and editing one configuration only changes that
+ * profile. Neither path writes a player preference.
+ */
+internal fun agsActions(
+    current: () -> AgsState,
+    update: (AgsState) -> Unit
+): AgsActions = AgsActions(
+    onActivateProfile = { profile -> update(current().withActive(profile)) },
+    onUpdateConfig = { profile, config -> update(current().withConfig(profile, config)) }
+)

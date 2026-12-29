@@ -193,7 +193,7 @@ import com.path.player.designsystem.SharedPreferencesOsPreferenceStore
 import com.path.player.graphics.AgsState
 import com.path.player.graphics.AgsStore
 import com.path.player.graphics.AgsTuning
-import com.path.player.ui.ags.AgsActions
+import com.path.player.ui.ags.agsActions
 import com.path.player.ui.ags.AgsUiState
 import com.path.player.domain.library.MediaLibraryRepository
 import com.path.player.library.LibraryVideo
@@ -2881,15 +2881,11 @@ private fun OsPlayerApp(
                 ags = agsState,
                 experienceMode = appearance.experienceMode
             ),
-            agsActions = AgsActions(
-                // AGS only re-tunes interface drawing. It never writes a player preference, so
-                // profile activation cannot change video fit, crop, decoder or colour.
-                onActivateProfile = { profile ->
-                    updateAgsState(agsState.withActive(profile))
-                },
-                onUpdateConfig = { profile, config ->
-                    updateAgsState(agsState.withConfig(profile, config))
-                }
+            // The action surface is built inside the AGS module so this seam cannot reach the
+            // player: activating a profile only re-selects which interface config is active.
+            agsActions = agsActions(
+                current = { agsState },
+                update = { updateAgsState(it) }
             ),
             selectedDestination = selectedDestination,
             appearance = appearance,

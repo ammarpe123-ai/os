@@ -803,3 +803,22 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   AGS has no custom GPU engine, Vulkan playback backend or shader pipeline.
 - Doc: `docs/OS6.0-AGS-NATIVE-GRAPHICS-CONTROL-CENTER.md` § "2026-12-29 — UI renderer & video
   isolation". Device/emulator QA still pending (no adb device, no KVM here).
+
+### AGS AEP 1.0 validation (branch `feature/ags-aep-1.0-validation`, 2026-12-29)
+
+- Base: `feature/ags-ui-renderer-video-isolation` @ `8017158`. Protocol:
+  `docs/AURORA-ENGINEERING-PROTOCOL-1.0.md`; acceptance mapping:
+  `docs/AGS-ACCEPTANCE-MATRIX.md`. No manifest/permission/dependency/CI/signing/version change,
+  no video-pipeline change.
+- Isolation seam hardened: `ui/ags/AgsUiState.kt` `agsActions(current, update)` is the only place
+  the Activity builds the AGS action surface, so the wiring is covered by `AgsIsolationTest`'s
+  source scan instead of living inline in `MainActivity` (a former test blind spot). Guarded by
+  `AgsIsolationTest.the AGS action wiring goes through the scanned factory, not inline in the
+  activity` and `AgsActionsFactoryTest`.
+- Truthfulness fix: the Settings → «گرافیک AGS» entry copy no longer claims AGS manages video
+  fit. Copy lives in `ui/ags/AgsSettingsCopy.kt` and is guarded by `AgsSettingsCopyTest`; it now
+  states AGS changes the interface only and does not touch the video image.
+- Baseline measured on `8017158`: 238 classes / 1,736 tests, 0 failures; lint 0 errors (95
+  warnings, 15 hints); `assembleDebug` + `compileDebugAndroidTestKotlin` pass. Re-measured on the
+  remediation branch after the fixes (see the branch commit). No device/emulator (adb empty, no
+  `/dev/kvm`): all AGS UI/visual/EGL/frame-meter behaviour remains device-unverified.

@@ -98,6 +98,22 @@ class AgsIsolationTest {
         assertTrue(text.contains("RESIZE_MODE_FIT"))
     }
 
+    @Test
+    fun `the AGS action wiring goes through the scanned factory, not inline in the activity`() {
+        // The isolation scan only sees graphics/ and ui/ags/. If the Activity built AgsActions
+        // inline, its lambda bodies could write player state while the scan stayed green. The
+        // wiring therefore goes through the scanned `agsActions(...)` factory.
+        val activity = mainSourceFile("MainActivity.kt").readText()
+        assertFalse(
+            "MainActivity must not construct AgsActions(...) inline; use the scanned agsActions(...) factory",
+            activity.contains("AgsActions(")
+        )
+        assertTrue(
+            "MainActivity must build the AGS action surface through the scanned agsActions(...) factory",
+            activity.contains("agsActions(")
+        )
+    }
+
     private fun instanceFieldNames(type: Class<*>): Set<String> = type.declaredFields
         .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) && !it.isSynthetic }
         .map { it.name }

@@ -120,6 +120,7 @@ import com.path.player.ui.components.OsFilterChip
 import com.path.player.ui.components.OsInputField
 import com.path.player.ui.aurora2.AuroraSettingsModel
 import com.path.player.ui.aurora2.AuroraSettingsSection
+import com.path.player.ui.ags.AgsSettingsCopy
 import com.path.player.ui.components.AuroraNotice
 import com.path.player.ui.components.Os6PageHeader
 import com.path.player.ui.components.OsSectionCard
@@ -333,18 +334,17 @@ internal fun SettingsScreen(
         item { OsSectionHeader("گرافیک و فضای بصری", eyebrow = "AGS") }
         item {
             OsSectionCard(
-                title = "مرکز گرافیک AGS",
-                subtitle = "پروفایل‌های ظاهری، عمق، جلوه‌ها و عیب‌یابی گرافیک",
+                title = AgsSettingsCopy.CARD_TITLE,
+                subtitle = AgsSettingsCopy.CARD_SUBTITLE,
                 icon = Icons.Outlined.Tune
             ) {
                 Text(
-                    "ظاهر، درخشش محیطی، شفافیت شیشه و تناسب تصویر را در یک مرکز واحد مدیریت کن. " +
-                        "هر پروفایل پیکربندی مستقل خودش را دارد و هیچ تنظیمی بدون تأیید تو جایگزین نمی‌شود.",
+                    AgsSettingsCopy.CARD_BODY,
                     color = OsPalette.textMuted,
                     style = MaterialTheme.typography.bodySmall
                 )
                 OutlinedButton(onClick = onOpenAgs, modifier = Modifier.fillMaxWidth()) {
-                    Text("بازکردن مرکز گرافیک AGS")
+                    Text(AgsSettingsCopy.OPEN_LABEL)
                 }
             }
         }
