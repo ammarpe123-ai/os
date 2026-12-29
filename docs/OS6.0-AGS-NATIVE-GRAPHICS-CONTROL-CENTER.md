@@ -18,10 +18,11 @@ inset-aware area (same presentation contract as the player / media intelligence)
 ## Screens
 
 - **Overview** — graphics environment (GPU renderer, OpenGL ES version, Vulkan, HDR, ABIs read
-  from the device), active profile, the live video-fit quick control, the technology
+  from the device), active profile, the "AGS changes the interface only" notice, the technology
   classification, and shortcuts to diagnostics/compatibility.
 - **Profiles** — Classic, Aurora, Spatial, Cinematic, Performance, Custom. Each profile has an
-  **independent persisted configuration** and an inline editor. Activating a *different* profile
+  **independent persisted configuration**, a live preview drawn from the same numbers the theme
+  applies, and an inline editor. Activating a *different* profile
   always asks for confirmation before it replaces the current look; it never mutates other
   profiles' stored configuration.
 - **Diagnostics** — real device capabilities (EGL `GL_VENDOR`/`GL_RENDERER`/`GL_VERSION`,
@@ -37,10 +38,15 @@ inset-aware area (same presentation contract as the player / media intelligence)
 | Animation quality | Reduced collapses every motion token (`OsMotion`) | `AgsMotion` |
 | Ambient lighting / visual effects | Scales the backdrop glow in `OsAmbientBackground` | `AgsAmbient` |
 | Glass translucency / transparency | Scales glass-panel opacity in `OsGlassPanel` | `AgsGlass` |
-| Video fit | Sets the Media3 `PlayerView` resize mode on the live player | `AgsVideoFit` |
+| Surface depth | Scales shadow, edge highlight and sheen in `OsSpatialSurface` | `AgsDepth` |
+| Edge framing | Soft vignette drawn behind the interface in `OsAmbientBackground` | `AgsVignette` |
 
 The mapping from `AgsConfiguration` to the real effects is the pure `AgsTuning` object and is
 unit-tested (`AgsTuningTest`).
+
+**Video fit is not an AGS control.** It is a real, supported player setting owned by
+`feature/player/PlayerVideoFit` and persisted in `os_player_settings`, and it is shown in the
+Compatibility page as `PLAYER_OWNED`. See the isolation section below.
 
 ## Rendering technology classification (truthful)
 
@@ -72,6 +78,7 @@ rendered as dead toggles.
 ## Files
 
 - `graphics/AgsConfig.kt` — enums, `AgsConfiguration`, `AgsProfiles` defaults.
+- `feature/player/PlayerVideoFit.kt` — the player's own resize-mode setting (not AGS).
 - `graphics/AgsStore.kt` — `AgsState` + persistence over `OsPreferenceStore` (file `os_ags`).
 - `graphics/AgsTuning.kt` — pure config → effect mapping.
 - `graphics/AgsCapabilities.kt` — capability snapshot + renderer classification.
@@ -85,10 +92,14 @@ rendered as dead toggles.
 
 ## Persistence & compatibility
 
-Flat string keys (`ags.active_profile`, `ags.<profile>.motion|ambient|glass|video_fit`). A
+Flat string keys (`ags.active_profile`, `ags.<profile>.motion|ambient|glass|depth|vignette`). A
 missing or unknown value falls back to that **profile's** documented default, so an older build
 that never wrote AGS keys loads the shipped look unchanged. The default active profile (Aurora)
 maps to identity tuning, so first run is visually identical to before.
+
+The previous AGS build also wrote `ags.<profile>.video_fit`. Those keys are now **ignored on
+read and never rewritten or deleted** — no destructive migration, and a downgrade still finds
+them intact.
 
 ## Verification (this machine)
 
@@ -103,5 +114,61 @@ maps to identity tuning, so first run is visually identical to before.
   glass/ambient visual tuning, RTL layout on real hardware and back navigation are **not**
   device-verified.
 - Frame meter reports interface frames only; it does not and cannot report decoder frame rate.
-- Profile "video fit" is a preset: changing fit from the player overlay does not retroactively
-  rewrite a stored profile.
+
+## 2026-12-29 — UI renderer & video isolation
+
+Branch: `feature/ags-ui-renderer-video-isolation` (from this AGS branch @ `7129748`).
+No merge to `development/**` or `main`, no manifest/permission/dependency/CI/signing/version
+change, no schema migration.
+
+### The defect
+
+AGS owned the player's Media3 resize mode: `AgsConfiguration.videoFit`, the
+`ags.<profile>.video_fit` key, `AgsTuning.resizeMode`, and `MainActivity.applyAgsVideoFit`
+which wrote the player's `resize_mode`. Activating a profile therefore resized the live video.
+
+### The contract now
+
+AGS is **only** the interface graphics/appearance/profile system. It cannot reach the video
+pipeline:
+
+- `AgsConfiguration` has exactly `motion`, `ambient`, `glass`, `depth`, `vignette` — no video
+  field exists, so no profile can express a video change.
+- `AgsTuning.toGraphicsTuning` returns `OsGraphicsTuning`, which has exactly `ambientScale`,
+  `glassScale`, `depthScale`, `vignetteScale`, `reduceMotion`.
+- `AgsUiState`/`AgsActions` carry no player surface; `MainActivity` writes no player preference
+  from any AGS callback.
+- The AGS sources reference no `PlayerView`, `AspectRatioFrameLayout`, `resizeMode`, `MediaItem`
+  or `media3` symbol (enforced by `AgsIsolationTest`).
+- Video fit remains the player's own setting in `feature/player/PlayerVideoFit`
+  (`os_player_settings` / `resize_mode`), edited from Settings and the player overlay only.
+  Legacy `ags.<profile>.video_fit` values stay on disk untouched and are ignored.
+
+### Profiles (all interface-only)
+
+| Profile | Motion | Ambient | Glass | Depth | Vignette |
+|---|---|---|---|---|---|
+| Classic | full | subtle | matte | raised | none |
+| Aurora | full | balanced | balanced | raised | none |
+| Spatial | full | vivid | glass | deep | soft |
+| Cinematic | reduced | subtle | matte | raised | strong |
+| Performance | reduced | off | matte | flat | none |
+| Custom | user | user | user | user | user (starts neutral) |
+
+Aurora and the neutral Custom default are identity, so a first run is unchanged. Performance
+flattens and de-animates the *interface* only; it does not lower video quality or edit any user
+setting. Each profile card renders a preview from the same numbers the theme applies.
+
+### Capability honesty
+
+AGS still ships no custom GPU engine, no Vulkan playback backend and no shader pipeline; the
+Compatibility page says so explicitly, lists the five real interface effects as applied, video
+fit as `PLAYER_OWNED`, and the unsupported effects with their reasons.
+
+### Tests added
+
+`AgsIsolationTest` (model/effect/UI reflection + source-symbol guard + activation purity),
+`PlayerVideoFitTest` (standalone fit still works), `OsGraphicsTuningTest` (clamps, invalid input,
+reduced motion), plus extended `AgsProfilesTest` (distinctness, ordering, defaults),
+`AgsStoreTest` (legacy keys ignored and preserved, save writes interface keys only) and
+`AgsControlCatalogTest` (video fit is player-owned, never an AGS field).

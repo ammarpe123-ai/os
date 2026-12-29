@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.ui.AspectRatioFrameLayout
 import com.path.player.designsystem.OsIconography
 import com.path.player.designsystem.osPlayerChrome
 import com.path.player.ui.components.Aurora3Menu

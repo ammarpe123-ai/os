@@ -759,9 +759,10 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `AgsStore.kt` (`AgsState` + `os_ags` prefs; missing/unknown keys fall back to the **profile's**
   default), `AgsTuning.kt` (pure config→effect map), `AgsCapabilities.kt` +
   `AgsCapabilityProbe.kt` (real EGL/GLES/Vulkan/ABI probe off the main thread), `AgsControlCatalog.kt`.
-- Applied controls: animation quality, ambient lighting, glass translucency, video fit (live
-  Media3 resize mode). AA / shadows / scene lighting / shaders / blur / colour / render quality are
-  listed `NOT_APPLIED` with reasons — never dead toggles.
+- Applied controls: animation quality, ambient lighting, glass translucency, surface depth,
+  edge vignette. AA / scene shadows / lighting / shaders / blur / colour / render quality are
+  listed `NOT_APPLIED` with reasons — never dead toggles. Video fit is **not** an AGS control
+  (see the isolation section below).
 - Profiles: Classic, Aurora, Spatial, Cinematic, Performance, Custom — each independently persisted;
   activating a different profile confirms first and never mutates other profiles. Aurora default =
   identity tuning, so first run looks unchanged.
@@ -772,3 +773,33 @@ by compilation, unit tests and lint, and must be flagged for device QA.
   `AgsUiState.kt`. Tests: `app/src/test/.../graphics/*` and `ui/aurora2/AgsSettingsModelTest.kt`.
 - No manifest/permission/schema/dependency/version/signing change. Doc:
   `docs/OS6.0-AGS-NATIVE-GRAPHICS-CONTROL-CENTER.md`. Device/emulator QA still pending.
+
+### AGS UI renderer & video isolation (2026-12-29, branch `feature/ags-ui-renderer-video-isolation`)
+
+- Branch from the AGS branch @ `7129748`. Never merge to `development/**`, `main`, PR #11,
+  release branches/tags or signing. No manifest/permission/dependency/CI/version change, no
+  schema migration.
+- AGS is **only** the interface graphics/appearance/profile system. It cannot reach video:
+  `AgsConfiguration` = `motion`/`ambient`/`glass`/`depth`/`vignette`, `AgsTuning` returns
+  `OsGraphicsTuning` (`ambientScale`/`glassScale`/`depthScale`/`vignetteScale`/`reduceMotion`),
+  and `AgsUiState`/`AgsActions` carry no player surface. `AgsIsolationTest` fails the build if an
+  AGS source references `PlayerView`, `AspectRatioFrameLayout`, `resizeMode`, `MediaItem`,
+  `media3`, or if the config/tuning/UI models grow a non-interface member.
+- Video fit is the player's own setting: `feature/player/PlayerVideoFit` (`os_player_settings`,
+  key `resize_mode`), edited from Settings and the player overlay. `MainActivity` normalises it
+  through `PlayerVideoFit.normalize`; no AGS callback writes a player preference.
+- Legacy `ags.<profile>.video_fit` keys from the previous AGS build are ignored on read and never
+  rewritten or deleted — do not add a destructive migration for them.
+- New real UI knobs: `depth` scales shadow/highlight/sheen in `OsSpatialSurface` and the glass
+  lift in `OsGlassPanel`; `vignette` draws edge framing in `OsAmbientBackground`. Both are plain
+  Compose drawing, clamped in `OsGraphicsTuning` (`normalizedDepth` 0..1.4,
+  `normalizedVignette` 0..0.45). Performance = flat + off glow + no vignette + reduced motion,
+  interface only; it never lowers video quality or edits user settings.
+- Profile defaults: Classic subtle/matte/raised, Aurora balanced (identity), Spatial
+  vivid/glass/deep/soft, Cinematic reduced/strong vignette, Performance flat/off, Custom neutral
+  (identity until edited). The five presets have pairwise distinct effect signatures
+  (`AgsProfilesTest`), and each profile card renders a preview from the applied numbers.
+- Compatibility page lists video fit as `AgsControlStatus.PLAYER_OWNED` and states plainly that
+  AGS has no custom GPU engine, Vulkan playback backend or shader pipeline.
+- Doc: `docs/OS6.0-AGS-NATIVE-GRAPHICS-CONTROL-CENTER.md` § "2026-12-29 — UI renderer & video
+  isolation". Device/emulator QA still pending (no adb device, no KVM here).
