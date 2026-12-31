@@ -12,6 +12,18 @@
 
 > وضعیت امضا: کلید دائمی انتشار (RSA ۴۰۹۶، PKCS12، alias `os-release`) ساخته شد و APK با آن امضا و با `apksigner` تأیید شد: `Verifies`، طرح‌های v2 و v3، گواهی `CN=OS Player Release`. جزئیات کامل در بخش ۱۳. کلید و گذرواژه خارج از گیت نگه داشته شده‌اند و باید توسط شما دانلود و آفلاین بایگانی شوند.
 
+### وضعیت نهایی انتشار (خلاصهٔ بدون ابهام)
+
+| مورد | مقدار |
+|---|---|
+| **فایل نهایی برای مایکت** | `release-artifacts/os-player-4.1.0-release.apk` |
+| وضعیت امضا | **امضاشده و تأییدشده** (`apksigner verify` → `Verifies`، v2+v3) |
+| SHA-256 فایل نهایی | `9909ddb0d90be2e177531f340f0e12aa1e758a060e4f10b04ad493743020ecd6` |
+| حجم فایل نهایی | ۱۷۰٬۷۹۳٬۶۹۰ بایت |
+| فایل میانی (منتشر نمی‌شود) | `app/build/outputs/apk/release/app-release-unsigned.apk` — بدون امضا، SHA-256 `34ea88a5…716d8c` |
+
+هر جا در این سند عدد `34ea88a5…` دیده شود، مربوط به **فایل میانی بدون امضا** است و هر جا `9909ddb0…` دیده شود، مربوط به **فایل نهایی امضاشده** است. فقط فایل دوم برای مایکت است.
+
 ---
 
 ## ۱) نام برنامه (Title)
@@ -300,7 +312,13 @@ adb exec-out screencap -p > 01-home.png
 
 ---
 
-## ۱۲) نتیجهٔ ساخت و بررسی‌های واقعی (اندازه‌گیری‌شده در همین محیط)
+## ۱۲) مرحلهٔ ۱ — ساخت و بررسی APK بدون امضا (فایل میانی)
+
+> **توجه مهم:** این بخش فقط مرحلهٔ میانی ساخت را ثبت می‌کند. فایل نهاییِ قابل انتشار، فایل **امضاشده** در بخش ۱۳ است:
+> `release-artifacts/os-player-4.1.0-release.apk` با SHA-256
+> `9909ddb0d90be2e177531f340f0e12aa1e758a060e4f10b04ad493743020ecd6`.
+> فایل میانیِ بدون امضا `app/build/outputs/apk/release/app-release-unsigned.apk` با SHA-256
+> `34ea88a5784c862f9c984266bbaa3efa5cd02c646065a7d8a319013541716d8c` **برای انتشار استفاده نمی‌شود**؛ فقط ورودی مرحلهٔ امضا بود. سطر «امضا» در جدول زیر مربوط به همین فایل میانی است و به فایل نهایی مربوط نیست.
 
 همهٔ اعداد زیر از اجرای واقعی در این محیط به‌دست آمده‌اند، نه از گزارش‌های قبلی.
 
@@ -344,7 +362,7 @@ export GRADLE_USER_HOME=/workspace/tools/gradle-home
 
 نتیجه: **۰ خطا**، ۹۵ هشدار (بدون تغییر نسبت به وضعیت پایهٔ همین شاخه).
 
-### بررسی خود فایل APK
+### بررسی فایل میانی (بدون امضا)
 
 | بررسی | دستور | نتیجه |
 |---|---|---|
@@ -352,13 +370,13 @@ export GRADLE_USER_HOME=/workspace/tools/gradle-home
 | Mandatory SDK | `apkanalyzer manifest min-sdk / target-sdk` | `26` / `36` |
 | برچسب و آیکون | `aapt2 dump badging` | `application-label:'OS'`، آیکون `@mipmap/ic_launcher` |
 | ABI | بازرسی زیپ | فقط `arm64-v8a` و `armeabi-v7a` |
-| ترازبندی ۱۶KB | `zipalign -c -P 16 4` | `Verification successful` |
-| امضا | `apksigner verify --print-certs` | **`DOES NOT VERIFY` / `Missing META-INF/MANIFEST.MF` → امضانشده** |
+| ترازبندی ۱۶KB (پیش از امضا) | `zipalign -c -P 16 4` | `Verification successful` |
+| امضا **در این مرحله** | `apksigner verify --print-certs` | `DOES NOT VERIFY` / `Missing META-INF/MANIFEST.MF` → این فایل هنوز امضا نشده بود؛ پس از امضا در بخش ۱۳ به `Verifies` رسید |
 | فایل‌های امضا در زیپ | بازرسی `META-INF` | هیچ (`NONE`) |
 | قابل‌اشکال‌زدایی | `aapt2 dump badging` | `debuggable` وجود ندارد → نسخهٔ release واقعی |
 | تعداد فایل‌های dex | بازرسی زیپ | ۴ فایل |
 | تعداد ورودی‌های زیپ | بازرسی زیپ | ۷۱۳ |
-| SHA-256 | `sha256sum` | `34ea88a5784c862f9c984266bbaa3efa5cd02c646065a7d8a319013541716d8c` |
+| SHA-256 (فایل میانی) | `sha256sum` | `34ea88a5784c862f9c984266bbaa3efa5cd02c646065a7d8a319013541716d8c` |
 
 ### نصب‌پذیری
 
